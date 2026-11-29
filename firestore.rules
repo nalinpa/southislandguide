@@ -22,20 +22,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // DIFFERENT FROM rotorua-guide, deliberately. rotorua-guide denies all
-    // client reads of its locations collection, because its api reads them
-    // with a service account and strips premium content per caller. This app
-    // has no commerce: the registry doc has no storefront.appleAppStore, so
-    // useServiceAccount() is false and enginev1/api reads locations via the
-    // public API-key path (lib/firestore.ts listDocuments) — which IS subject
-    // to these rules. Denying reads here breaks the site list and detail
-    // screens with a 500.
-    //
-    // Revisit when commerce is switched on: set storefront.appleAppStore,
-    // add the api service-account case, deploy that, and only THEN flip this
-    // to deny — in that order, or the api 403s on its own reads.
+    // Deny client reads of places. Once Kiwi Guide's storefront is in the
+    // registry (apps/southislandguide.storefront.appleAppStore), enginev1/api's
+    // useServiceAccount() is true, so it reads locations with its service
+    // account — which bypasses these rules — and strips premium content per
+    // caller (routes/locations.ts TEASER_FIELDS). Denying reads here therefore
+    // locks the full place list (and any premium place's details) away from a
+    // direct Firestore read, while the app and the website keep working through
+    // the api. Ship this before any place is marked premium (Task 17).
     match /locations/{locationId} {
-      allow read: if true;
+      allow read: if false;
       allow write: if false;
     }
 

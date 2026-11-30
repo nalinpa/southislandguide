@@ -26,6 +26,7 @@ const POLL_MAX_ATTEMPTS = 45;
 const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
 const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
 const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
+const UNCHECKED_MESSAGE = "Your purchase went through. It shows here as soon as we can check your purchases.";
 export const UID_MISMATCH_MESSAGE = `This purchase is linked to another Kiwi Guide account, or one that's been deleted. Sign in with that account, or email ${SUPPORT_EMAIL} and we'll move it to this one.`;
 
 const transactionIdOf = (purchase: Purchase) => purchase.transactionId ?? purchase.id;
@@ -141,19 +142,31 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   // keep that one, then count what it says as fresh for 5 minutes: someone who's just paid would
   // be offered it again. So drop it, silently: whoever is waiting for that one gets this one.
   // Not a refetch: that needs a screen on this account (there's none yet at launch), and doesn't
-  // wait for signal. Tried as often as a screen's own check.
-  async function refreshOwned(forUid: string) {
+  // wait for signal. Tried as often as a screen's own check. Says whether a fresh answer came.
+  async function refreshOwned(forUid: string): Promise<boolean> {
     const queryKey = entitlementsKey(forUid);
-    if (auth.currentUser?.uid !== forUid) {
-      // It would be the new account's answer, under this one's key. Asked for if they come back.
-      await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
-      return;
-    }
+    // It would be the new account's answer, under this one's key. After a grant, the caller forgets
+    // the old one (forgetOwned), so it's asked for if they come back.
+    if (auth.currentUser?.uid !== forUid) return false;
     void queryClient.cancelQueries({ queryKey }, { silent: true, revert: false });
-    await queryClient
+    return queryClient
       .fetchQuery({ queryKey, queryFn: () => client.entitlements!.list(), staleTime: 0, retry: 3 })
-      .catch(() => {});
+      .then(
+        () => true,
+        () => false,
+      );
   }
+
+  // After a grant the answer from before it is known to be wrong: a trip just paid for, shown as
+  // not bought, could be bought again. So with no fresh answer, the account has none. The gate then
+  // can't check, which offers no purchase, and AppProviders saves no answer without data. Emptied,
+  // not removed, so the screens showing it hear of it. Never the old count plus one: a trip
+  // registered again, by the poll or at the next launch, would count twice.
+  const forgetOwned = (forUid: string) =>
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: entitlementsKey(forUid), exact: true })
+      ?.setState({ data: undefined, dataUpdatedAt: 0, status: "pending" });
 
   // Only this product's: another's purchase may be under way.
   const unlessFor = (productId: string) => (current: string | null) => (current === productId ? null : current);
@@ -233,8 +246,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         setError(null);
         // Await the answer before clearing purchasing: screens show the pending banner while
         // it's set, and clearing it first flashed the locked paywall back until the answer landed.
-        await refreshOwned(buyerUid);
+        const answered = await refreshOwned(buyerUid);
+        if (!answered) forgetOwned(buyerUid);
         stopWaiting(productId);
+        // After stopWaiting: the pending banner would hide it.
+        if (!answered) setError({ productId, message: UNCHECKED_MESSAGE });
       } else if (outcome.status === "pending") {
         setError(null);
         setPendingProductId(productId);
@@ -347,9 +363,12 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           if (outcome.status === "failed") Sentry.captureException(outcome.error);
         }
         // Only waited for if something came back: with no signal, that wait lasts until there's some.
+        // Something did come back, so without a fresh answer the old one is wrong (forgetOwned).
         const ownerUid = auth.currentUser?.uid;
-        const refreshed = ownerUid && refreshOwned(ownerUid);
-        if (restored > 0) await refreshed;
+        if (ownerUid) {
+          const refreshed = refreshOwned(ownerUid);
+          if (restored > 0 && !(await refreshed)) forgetOwned(ownerUid);
+        }
         return { restored, mismatch, failed };
       },
     }),

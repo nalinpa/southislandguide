@@ -11,16 +11,44 @@ jest.mock("expo-updates", () => ({ channel: null }));
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 jest.mock("@/lib/api", () => ({ client: { entitlements: { list: jest.fn(), register: jest.fn() } } }));
 jest.mock("@/lib/firebase", () => ({ auth: { currentUser: null, authStateReady: jest.fn() } }));
-jest.mock("@/lib/hooksBag", () => ({ QUERY_KEY_PREFIX: ["southislandguide"] }));
+jest.mock("@/lib/hooksBag", () => ({
+  QUERY_KEY_PREFIX: ["southislandguide"],
+  // For the real gate (R14): the package's own hook, on the stand-in client.
+  hooksBag: {
+    useEntitlements: (uid: string | null) =>
+      require("@blacksands/hooks").useEntitlements(
+        require("@/lib/api").client,
+        { appId: "southislandguide", queryKeyPrefix: ["southislandguide"] },
+        uid,
+      ),
+    useLocations: () => ({ locations: [] }),
+  },
+}));
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: jest.fn() }));
+// For the app's own save settings (AppProviders): its storage, with its own tests (savedCache.test.tsx), is handed
+// over as it is.
+jest.mock("@tanstack/query-async-storage-persister", () => ({ createAsyncStoragePersister: (options: unknown) => options }));
+jest.mock("@react-native-community/netinfo", () => ({
+  __esModule: true,
+  default: { addEventListener: jest.fn(() => () => {}), fetch: jest.fn() },
+}));
+jest.mock("@/lib/hooks/useItineraries", () => ({ registerTripWrites: jest.fn() }));
 jest.mock("../deriveAppAccountToken", () => ({ deriveAppAccountToken: jest.fn() }));
 
 import React from "react";
 import { Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { logEvent as fbLogEvent } from "@react-native-firebase/analytics";
-import { renderHook, act, waitFor } from "@testing-library/react-native";
-import { QueryClient, QueryClientProvider, notifyManager, onlineManager } from "@tanstack/react-query";
+import { render, renderHook, act, waitFor } from "@testing-library/react-native";
+import {
+  QueryClient,
+  QueryClientProvider,
+  dehydrate,
+  hydrate,
+  notifyManager,
+  onlineManager,
+  type DehydrateOptions,
+} from "@tanstack/react-query";
 import { ApiError } from "@blacksands/client";
 import { useEntitlements } from "@blacksands/hooks";
 import { useIAP, getAvailablePurchases } from "expo-iap";
@@ -32,6 +60,8 @@ import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/
 import { auth } from "@/lib/firebase";
 import { useSession } from "@/lib/providers/SessionProvider";
 import { PurchaseProvider, usePurchaseContext, UID_MISMATCH_MESSAGE } from "@/lib/iap/PurchaseProvider";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { persistOptions } from "@/lib/providers/AppProviders";
 import { deriveAppAccountToken } from "@/lib/iap/deriveAppAccountToken";
 
 // react-query batches observer updates via a real setTimeout by default, which fires
@@ -60,6 +90,20 @@ const owns = (productIds: string[], paidTrips?: number) => ({
   paidTrips,
 });
 const entitlementsKey = (uid: string) => ["southislandguide", "entitlements", uid];
+
+// What the app saves on the phone, with its own settings (AppProviders).
+const appSave = persistOptions as unknown as {
+  dehydrateOptions?: DehydrateOptions;
+  persister: { serialize?: (saved: object) => string };
+};
+const savedOnPhone = (client: QueryClient) =>
+  JSON.parse(
+    (appSave.persister.serialize ?? JSON.stringify)({
+      timestamp: Date.now(),
+      buster: "",
+      clientState: dehydrate(client, appSave.dehydrateOptions),
+    }),
+  ).clientState;
 
 const finishTransaction = jest.fn();
 const requestPurchase = jest.fn();
@@ -682,22 +726,6 @@ describe("a purchase shows even if a check was already on its way", () => {
     expect(result.current.purchasingProductId).toBeNull();
   });
 
-  it("stays under way while that check is tried again, and stops when it has failed", async () => {
-    jest.useFakeTimers();
-    mockRegister.mockResolvedValue(GRANTED);
-    const { result } = await mount();
-    await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
-    mockList.mockRejectedValue(new Error("commerce is down"));
-
-    await deliver(purchase("tx-1"));
-    expect(result.current.purchasingProductId).toBe(PREMIUM_PRODUCT_ID);
-
-    await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
-    expect(result.current.purchasingProductId).toBeNull();
-    // The old answer stays, due another look.
-    expect(queryClient.getQueryState(entitlementsKey("user-1"))).toMatchObject({ data: nothing, isInvalidated: true });
-  });
-
   it("stays under way with no signal, until there's some and it's answered", async () => {
     mockRegister.mockImplementation(async () => {
       onlineManager.setOnline(false);
@@ -746,8 +774,10 @@ describe("a purchase shows even if a check was already on its way", () => {
     await deliver(purchase("tx-1"));
 
     expect(mockList.mock.calls.length).toBe(reads);
-    expect(queryClient.getQueryState(entitlementsKey("user-1"))).toMatchObject({ data: nothing, isInvalidated: true });
+    // Granted, so the buyer's answer from before is wrong, and there's no fresh one (R14). Not kept on the phone either.
+    expect(known()).toBeUndefined();
     expect(known("user-2")).toBeUndefined();
+    expect(savedOnPhone(queryClient).queries).toEqual([]);
     expect(result.current.purchasingProductId).toBeNull();
   });
 
@@ -815,6 +845,160 @@ describe("a purchase shows even if a check was already on its way", () => {
     await act(async () => void result.current.restore().then((value) => (outcome = value)));
 
     expect(outcome).toEqual({ restored: 0, mismatch: false, failed: 1 });
+  });
+});
+
+// Once the server has said granted, the answer from before is known to be wrong. If no fresh answer can be had, the
+// account has none: the gate says it can't check, which offers no purchase. Shown as it was, a trip just paid for (a
+// consumable, already finished) could be bought again.
+describe("R14: after a grant, the answer from before it never shows as known", () => {
+  const nothing = owns([], 0);
+  const known = (client = queryClient) => client.getQueryData(entitlementsKey("user-1"));
+  const checksFail = () => mockList.mockRejectedValue(new Error("commerce is down"));
+  // Long enough for a check and all its tries.
+  const outlast = () => act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+  beforeEach(() => jest.useFakeTimers());
+
+  // The purchase context beside the real gate, as a screen has them.
+  async function mountWithGate(client = queryClient) {
+    const view = await renderHook(
+      () => {
+        const { session } = useSession();
+        const gate = useEntitlementGate(session.status === "authed" ? session.uid : null);
+        return { ...usePurchaseContext(), gate };
+      },
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>
+            <PurchaseProvider>{children}</PurchaseProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    await act(async () => {});
+    return view;
+  }
+
+  // What the app has of that at the next launch.
+  function reopened(client: QueryClient) {
+    const next = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    hydrate(next, savedOnPhone(client));
+    return next;
+  }
+
+  async function grantedThenNoAnswer(productId = TRIP_PRODUCT_ID) {
+    mockRegister.mockResolvedValue(GRANTED);
+    const view = await mountWithGate();
+    expect(known()).toEqual(nothing);
+    expect(view.result.current.gate).toMatchObject({ unknown: false, premium: false, paidTrips: 0 });
+    await act(async () => view.result.current.requestBuy(productId));
+    checksFail();
+
+    await deliver(purchase("tx-1", productId));
+    expect(view.result.current.purchasingProductId).toBe(productId);
+    await outlast();
+    return view;
+  }
+
+  it.each(ALL)("%s: no answer after the grant is unknown, with a message, finished once, nothing under way", async (productId) => {
+    const { result } = await grantedThenNoAnswer(productId);
+
+    expect(known()).toBeUndefined();
+    expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
+    expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/went through/) });
+    expect(result.current.error!.message).not.toMatch(/full guide|website/i);
+    expect(result.current.purchasingProductId).toBeNull();
+    expect(result.current.pendingProductId).toBeNull();
+    expect(finishTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  // The Trips tab, say: it reads the gate and not the purchase, so it only hears of a change to the answer itself.
+  it("a screen that shows only the gate hears of it", async () => {
+    mockRegister.mockResolvedValue(GRANTED);
+    const seen: { unknown?: boolean; paidTrips?: number } = {};
+    const buying: { buy?: (productId: string) => void } = {};
+    function GateOnly() {
+      const { session } = useSession();
+      const gate = useEntitlementGate(session.status === "authed" ? session.uid : null);
+      seen.unknown = gate.unknown;
+      seen.paidTrips = gate.paidTrips;
+      return null;
+    }
+    function BuyButton() {
+      buying.buy = usePurchaseContext().requestBuy;
+      return null;
+    }
+    await render(
+      <QueryClientProvider client={queryClient}>
+        <PurchaseProvider>
+          <GateOnly />
+          <BuyButton />
+        </PurchaseProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {});
+    expect(seen).toEqual({ unknown: false, paidTrips: 0 });
+    await act(async () => buying.buy!(TRIP_PRODUCT_ID));
+    checksFail();
+
+    await deliver(trip);
+    await outlast();
+
+    expect(seen.unknown).toBe(true);
+  });
+
+  it("is still unknown after the phone saves the cache and the app opens again", async () => {
+    await grantedThenNoAnswer();
+    const next = reopened(queryClient);
+    expect(known(next)).toBeUndefined();
+
+    const { result } = await mountWithGate(next);
+    await outlast();
+
+    expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
+  });
+
+  it.each(["Try Again", "signal back"])("shows the new count once a check works: %s", async (how) => {
+    const { result } = await grantedThenNoAnswer();
+    mockList.mockResolvedValue(owns([], 1));
+
+    if (how === "Try Again") await act(async () => result.current.gate.recheck());
+    else {
+      await act(async () => onlineManager.setOnline(false));
+      await act(async () => onlineManager.setOnline(true));
+    }
+
+    await waitFor(() => expect(result.current.gate.unknown).toBe(false));
+    expect(result.current.gate.paidTrips).toBe(1);
+  });
+
+  it("Restore that brought something back, with no answer after it, leaves it unknown too", async () => {
+    mockRegister.mockResolvedValue(GRANTED);
+    mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1")]);
+    const { result } = await mountWithGate();
+    checksFail();
+    let outcome: object | undefined;
+
+    await act(async () => void result.current.restore().then((value) => (outcome = value)));
+    await outlast();
+
+    expect(outcome).toEqual({ restored: 1, mismatch: false, failed: 0 });
+    expect(known()).toBeUndefined();
+    expect(result.current.gate.unknown).toBe(true);
+  });
+
+  // An ordinary failed check isn't after a grant: the last answer is still the best there is (R13).
+  it("a check that fails with nothing granted keeps the last answer", async () => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mountWithGate();
+    checksFail();
+
+    await deliver(purchase("tx-1"));
+    await act(async () => void (await jest.advanceTimersByTimeAsync(12_000)));
+
+    expect(known()).toEqual(nothing);
+    expect(result.current.gate).toMatchObject({ unknown: false, premium: false });
+    expect(result.current.pendingProductId).toBe(PREMIUM_PRODUCT_ID);
   });
 });
 

@@ -737,7 +737,8 @@ describe("a purchase shows even if a check was already on its way", () => {
 
     await deliver(trip);
     expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
-    expect(known()).toEqual(nothing);
+    // A trip's old count went at the grant (R15).
+    expect(known()).toBeUndefined();
 
     await act(async () => onlineManager.setOnline(true));
     await waitFor(() => expect(result.current.purchasingProductId).toBeNull());
@@ -985,6 +986,146 @@ describe("R14: after a grant, the answer from before it never shows as known", (
     expect(outcome).toEqual({ restored: 1, mismatch: false, failed: 0 });
     expect(known()).toBeUndefined();
     expect(result.current.gate.unknown).toBe(true);
+  });
+
+  // A trip is a consumable: its count from before the purchase is a second charge waiting. So it goes the moment the
+  // trip is granted, and the gate says loading until the fresh answer is in. Premium and the bundle keep theirs on
+  // screen until then, as before: StoreKit won't sell them twice.
+  describe("R15: a granted trip's old answer goes at the grant", () => {
+    // From here on, every check waits for its answer.
+    function asking() {
+      const answers: ((answer: object) => void)[] = [];
+      mockList.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+      return answers;
+    }
+
+    it("a trip granted, its fresh check not yet answered: no answer shown or saved, and the gate says loading", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      const answers = asking();
+
+      await deliver(trip);
+
+      expect(answers).toHaveLength(1);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+      // What the phone would keep if the app closed now.
+      expect(savedOnPhone(queryClient).queries.map((q: { queryKey: unknown }) => q.queryKey)).not.toContainEqual(entitlementsKey("user-1"));
+      expect(known(reopened(queryClient))).toBeUndefined();
+
+      await act(async () => answers[0](owns([], 1)));
+      expect(result.current.gate).toMatchObject({ loading: false, unknown: false, paidTrips: 1 });
+      expect(result.current.purchasingProductId).toBeNull();
+    });
+
+    it("a trip granted, its fresh check failing: loading, then unknown with the message, as R14", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      const answers = asking();
+
+      await deliver(trip);
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+
+      checksFail();
+      await act(async () => answers[0](Promise.reject(new Error("commerce is down"))));
+      await outlast();
+
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: false, unknown: true });
+      expect(result.current.purchasingProductId).toBeNull();
+      expect(result.current.error).toEqual({ productId: TRIP_PRODUCT_ID, message: expect.stringMatching(/went through/) });
+    });
+
+    it.each(NON_CONSUMABLES)("%s granted, its fresh check not yet answered: the old answer stays, as before", async (productId) => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(productId));
+      const answers = asking();
+
+      await deliver(purchase("tx-1", productId));
+
+      expect(answers).toHaveLength(1);
+      expect(known()).toEqual(nothing);
+      expect(result.current.gate).toMatchObject({ loading: false, unknown: false, premium: false });
+      expect(result.current.purchasingProductId).toBe(productId);
+
+      await act(async () => answers[0](owns([productId], productId === TRIP_PREMIUM_PRODUCT_ID ? 1 : 0)));
+      expect(result.current.gate).toMatchObject({ loading: false, premium: true });
+      expect(result.current.purchasingProductId).toBeNull();
+    });
+
+    it("a trip granted on the poll's second register goes at once too", async () => {
+      mockRegister.mockResolvedValueOnce(PENDING).mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await deliver(trip);
+      const answers = asking();
+
+      await pollOnce();
+      await act(async () => answers[0](owns([], 1)));
+
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      expect(answers).toHaveLength(2);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      expect(result.current.pendingProductId).toBe(TRIP_PRODUCT_ID);
+
+      await act(async () => answers[1](owns([], 1)));
+      expect(result.current.gate).toMatchObject({ loading: false, paidTrips: 1 });
+      expect(result.current.pendingProductId).toBeNull();
+    });
+
+    it("a trip granted by Restore goes at once too, and Restore answers after the fresh check", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      mockGetAvailablePurchases.mockResolvedValue([trip]);
+      const { result } = await mountWithGate();
+      const answers = asking();
+      let outcome: object | undefined;
+
+      await act(async () => void result.current.restore().then((value) => (outcome = value)));
+
+      expect(answers.length).toBeGreaterThan(0);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      expect(outcome).toBeUndefined();
+
+      await act(async () => answers.forEach((answer) => answer(owns([], 1))));
+      expect(outcome).toEqual({ restored: 1, mismatch: false, failed: 0 });
+      expect(result.current.gate).toMatchObject({ loading: false, paidTrips: 1 });
+    });
+
+    it("a trip granted by Restore with more still to register: loading meanwhile, not unknown", async () => {
+      let registerPremium: (outcome: object) => void = () => {};
+      mockRegister.mockResolvedValueOnce(GRANTED).mockImplementationOnce(() => new Promise((resolve) => (registerPremium = resolve)));
+      mockGetAvailablePurchases.mockResolvedValue([trip, purchase("tx-2", PREMIUM_PRODUCT_ID)]);
+      const { result } = await mountWithGate();
+      const answers = asking();
+
+      await act(async () => void result.current.restore());
+
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+
+      await act(async () => registerPremium(GRANTED));
+      await act(async () => answers.forEach((answer) => answer(owns([PREMIUM_PRODUCT_ID], 1))));
+      expect(result.current.gate).toMatchObject({ loading: false, premium: true, paidTrips: 1 });
+    });
+
+    it.each(NON_CONSUMABLES)("%s granted by Restore, its check not yet answered: the old answer stays, as before", async (productId) => {
+      mockRegister.mockResolvedValue(GRANTED);
+      mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1", productId)]);
+      const { result } = await mountWithGate();
+      const answers = asking();
+
+      await act(async () => void result.current.restore());
+
+      expect(answers).toHaveLength(1);
+      expect(known()).toEqual(nothing);
+      expect(result.current.gate).toMatchObject({ loading: false, unknown: false, premium: false });
+    });
   });
 
   // An ordinary failed check isn't after a grant: the last answer is still the best there is (R13).

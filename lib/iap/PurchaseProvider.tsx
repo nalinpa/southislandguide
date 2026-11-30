@@ -244,6 +244,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
       if (outcome.status === "granted") {
         setError(null);
+        // A trip is a consumable: its count from before the grant is a second charge waiting, on
+        // screen and in the copy saved to the phone. So it goes now, and the gate says loading while
+        // the fresh check runs. Premium and the bundle keep theirs till then: StoreKit won't sell them twice.
+        if (productId === TRIP_PRODUCT_ID) forgetOwned(buyerUid);
         // Await the answer before clearing purchasing: screens show the pending banner while
         // it's set, and clearing it first flashed the locked paywall back until the answer landed.
         const answered = await refreshOwned(buyerUid);
@@ -361,6 +365,13 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           else if (outcome.status === "rejected") mismatch ||= outcome.error.status === 403;
           else if (!outcome.finished) failed += 1;
           if (outcome.status === "failed") Sentry.captureException(outcome.error);
+          // A trip's old count goes now, as at a purchase, with a check so the gate says loading
+          // till the one below replaces it.
+          const tripUid = outcome.status === "granted" && purchase.productId === TRIP_PRODUCT_ID && auth.currentUser?.uid;
+          if (tripUid) {
+            forgetOwned(tripUid);
+            void refreshOwned(tripUid);
+          }
         }
         // Only waited for if something came back: with no signal, that wait lasts until there's some.
         // Something did come back, so without a fresh answer the old one is wrong (forgetOwned).

@@ -12,6 +12,7 @@ import { useHalves, useWide } from "@blacksands/ui";
 import { tokens } from "@/lib/ui/tokens";
 
 import { AppProviders } from "@/lib/providers/AppProviders";
+import { PurchaseProvider } from "@/lib/iap/PurchaseProvider";
 import { OfflineBanner } from "@/lib/uiKit";
 import { hooksBag } from "@/lib/hooksBag";
 import { dropImpossibleTraces } from "@/lib/sentryTraces";
@@ -62,40 +63,44 @@ function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.flexStyle}>
       <AppProviders>
-        {/* Inside AppProviders, so the tour can read the session and the unlock. The
-            overlay comes last, to sit over every screen. */}
-        <TourProvider>
-          {/* Every screen clear of the sides, once: the iPhone Duo's rail (status bar and
-              controls on one side) and a landscape notch. The provider inside measures again,
-              so screens see no side insets and nothing pads twice. The tour's overlay stays
-              outside, over the whole window. Side insets are 0 on a portrait iPhone. */}
-          <SafeAreaView edges={["left", "right"]} style={styles.sides}>
-            <SafeAreaProvider>
-              {/* The pale band in the idle grey (design sweep): news, not an alarm. It was the
-                  engine's amber. The grey is also its bottom line (the engine's rule). */}
-              <OfflineBanner colors={{ bg: tokens.colors.band, fg: tokens.colors.textMuted }} />
+        {/* Above every screen, the trip quiz too: a purchase left unfinished is delivered as the app
+            opens, wherever that is. */}
+        <PurchaseProvider>
+          {/* Inside AppProviders, so the tour can read the session and the unlock. The
+              overlay comes last, to sit over every screen. */}
+          <TourProvider>
+            {/* Every screen clear of the sides, once: the iPhone Duo's rail (status bar and
+                controls on one side) and a landscape notch. The provider inside measures again,
+                so screens see no side insets and nothing pads twice. The tour's overlay stays
+                outside, over the whole window. Side insets are 0 on a portrait iPhone. */}
+            <SafeAreaView edges={["left", "right"]} style={styles.sides}>
+              <SafeAreaProvider>
+                {/* The pale band in the idle grey (design sweep): news, not an alarm. It was the
+                    engine's amber. The grey is also its bottom line (the engine's rule). */}
+                <OfflineBanner colors={{ bg: tokens.colors.band, fg: tokens.colors.textMuted }} />
 
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen
-                  name="share-frame"
-                  options={{
-                    presentation: "modal",
-                    headerShown: true,
-                    // Router 58 makes stack headers see-through Liquid Glass on iOS 26+, with the
-                    // content running under them. Kept as 1.2 had it: the card starts below.
-                    headerTransparent: false,
-                    title: "Share",
-                  }}
-                />
-                {/* The trip quiz. Its own Back goes one question back and its Close leaves; the
-                    swipe from the left edge would leave the whole quiz, so it is off here. */}
-                <Stack.Screen name="build-trip" options={{ gestureEnabled: false }} />
-              </Stack>
-            </SafeAreaProvider>
-          </SafeAreaView>
-          <TourAutoStart />
-          <SpotlightOverlay />
-        </TourProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen
+                    name="share-frame"
+                    options={{
+                      presentation: "modal",
+                      headerShown: true,
+                      // Router 58 makes stack headers see-through Liquid Glass on iOS 26+, with the
+                      // content running under them. Kept as 1.2 had it: the card starts below.
+                      headerTransparent: false,
+                      title: "Share",
+                    }}
+                  />
+                  {/* The trip quiz. Its own Back goes one question back and its Close leaves; the
+                      swipe from the left edge would leave the whole quiz, so it is off here. */}
+                  <Stack.Screen name="build-trip" options={{ gestureEnabled: false }} />
+                </Stack>
+              </SafeAreaProvider>
+            </SafeAreaView>
+            <TourAutoStart />
+            <SpotlightOverlay />
+          </TourProvider>
+        </PurchaseProvider>
       </AppProviders>
     </GestureHandlerRootView>
   );

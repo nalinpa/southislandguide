@@ -16,6 +16,7 @@ import { LightStatusBar } from "@/components/layout/LightStatusBar";
 import { UserInfoCard } from "@/components/account/UserInfoCard";
 import { ItinerariesCard } from "@/components/account/ItinerariesCard";
 import { SavedItemsCard } from "@/components/account/SavedItemsCard";
+import { RestorePurchasesCard } from "@/components/account/RestorePurchasesCard";
 import { DangerZoneCard } from "@/components/account/DangerZoneCard";
 import { OfflineMapCard } from "@/components/account/OfflineMapCard";
 import { ProfileSide } from "@/components/account/ProfileSide";
@@ -167,7 +168,7 @@ export default function AccountScreen() {
     ...(isAuthed ? [["trip", <ItinerariesCard />] as Group, [
             "saved",
             wide ? <SavedItemsCard onViewAll={() => setPicked("saved")} viewAllSelected={open === "saved"} /> : <SavedItemsCard />,
-          ] as Group, email] : []),
+          ] as Group, ["purchases", <RestorePurchasesCard />] as Group, email] : []),
     ...(isAuthed && !wide ? [danger] : []),
     ["credits", credits],
     ...(isAuthed && wide ? [danger] : []),

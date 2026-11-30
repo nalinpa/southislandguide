@@ -92,13 +92,14 @@ jest.mock("@/components/itinerary/EditItemModal", () => {
   // Stands in for the stop editor's three ways out, and offers the same days the real
   // one does: every day but the open one that isn't marked full.
   return {
-    EditItemModal: ({ item, moveLocked, availableDays, currentDayId, onSave, onRemove, onMoveDay }: any) =>
+    EditItemModal: ({ item, moveLocked, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock }: any) =>
       item
         ? React.createElement(
             View,
             null,
             React.createElement(Text, null, moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
             press("Remove stop", () => onRemove(item.id)),
+            moveLocked && press("Unlock moving", onUnlock),
             // Ten hours, with a note; and thirteen, more than a day after a long drive has.
             press("Longer visit", () => onSave(item.id, 20, "bring cash")),
             press("Much longer visit", () => onSave(item.id, 26, "bring cash")),
@@ -154,7 +155,9 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return {
-    PremiumFeatureModal: ({ visible }: any) => (visible ? React.createElement(Text, null, "Premium Modal") : null),
+    // Pressing it is its buy button.
+    PremiumFeatureModal: ({ visible, onBuy }: any) =>
+      visible ? React.createElement(Text, { onPress: onBuy }, "Premium Modal") : null,
   };
 });
 
@@ -179,7 +182,8 @@ const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
 const mockGate = {
-  entitledProductIds: new Set<string>(),
+  premium: false,
+  paidTrips: 0,
   loading: false,
   unknown: false,
   recheck: jest.fn(),
@@ -215,7 +219,7 @@ import { Alert, Linking, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 
 import { ItineraryDetailView } from "@/components/itinerary/ItineraryDetailView";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { tokens } from "@/lib/ui/tokens";
 
 const makeItem = (over: Record<string, unknown> = {}) => ({
@@ -251,7 +255,7 @@ beforeEach(() => {
   mockMounts.wide = undefined;
   mockInsets.right = 0;
   mockSession.status = "authed";
-  mockGate.entitledProductIds = new Set();
+  mockGate.premium = false;
   mockGate.loading = false;
   mockGate.unknown = false;
   mockTrips.itineraries = [makeTrip()];
@@ -278,7 +282,7 @@ const tripOf = (...days: ReturnType<typeof makeItem>[][]) =>
   makeTrip({ days: days.map((items, i) => ({ id: "day_" + (i + 1), date: "2026-10-0" + (i + 1), items })) });
 
 const entitle = () => {
-  mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+  mockGate.premium = true;
 };
 
 afterEach(() => alertSpy.mockRestore());
@@ -436,7 +440,7 @@ describe("tier gating", () => {
   });
 
   it("offers Add Day to an entitled user", async () => {
-    mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+    mockGate.premium = true;
     const view = await openTrip();
     expect(view.getByText("Add Day")).toBeTruthy();
   });
@@ -449,10 +453,13 @@ describe("tier gating", () => {
 
     await waitFor(() => expect(view.getByText("Premium Modal")).toBeTruthy());
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+
+    await fireEvent.press(view.getByText("Premium Modal"));
+    expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
   });
 
   it("moves the stop for an entitled user, with no upsell", async () => {
-    mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+    mockGate.premium = true;
     const view = await openTrip();
 
     await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
@@ -467,10 +474,13 @@ describe("tier gating", () => {
     await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
 
     expect(view.getByText("Edit Modal (move locked)")).toBeTruthy();
+
+    await fireEvent.press(view.getByText("Unlock moving"));
+    expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
   });
 
   it("unlocks the editor's move row for an entitled user", async () => {
-    mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+    mockGate.premium = true;
     const view = await openTrip();
 
     await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
@@ -481,7 +491,7 @@ describe("tier gating", () => {
 
 describe("adding a day", () => {
   beforeEach(() => {
-    mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+    mockGate.premium = true;
   });
 
   it("appends a day the day after the last one and extends the trip", async () => {

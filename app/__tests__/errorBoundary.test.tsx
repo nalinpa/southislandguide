@@ -24,6 +24,7 @@ jest.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: any) => children,
 }));
 jest.mock("@/lib/providers/AppProviders", () => ({ AppProviders: ({ children }: any) => children }));
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ PurchaseProvider: ({ children }: any) => children }));
 jest.mock("@/lib/uiKit", () => ({ OfflineBanner: () => null }));
 jest.mock("lucide-react-native", () => ({ AlertTriangle: () => null }));
 jest.mock("@/lib/tour/TourContext", () => ({ TourProvider: ({ children }: any) => children }));

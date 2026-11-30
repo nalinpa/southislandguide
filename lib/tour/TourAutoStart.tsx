@@ -4,7 +4,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useSegments } from "expo-router";
 
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
 import { hooksBag } from "@/lib/hooksBag";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
 import { useSession } from "@/lib/providers/SessionProvider";
@@ -19,10 +18,10 @@ export const TOUR_SEEN_KEY = "southislandguide:tourSeen";
 // unlock. Null while that isn't known yet, or on the login screen.
 export function useTourAudience(): TourAudience | null {
   const { session } = useSession();
-  const { entitledProductIds, loading } = useEntitlementGate(session.status === "authed" ? session.uid : null);
+  const { premium, loading } = useEntitlementGate(session.status === "authed" ? session.uid : null);
   if (session.status === "guest") return "guest";
   if (session.status !== "authed" || loading) return null;
-  return entitledProductIds.has(FULL_GUIDE_PRODUCT_ID) ? "paid" : "free";
+  return premium ? "paid" : "free";
 }
 
 // Whether the location prompt has been answered either way. Explore asks as it opens, and

@@ -1,36 +1,343 @@
-// ponytail: stub. v1 ships no in-app purchase, so nothing here talks to
-// StoreKit and requestBuy is a no-op. Deliberately mirrors rotorua-guide's
-// PurchaseContextValue so the ported itinerary/site screens compile unchanged
-// — their purchase branches are unreachable while useEntitlementGate reports
-// everyone as entitled.
-//
-// To switch commerce on: install expo-iap, replace this file and
-// lib/hooks/useEntitlementGate.ts with rotorua-guide's real versions, mount
-// PurchaseProvider in lib/providers/AppProviders.tsx, and set
-// storefront.appleAppStore on the app's registry doc.
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Alert } from "react-native";
+import { router } from "expo-router";
+import { useIAP, ErrorCode, getAvailablePurchases, getUserFriendlyErrorMessage, type Purchase } from "expo-iap";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@blacksands/client";
+import * as Sentry from "@sentry/react-native";
+
+import { useSession } from "@/lib/providers/SessionProvider";
+import { client } from "@/lib/api";
+import { logEvent, logPurchaseDone } from "@/lib/analytics";
+import { auth } from "@/lib/firebase";
+import { QUERY_KEY_PREFIX } from "@/lib/hooksBag";
+import { PREMIUM_PRODUCT_IDS, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
+import { deriveAppAccountToken } from "./deriveAppAccountToken";
+
+// Where @blacksands/hooks' useEntitlements keeps an account's answer.
+const entitlementsKey = (uid: string | null) => [...QUERY_KEY_PREFIX, "entitlements", uid];
+type Entitlements = Awaited<ReturnType<NonNullable<typeof client.entitlements>["list"]>>;
+
+// ponytail: fixed 2s x 45 poll (90s) for the webhook-lag window, not a backoff/websocket.
+// Rotorua's was 30s; its first TestFlight sandbox purchase (2026-09-13) took ~40s for Apple's
+// notification to land, so the poll gave up and the paywall reappeared mid-purchase.
+const POLL_INTERVAL_MS = 2000;
+const POLL_MAX_ATTEMPTS = 45;
+const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
+const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
+const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
+export const UID_MISMATCH_MESSAGE = `This purchase is linked to another Kiwi Guide account, or one that's been deleted. Sign in with that account, or email ${SUPPORT_EMAIL} and we'll move it to this one.`;
+
+const transactionIdOf = (purchase: Purchase) => purchase.transactionId ?? purchase.id;
+
+// The server's final answers. Everything else is worth another go: 401 (expired or revoked
+// session, clock skew, or @blacksands/client turning a failed getToken into a 401), 400/404
+// (client or config bugs a later build can fix), network/5xx.
+//   403 uid_mismatch: tied to another account.  409: refunded or already claimed.
+function isFinalRejection(e: unknown): e is ApiError {
+  return e instanceof ApiError && (e.status === 403 || e.status === 409);
+}
+
+function finalRejectionMessage(e: ApiError): string {
+  return e.status === 403
+    ? UID_MISMATCH_MESSAGE
+    : `This purchase has been refunded or already used to unlock another account. Email ${SUPPORT_EMAIL} if that's not right.`;
+}
+
+// register reads the ID token via getToken(), which returns Firebase's cached token. On a 401,
+// force-refresh it once and retry. If the refresh itself fails (offline), that error propagates
+// and the transaction stays unfinished.
+async function registerTransaction(txId: string) {
+  try {
+    return await client.entitlements!.register(txId);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401) || !auth.currentUser) throw e;
+    await auth.currentUser.getIdToken(true);
+    return client.entitlements!.register(txId);
+  }
+}
+
+type FinishTransaction = ReturnType<typeof useIAP>["finishTransaction"];
+type Outcome = { finished: boolean } & (
+  | { status: "granted" }
+  | { status: "pending" }
+  | { status: "rejected"; error: ApiError }
+  | { status: "failed"; error: unknown }
+);
+
+// Registers a transaction, and finishes it if that can't lose it. Everything that finishes one
+// comes through here (a purchase, one delivered at launch, the poll, Restore), so this is the
+// only place the rule is written:
+//   A trip is a consumable: once finished, StoreKit never delivers it again and Restore can't
+//   find it. So it's finished only when the server says granted (pending means Apple hasn't
+//   confirmed it), or on a 409, which is final. Not on a 403: it's another account's paid trip,
+//   which that account can still get by signing in.
+//   Premium and the bundle finish on any answer but a retryable error. Restore finds them again.
+// Unfinished, StoreKit delivers it again at the next launch. Registering one again is safe: the
+// server counts each transaction once.
+async function registerAndFinish(purchase: Purchase, finishTransaction: FinishTransaction): Promise<Outcome> {
+  const isTrip = purchase.productId === TRIP_PRODUCT_ID;
+  // A finish that fails doesn't undo the server's answer: the next launch finishes it.
+  const finish = () =>
+    finishTransaction({ purchase, isConsumable: isTrip }).then(
+      () => true,
+      (e) => {
+        Sentry.captureException(e);
+        return false;
+      },
+    );
+  try {
+    const { granted } = await registerTransaction(transactionIdOf(purchase));
+    return { status: granted ? "granted" : "pending", finished: (granted || !isTrip) && (await finish()) };
+  } catch (error) {
+    if (!isFinalRejection(error)) return { status: "failed", error, finished: false };
+    return { status: "rejected", error, finished: !(isTrip && error.status === 403) && (await finish()) };
+  }
+}
 
 type PurchaseContextValue = {
   connected: boolean;
+  // The store's own price for each product, in the shopper's currency. Empty until it answers.
+  prices: Record<string, string>;
   requestBuy: (productId: string) => void;
   purchasingProductId: string | null;
   pendingProductId: string | null;
   error: { productId: string; message: string } | null;
+  // mismatch: at least one purchase belongs to another account (show UID_MISMATCH_MESSAGE).
+  // failed: purchases left unfinished for a retry (network, 5xx, 401, a pending trip, ...).
   restore: () => Promise<{ restored: number; mismatch: boolean; failed: number }>;
 };
 
-const STUB: PurchaseContextValue = {
-  connected: false,
-  requestBuy: () => {},
-  purchasingProductId: null,
-  pendingProductId: null,
-  error: null,
-  restore: async () => ({ restored: 0, mismatch: false, failed: 0 }),
-};
+const PurchaseContext = createContext<PurchaseContextValue | null>(null);
 
 export function PurchaseProvider({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  const { session } = useSession();
+  const uid = session.status === "authed" ? session.uid : null;
+  const queryClient = useQueryClient();
+  const [purchasingProductId, setPurchasingProductId] = useState<string | null>(null);
+  const [pendingProductId, setPendingProductId] = useState<string | null>(null);
+  const [error, setError] = useState<{ productId: string; message: string } | null>(null);
+  // expo-iap can deliver the same transaction twice for one purchase (its own purchaseToken-based
+  // dedup misses this because Apple re-signs a fresh purchaseToken per delivery path — requestPurchase's
+  // return value vs its native purchaseUpdatedListener). Guard on transactionId ourselves; cleared in
+  // `finally` so a genuine later redelivery (e.g. next app launch, after a real failure) still goes through.
+  const inFlightTransactionIdsRef = useRef(new Set<string>());
+  // Delivered since the app opened and not finished, by transaction id.
+  const unfinishedRef = useRef(new Map<string, Purchase>());
+  const pollTimeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // The account's paid trips when Buy was last tapped for one, until the next trip is delivered.
+  const tripsAtBuyRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const timeouts = pollTimeoutsRef.current;
+    return () => timeouts.forEach((timeout) => clearTimeout(timeout));
+  }, []);
+
+  const cachedTrips = (forUid: string) =>
+    queryClient.getQueryData<Entitlements>(entitlementsKey(forUid))?.paidTrips ?? 0;
+
+  // Only this product's: another's purchase may be under way.
+  const unlessFor = (productId: string) => (current: string | null) => (current === productId ? null : current);
+  const stopWaiting = (productId: string) => {
+    setPurchasingProductId(unlessFor(productId));
+    setPendingProductId(unlessFor(productId));
+  };
+
+  function pollForGrant(purchase: Purchase, pollUid: string, tripsBefore: number, attempt = 0) {
+    const { productId } = purchase;
+    if (attempt >= POLL_MAX_ATTEMPTS) {
+      stopWaiting(productId);
+      // Silently dropping back to the Buy card here reads as "the purchase failed". Restore
+      // can't find a trip, so that one says to reopen the app.
+      setError({
+        productId,
+        message:
+          productId === TRIP_PRODUCT_ID
+            ? PENDING_MESSAGE
+            : "Your purchase went through but is taking longer than usual to unlock. Check back shortly, or use Restore Purchases in Account.",
+      });
+      return;
+    }
+    const timeout = setTimeout(async () => {
+      // Signed out, or another account in: a refetch would put its answer under this one's key.
+      if (auth.currentUser?.uid !== pollUid) return stopWaiting(productId);
+      const key = entitlementsKey(pollUid);
+      await queryClient.refetchQueries({ queryKey: key });
+      if (productId === TRIP_PRODUCT_ID) {
+        // Only a hint that it's been granted, never a reason to finish: ask the server about
+        // this transaction again.
+        if (cachedTrips(pollUid) > tripsBefore) return void completePurchase(purchase);
+      } else if (queryClient.getQueryData<Entitlements>(key)?.entitlements.some((e) => e.productId === productId)) {
+        return stopWaiting(productId);
+      }
+      pollForGrant(purchase, pollUid, tripsBefore, attempt + 1);
+    }, POLL_INTERVAL_MS);
+    pollTimeoutsRef.current.set(transactionIdOf(purchase), timeout);
+  }
+
+  async function completePurchase(purchase: Purchase) {
+    const { productId } = purchase;
+    const txId = transactionIdOf(purchase);
+    if (inFlightTransactionIdsRef.current.has(txId)) {
+      return;
+    }
+    inFlightTransactionIdsRef.current.add(txId);
+    unfinishedRef.current.set(txId, purchase);
+    // Delivered again while it's pending: its poll starts over, if it's still needed.
+    clearTimeout(pollTimeoutsRef.current.get(txId));
+    try {
+      // StoreKit can deliver a purchase as the app opens, before Firebase has restored the
+      // session, and getToken doesn't wait for it. Register speaks for whoever is signed in by
+      // then, so it's their entitlements that change: this render's uid may still be null.
+      await auth.authStateReady();
+      const buyerUid = auth.currentUser?.uid;
+      if (!buyerUid) {
+        stopWaiting(productId);
+        setError({ productId, message: SIGN_IN_MESSAGE });
+        return;
+      }
+      let tripsBefore = cachedTrips(buyerUid);
+      if (productId === TRIP_PRODUCT_ID) {
+        tripsBefore = tripsAtBuyRef.current ?? tripsBefore;
+        tripsAtBuyRef.current = null;
+      }
+
+      const outcome = await registerAndFinish(purchase, finishTransaction);
+      if (outcome.finished) unfinishedRef.current.delete(txId);
+      if (outcome.finished && outcome.status !== "rejected") {
+        const price = productsRef.current.find((p) => p.id === productId)?.price;
+        logPurchaseDone(txId, { product: productId, ...(price != null && { price }) });
+      }
+
+      if (outcome.status === "granted") {
+        setError(null);
+        // Await the refetch before clearing purchasing: screens show the pending banner while
+        // it's set, and clearing it first flashed the locked paywall back until the refetch landed.
+        await queryClient.invalidateQueries({ queryKey: entitlementsKey(buyerUid) });
+        stopWaiting(productId);
+      } else if (outcome.status === "pending") {
+        setError(null);
+        setPendingProductId(productId);
+        setPurchasingProductId(unlessFor(productId));
+        pollForGrant(purchase, buyerUid, tripsBefore);
+      } else {
+        // Clear the waiting states so the message is actually visible: PurchasePendingBanner
+        // outranks the error text while one is set, which spun "Finishing your purchase" forever.
+        stopWaiting(productId);
+        if (outcome.status === "rejected") {
+          setError({ productId, message: finalRejectionMessage(outcome.error) });
+          return;
+        }
+        // No pollForGrant here — register never reached the server, so there's no grant coming,
+        // and its refetches flip the entitlement gate's full-screen loader.
+        // 400/404 won't fix themselves, so make sure they're seen.
+        const e = outcome.error;
+        if (e instanceof ApiError && e.status !== 401 && e.status >= 400 && e.status < 500) Sentry.captureException(e);
+        setError({ productId, message: PENDING_MESSAGE });
+      }
+    } finally {
+      inFlightTransactionIdsRef.current.delete(txId);
+    }
+  }
+
+  const { connected, products, requestPurchase, finishTransaction, fetchProducts } = useIAP({
+    onPurchaseSuccess: (purchase) => {
+      void completePurchase(purchase);
+    },
+    onPurchaseError: (err) => {
+      setPurchasingProductId(null);
+      // Not errors, and requestBuy's own rejection says what there is to say.
+      if (err.code === ErrorCode.UserCancelled || err.code === ErrorCode.DeferredPayment) return;
+      // A real store failure used to be stored and never reported, and (off the place page)
+      // never rendered either. Report it.
+      Sentry.captureMessage(`iap purchase error: ${err.code}`, "error");
+      // expo-iap's own words: err.message can name the app's build setup.
+      if (purchasingProductId) setError({ productId: purchasingProductId, message: getUserFriendlyErrorMessage(err) });
+    },
+  });
+  // Read when a purchase is finished: the poll that finishes it can start before the store answers.
+  const productsRef = useRef(products);
+  productsRef.current = products;
+
+  useEffect(() => {
+    if (connected) fetchProducts({ skus: [...PREMIUM_PRODUCT_IDS, TRIP_PRODUCT_ID], type: "in-app" }).catch(() => {});
+  }, [connected, fetchProducts]);
+
+  // StoreKit delivers an unfinished purchase again only at the next launch, but someone told to
+  // sign in with another account has just done it. Register what's still unfinished for them now.
+  useEffect(() => {
+    if (uid) unfinishedRef.current.forEach((purchase) => void completePurchase(purchase));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
+
+  const value = useMemo<PurchaseContextValue>(
+    () => ({
+      connected,
+      prices: Object.fromEntries(products.map((p) => [p.id, p.displayPrice])),
+      purchasingProductId,
+      pendingProductId,
+      error,
+      requestBuy: (productId: string) => {
+        // What's bought is given to an account (server-side, synced across devices), so a guest
+        // has to sign in first.
+        if (!uid) {
+          Alert.alert("Sign In to Unlock", "Create a free account or sign in, so what you buy is saved to your account.", [
+            { text: "Not Now", style: "cancel" },
+            { text: "Sign In", onPress: () => router.push("/(auth)/login") },
+          ]);
+          return;
+        }
+        logEvent("purchase_started", { product: productId });
+        if (productId === TRIP_PRODUCT_ID) tripsAtBuyRef.current = cachedTrips(uid);
+        setError(null);
+        setPurchasingProductId(productId);
+        deriveAppAccountToken(uid)
+          .then((appAccountToken) =>
+            requestPurchase({ request: { apple: { sku: productId, appAccountToken } }, type: "in-app" }),
+          )
+          .catch((e) => {
+            // Some rejections (not connected, Android — this request only sets `apple`, etc.) never
+            // reach onPurchaseError, so clear state here or the button stays disabled forever.
+            setPurchasingProductId(null);
+            // expo-iap rejects for every failed purchase as well as firing onPurchaseError, and a
+            // dismissed StoreKit sheet counts as one. That is not an error: say nothing.
+            if (e?.code === ErrorCode.UserCancelled) return;
+            // Ask to Buy: it's delivered once a parent approves it. Told to try again, they'd be
+            // asked to approve, and pay for, a second trip.
+            if (e?.code === ErrorCode.DeferredPayment) {
+              setError({ productId, message: "Your purchase is waiting for someone to approve it. It unlocks once they do." });
+              return;
+            }
+            Sentry.captureException(e, { tags: { iap_error_code: String(e?.code) } });
+            setError({ productId, message: "Couldn't start purchase. Please try again." });
+          });
+      },
+      restore: async () => {
+        const purchases = await getAvailablePurchases();
+        let restored = 0;
+        let failed = 0;
+        let mismatch = false;
+        // One bad purchase mustn't stop the rest restoring: registerAndFinish never throws.
+        for (const purchase of purchases) {
+          const outcome = await registerAndFinish(purchase, finishTransaction);
+          if (outcome.finished) unfinishedRef.current.delete(transactionIdOf(purchase));
+          if (outcome.status === "granted") restored += 1;
+          else if (outcome.status === "rejected") mismatch ||= outcome.error.status === 403;
+          else if (!outcome.finished) failed += 1;
+          if (outcome.status === "failed") Sentry.captureException(outcome.error);
+        }
+        queryClient.invalidateQueries({ queryKey: entitlementsKey(uid) });
+        return { restored, mismatch, failed };
+      },
+    }),
+    [connected, products, purchasingProductId, pendingProductId, error, uid, requestPurchase, finishTransaction, queryClient],
+  );
+
+  return <PurchaseContext.Provider value={value}>{children}</PurchaseContext.Provider>;
 }
 
 export function usePurchaseContext(): PurchaseContextValue {
-  return STUB;
+  const ctx = useContext(PurchaseContext);
+  if (!ctx) throw new Error("usePurchaseContext must be used within PurchaseProvider");
+  return ctx;
 }

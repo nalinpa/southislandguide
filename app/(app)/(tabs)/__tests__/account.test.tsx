@@ -1,8 +1,8 @@
 // The Account tab's tier rules. A guest gets the profile card and the Open Guide promo and
-// nothing account-bound; a signed-in user also gets the Trips / Saved /
+// nothing account-bound; a signed-in user also gets the Trips / Saved / Purchases /
 // Danger Zone cards. south-island's screen differs from rotorua-guide's on purpose: no
-// top bar (the guide promo opens the page), SavedItemsCard instead of
-// SavedSitesCard, and no Restore Purchases card (no commerce until 1.4).
+// top bar (the guide promo opens the page), and SavedItemsCard instead of
+// SavedSitesCard.
 
 // The guest's sign-in card on the open Duo is the engine's real AuthPanel, as in the Login
 // tests; the engine bundle loads these, stubbed as other tests stub them.
@@ -98,6 +98,9 @@ jest.mock("@/lib/hooksBag", () => ({
     useSortedRows: (locations: any[]) => locations.map((l) => ({ location: l, distanceMeters: null })),
   },
 }));
+// The real card, on a stand-in for the store: its own tests are restorePurchasesCard.test.tsx.
+const mockRestore = jest.fn();
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => ({ restore: mockRestore }) }));
 // Stateful, so a test can leave its delete dialog open across a fold.
 jest.mock("@/components/account/DangerZoneCard", () => ({
   DangerZoneCard: () => {
@@ -245,9 +248,23 @@ it("goes from loading to the signed-in page without a hooks-order crash", async 
   expect(view.getByText("Open Guide")).toBeTruthy();
 });
 
-it("never offers Restore Purchases in 1.0", async () => {
-  const view = await render(<AccountScreen />);
-  expect(view.queryByText(/Restore/)).toBeNull();
+describe("Restore Purchases", () => {
+  it("Restore Purchases shows in Account for signed-in people", async () => {
+    mockRestore.mockResolvedValue({ restored: 1, mismatch: false, failed: 0 });
+    const view = await render(<AccountScreen />);
+
+    await fireEvent.press(view.getByRole("button", { name: "Restore Purchases" }));
+
+    expect(view.getByText("Restored 1 purchase.")).toBeTruthy();
+  });
+
+  // What someone buys belongs to an account.
+  it("isn't offered to a guest", async () => {
+    mockSession.status = "guest";
+    const view = await render(<AccountScreen />);
+
+    expect(view.queryByText(/Restore/)).toBeNull();
+  });
 });
 
 describe("guest", () => {
@@ -600,6 +617,7 @@ describe("wide", () => {
     "Map for no signal",
     "Itineraries Card",
     "Saved Items Card",
+    "Restore Purchases",
     "Email me about feedback and news",
     "Photo credits",
     "Privacy policy",
@@ -609,7 +627,7 @@ describe("wide", () => {
     "Danger Zone Card",
   ];
 
-  it("wide signed in: left is who, Show me around, Map, My Trip, Saved Places, email switch, Photo credits and legal, Account, in that order, with no guide card", async () => {
+  it("wide signed in: left is who, Show me around, Map, My Trip, Saved Places, Purchases, email switch, Photo credits and legal, Account, in that order, with no guide card", async () => {
     const { view, left } = await wideView();
 
     // Only the left column's own text, in tree order.

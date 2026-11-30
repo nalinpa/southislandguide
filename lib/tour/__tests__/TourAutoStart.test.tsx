@@ -8,7 +8,7 @@ jest.mock("@react-native-async-storage/async-storage", () =>
 const mockSession = { session: { status: "authed", uid: "uid-1" } as any };
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => mockSession }));
 
-const mockEntitlement = { entitledProductIds: new Set<string>(), loading: false };
+const mockEntitlement = { premium: true, paidTrips: 0, loading: false };
 jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockEntitlement }));
 
 let mockSegments: string[] = [];
@@ -34,7 +34,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, render } from "@testing-library/react-native";
 
 import { TourAutoStart, TOUR_SEEN_KEY } from "@/lib/tour/TourAutoStart";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
 
 const TABS = ["(app)", "(tabs)", "sites"];
 
@@ -45,7 +44,7 @@ beforeEach(async () => {
   mockRequestReview.mockClear();
   mockActive = false;
   mockSession.session = { status: "authed", uid: "uid-1" };
-  mockEntitlement.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+  mockEntitlement.premium = true;
   mockEntitlement.loading = false;
   mockSegments = TABS;
   mockPermission = "granted";
@@ -133,7 +132,7 @@ describe("TourAutoStart", () => {
   describe("who it is for", () => {
     it("a guest", async () => {
       mockSession.session = { status: "guest" };
-      mockEntitlement.entitledProductIds = new Set();
+      mockEntitlement.premium = false;
       await render(<TourAutoStart />);
       await settle();
 
@@ -141,7 +140,7 @@ describe("TourAutoStart", () => {
     });
 
     it("someone signed in without the unlock", async () => {
-      mockEntitlement.entitledProductIds = new Set();
+      mockEntitlement.premium = false;
       await render(<TourAutoStart />);
       await settle();
 

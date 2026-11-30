@@ -13,7 +13,6 @@ import { useSession } from "@/lib/providers/SessionProvider";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
 import { PLANNER } from "@/lib/constants/gameplay";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
 import { CreateItineraryModal } from "@/components/itinerary/CreateItineraryModal";
 import { ItineraryDetailView } from "@/components/itinerary/ItineraryDetailView";
 import { formatTripDates } from "@/lib/utils/formatDates";
@@ -139,8 +138,7 @@ function GuestTrips() {
 export default function ItineraryListPage() {
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
-  const { entitledProductIds, loading: entitlementsLoading } = useEntitlementGate(uid);
-  const isEntitled = entitledProductIds.has(FULL_GUIDE_PRODUCT_ID);
+  const { premium: isEntitled, loading: entitlementsLoading } = useEntitlementGate(uid);
   const { itineraries, loading, error, sessionExpired, refetch } = useItineraries();
 
   // Pull to refresh. Its own flag rather than `loading`, which swaps the whole

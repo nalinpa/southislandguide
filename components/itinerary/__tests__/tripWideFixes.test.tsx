@@ -170,7 +170,8 @@ const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
 const mockGate = {
-  entitledProductIds: new Set<string>(),
+  premium: false,
+  paidTrips: 0,
   loading: false,
   unknown: false,
   recheck: jest.fn(),
@@ -206,7 +207,6 @@ import { Alert, Linking, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 
 import { ItineraryDetailView } from "@/components/itinerary/ItineraryDetailView";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
 import { tokens } from "@/lib/ui/tokens";
 
 const makeItem = (over: Record<string, unknown> = {}) => ({
@@ -242,7 +242,7 @@ beforeEach(() => {
   mockMounts.wide = undefined;
   mockInsets.right = 0;
   mockSession.status = "authed";
-  mockGate.entitledProductIds = new Set();
+  mockGate.premium = false;
   mockGate.loading = false;
   mockGate.unknown = false;
   mockTrips.itineraries = [makeTrip()];
@@ -269,7 +269,7 @@ const tripOf = (...days: ReturnType<typeof makeItem>[][]) =>
   makeTrip({ days: days.map((items, i) => ({ id: "day_" + (i + 1), date: "2026-10-0" + (i + 1), items })) });
 
 const entitle = () => {
-  mockGate.entitledProductIds = new Set([FULL_GUIDE_PRODUCT_ID]);
+  mockGate.premium = true;
 };
 
 afterEach(() => alertSpy.mockRestore());

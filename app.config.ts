@@ -62,6 +62,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-apple-authentication",
     "expo-sharing",
+    "expo-iap",
     "@react-native-firebase/app",
     [
       "@react-native-firebase/analytics",

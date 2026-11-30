@@ -6,7 +6,7 @@ import { CardShell, AppButton } from "@/lib/uiKit";
 import { pair, tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE } from "@/lib/constants/commerce";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { PurchasePendingBanner } from "@/components/purchase/PurchasePendingBanner";
 
@@ -40,7 +40,7 @@ export function PremiumFeatureModal({
   // Read the purchase state here rather than making every caller plumb it through.
   const { purchasingProductId, pendingProductId, error: purchaseError } = usePurchaseContext();
   const wide = useWideSheet("dialog");
-  const busy = purchasingProductId === FULL_GUIDE_PRODUCT_ID || pendingProductId === FULL_GUIDE_PRODUCT_ID;
+  const busy = purchasingProductId === PREMIUM_PRODUCT_ID || pendingProductId === PREMIUM_PRODUCT_ID;
 
   return (
     <Modal visible={visible} transparent animationType={wide?.animation ?? "fade"}>
@@ -53,7 +53,7 @@ export function PremiumFeatureModal({
             <Sparkles color={tokens.colors.selected} size={28} style={styles.icon} />
             <Text style={styles.title}>{unverified ? PURCHASE_CHECK_TITLE : title}</Text>
             <Text style={styles.message}>{unverified ? PURCHASE_CHECK_MESSAGE : message}</Text>
-            {purchaseError?.productId === FULL_GUIDE_PRODUCT_ID && (
+            {purchaseError?.productId === PREMIUM_PRODUCT_ID && (
               <Text style={styles.error}>{purchaseError.message}</Text>
             )}
             {busy ? (

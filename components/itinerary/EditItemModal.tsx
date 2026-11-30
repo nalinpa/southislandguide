@@ -20,7 +20,7 @@ import { CardShell, AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { PLANNER } from "@/lib/constants/gameplay";
-import { PURCHASE_CHECK_MESSAGE_SHORT, FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PURCHASE_CHECK_MESSAGE_SHORT, PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { hooksBag } from "@/lib/hooksBag";
 import { siteImage } from "@/lib/categoryImages";
@@ -214,7 +214,7 @@ export function EditItemModal({
                         </Text>
                         <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
                       </TouchableOpacity>
-                      {purchaseError?.productId === FULL_GUIDE_PRODUCT_ID && (
+                      {purchaseError?.productId === PREMIUM_PRODUCT_ID && (
                         <Text style={styles.lockedMoveError}>{purchaseError.message}</Text>
                       )}
                     </>

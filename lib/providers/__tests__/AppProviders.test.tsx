@@ -25,7 +25,7 @@ jest.mock("@/lib/firebase", () => ({ auth: { authStateReady: jest.fn() } }));
 import React from "react";
 import { Text } from "react-native";
 import { render } from "@testing-library/react-native";
-import { onlineManager } from "@tanstack/react-query";
+import { dehydrate, hydrate, onlineManager } from "@tanstack/react-query";
 import NetInfo from "@react-native-community/netinfo";
 
 import { AppProviders, CACHE_MAX_AGE_MS, queryClient } from "@/lib/providers/AppProviders";
@@ -37,6 +37,9 @@ const mockAuthStateReady = auth.authStateReady as jest.Mock;
 const mockFetch = NetInfo.fetch as jest.Mock;
 const netInfoListener = () => (NetInfo.addEventListener as jest.Mock).mock.calls[0][0];
 const settle = () => new Promise(setImmediate);
+
+// The app's client keeps what's in it for two weeks, and those timers would keep jest running.
+afterAll(() => queryClient.clear());
 
 describe("the saved copy on the phone", () => {
   it("lasts two weeks since the app was last open, not one day", () => {
@@ -91,6 +94,25 @@ describe("the place list", () => {
     expect(queryClient.getQueryState(places)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(trips)?.isInvalidated).toBe(true);
     resume.mockRestore();
+  });
+});
+
+// The gate's last unlock state (lib/hooks/useEntitlementGate.ts) is kept in the cache but comes from no request. A
+// refetch would fail, and a failed query isn't saved: the next launch would download every place again.
+describe("the saved unlock state", () => {
+  it("is never fetched, even by a refetch of everything", async () => {
+    const unlockKey = ["southislandguide", "unlockKey"];
+    queryClient.clear();
+    queryClient.setQueryData(unlockKey, "uid-1:");
+    // As it comes back at the next launch.
+    const saved = dehydrate(queryClient);
+    queryClient.clear();
+    hydrate(queryClient, saved);
+
+    await queryClient.refetchQueries();
+
+    expect(queryClient.getQueryState(unlockKey)).toMatchObject({ status: "success", data: "uid-1:", fetchFailureCount: 0 });
+    expect(dehydrate(queryClient).queries.map((q) => q.queryKey)).toEqual([unlockKey]);
   });
 });
 

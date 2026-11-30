@@ -81,6 +81,8 @@ export type Site = {
   // the Photo credits page (app/(app)/photo-credits.tsx).
   imageCredit?: string | null;
   featured?: number;
+  // Only opens with premium. The api sends anyone else a teaser: no description.
+  isPremium?: boolean;
   // 30-minute slots, used by the itinerary planner.
   recommendedDurationSlots?: number;
 };

@@ -1,7 +1,7 @@
-// The Trips tab. There's no paid unlock: the real useEntitlementGate stub treats every user as
-// entitled, so it's used unmocked here. A guest sees a sign-in card; with one trip (the cap,
+// The Trips tab. A guest sees a sign-in card; with one trip (the cap,
 // PLANNER.MAX_ITINERARIES) the tab opens it inline; someone with more, from before the cap
-// was 1, gets the list. The CreateItineraryModal is never locked.
+// was 1, gets the list. The signed-in user here has premium, unless a test takes it away:
+// without it, the CreateItineraryModal is locked.
 
 jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
 
@@ -41,6 +41,9 @@ jest.mock("react-native-safe-area-context", () => {
 
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
+
+const mockGate = { premium: true, paidTrips: 0, loading: false };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 
 const mockTrips = {
   itineraries: [] as any[],
@@ -91,6 +94,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSession.status = "authed";
   mockSession.uid = "uid-1";
+  mockGate.premium = true;
+  mockGate.loading = false;
   mockTrips.itineraries = [];
   mockTrips.loading = false;
   mockTrips.error = null;
@@ -187,6 +192,12 @@ describe("loading and failure", () => {
     expect(view.getByText("Loading your trips...")).toBeTruthy();
   });
 
+  it("waits on what the account owns", async () => {
+    mockGate.loading = true;
+    const view = await render(<ItineraryListPage />);
+    expect(view.getByText("Loading your trips...")).toBeTruthy();
+  });
+
   it("offers a retry when the trips couldn't be loaded", async () => {
     mockTrips.error = "Couldn't load your trips.";
     const view = await render(<ItineraryListPage />);
@@ -240,6 +251,14 @@ describe("no trips yet", () => {
     await fireEvent.press(view.getByText("Create Modal"));
     expect(mockRouter.replace).toHaveBeenCalledWith("/(app)/(tabs)/itinerary/trip-new");
   });
+});
+
+it("locks the create modal without premium", async () => {
+  mockGate.premium = false;
+  const view = await render(<ItineraryListPage />);
+
+  await fireEvent.press(view.getByText("Create a Trip"));
+  expect(view.getByText("Create Modal (locked)")).toBeTruthy();
 });
 
 describe("with trips", () => {

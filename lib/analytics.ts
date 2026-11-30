@@ -20,7 +20,12 @@ export type AppEvent =
   // fresh quiz begun (`from`: the way in), and a picked trip saved. Not the website's quiz_step for each answer:
   // in the app only the start and the finish count (owner, 2026-11-28).
   | "quiz_start"
-  | "trip_saved";
+  | "trip_saved"
+  // Selling: the paywall seen, a purchase begun, and one finished (logPurchaseDone), each by product. Google Ads
+  // counts the last one.
+  | "paywall_shown"
+  | "purchase_started"
+  | "purchase_done";
 
 // A failed log is dropped: analytics must never break the app. No user id, email or typed
 // text goes in any param (see the brief); only counts and fixed ids.
@@ -47,15 +52,27 @@ export function initAnalytics(): void {
 }
 
 const THREE_STOPS_KEY = "analytics.threeStopsLogged";
+const PURCHASES_KEY = "analytics.purchasesLogged";
 
-// trip_three_stops is once per trip, ever: the trip ids that already logged are kept on the
-// phone. Fire and forget; a storage failure drops the event rather than risk a repeat.
+// Once per id, ever: the ids that already logged are kept on the phone, and never sent.
+// Fire and forget; a storage failure drops the event rather than risk a repeat.
 // ponytail: read-check-write isn't atomic, so two saves in the same instant could both log.
-export function logTripThreeStops(tripId: string): void {
+function logOncePerId(storageKey: string, id: string, ...event: Parameters<typeof logEvent>): void {
   (async () => {
-    const logged: string[] = JSON.parse((await AsyncStorage.getItem(THREE_STOPS_KEY)) ?? "[]");
-    if (logged.includes(tripId)) return;
-    await AsyncStorage.setItem(THREE_STOPS_KEY, JSON.stringify([...logged, tripId]));
-    logEvent("trip_three_stops");
+    const logged: string[] = JSON.parse((await AsyncStorage.getItem(storageKey)) ?? "[]");
+    if (logged.includes(id)) return;
+    await AsyncStorage.setItem(storageKey, JSON.stringify([...logged, id]));
+    logEvent(...event);
   })().catch(() => {});
+}
+
+// trip_three_stops is once per trip.
+export function logTripThreeStops(tripId: string): void {
+  logOncePerId(THREE_STOPS_KEY, tripId, "trip_three_stops");
+}
+
+// purchase_done is once per transaction, at later launches too: buying again what's already
+// owned gives back Apple's first transaction, which isn't another sale.
+export function logPurchaseDone(transactionId: string, params: { product: string; price?: number }): void {
+  logOncePerId(PURCHASES_KEY, transactionId, "purchase_done", params);
 }

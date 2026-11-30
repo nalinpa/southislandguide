@@ -52,8 +52,34 @@ describe("analytics", () => {
     }
   });
 
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  // Google Ads counts purchase_done, and Apple gives back the first transaction when someone buys again what they own.
+  describe("logPurchaseDone", () => {
+    it("logs purchase_done once per transaction, at a later launch too, without its id", async () => {
+      const first = load("production");
+      await first.storage.clear();
+      first.mod.logPurchaseDone("tx-1", { product: "kiwiguide_trip", price: 15 });
+      await flush();
+      expect(first.f.logEvent.mock.calls.map(([, ...call]) => call)).toEqual([
+        ["purchase_done", { product: "kiwiguide_trip", price: 15 }],
+      ]);
+
+      const saved = await first.storage.getItem("analytics.purchasesLogged");
+      const later = load("production");
+      await later.storage.clear();
+      await later.storage.setItem("analytics.purchasesLogged", saved);
+      later.mod.logPurchaseDone("tx-1", { product: "kiwiguide_trip", price: 15 });
+      await flush();
+      expect(later.f.logEvent).not.toHaveBeenCalledWith(expect.anything(), "purchase_done", expect.anything());
+
+      later.mod.logPurchaseDone("tx-2", { product: "kiwiguide_trip" });
+      await flush();
+      expect(later.f.logEvent).toHaveBeenLastCalledWith(expect.anything(), "purchase_done", { product: "kiwiguide_trip" });
+    });
+  });
+
   describe("logTripThreeStops", () => {
-    const flush = () => new Promise((r) => setTimeout(r, 0));
 
     it("logs trip_three_stops once per trip id, and stores the id", async () => {
       const { mod, f, storage } = load("production");

@@ -57,7 +57,7 @@ import { useReplaced } from "@/lib/tripReplaced";
 import { setPendingSlot } from "@/lib/pendingSlot";
 import { areaImage } from "@/lib/areaImages";
 import { PLANNER } from "@/lib/constants/gameplay";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import type { Itinerary, ItineraryDay, ItineraryItem } from "@/lib/models";
 
 const { SLOT_HEIGHT, MAX_GRID_SLOTS, HOLD_TO_DRAG_MS } = PLANNER;
@@ -107,12 +107,11 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
   const {
-    entitledProductIds,
+    premium: isEntitled,
     loading: entitlementsLoading,
     unknown: entitlementsUnknown,
     recheck: recheckEntitlements,
   } = useEntitlementGate(uid);
-  const isEntitled = entitledProductIds.has(FULL_GUIDE_PRODUCT_ID);
   const { requestBuy } = usePurchaseContext();
   // The planner needs each place's area to know the drive between two of them. Nothing
   // below packs, draws or edits a day until the list is in (placesReady): against an
@@ -1089,7 +1088,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
         moveLocked={!isEntitled}
         moveUnverified={entitlementsUnknown}
         onRecheck={recheckEntitlements}
-        onUnlock={() => requestBuy(FULL_GUIDE_PRODUCT_ID)}
+        onUnlock={() => requestBuy(PREMIUM_PRODUCT_ID)}
       />
 
       <PremiumFeatureModal
@@ -1097,7 +1096,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
         onClose={() => setShowPremiumMove(false)}
         unverified={entitlementsUnknown}
         onRetry={recheckEntitlements}
-        onBuy={() => requestBuy(FULL_GUIDE_PRODUCT_ID)}
+        onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
       />
 
       <NoteCard item={viewingNote} onClose={() => setViewingNote(null)} />

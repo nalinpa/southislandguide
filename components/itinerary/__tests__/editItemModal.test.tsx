@@ -29,6 +29,7 @@ import { Alert, StyleSheet } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
 
 import { EditItemModal } from "@/components/itinerary/EditItemModal";
+import { PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { PLANNER } from "@/lib/constants/gameplay";
 import type { ItineraryItem } from "@/lib/models";
 
@@ -92,6 +93,19 @@ describe("what it shows", () => {
   it("starts from the note already on the stop", async () => {
     const view = await open({ item: { ...item, note: "Tickets before 10:15" } });
     expect(view.getByDisplayValue("Tickets before 10:15")).toBeTruthy();
+  });
+});
+
+// Moving a stop sells premium, so that's the purchase whose failure it shows.
+describe("a failed purchase", () => {
+  it.each([
+    [PREMIUM_PRODUCT_ID, true],
+    [TRIP_PRODUCT_ID, false],
+  ])("of %s shows: %s", async (productId, shows) => {
+    mockIap.error = { productId, message: "linked to another account" };
+    const view = await open({ moveLocked: true, onUnlock: jest.fn() });
+
+    expect(!!view.queryByText("linked to another account")).toBe(shows);
   });
 });
 

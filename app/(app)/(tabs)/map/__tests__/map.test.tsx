@@ -1,8 +1,7 @@
 // The Map tab. What south-island changes over rotorua-guide: the category chips are "All" plus
 // every category (all nine, whether or not a place has it yet), "Add to Trip" is hidden
-// for Stay via canAddToItinerary, the map opens on the user when a place is near them, and 1.0
-// has no paid unlock — the real useEntitlementGate stub is used, so nothing is ever locked,
-// there's no premium banner and no paywall before adding to a trip.
+// for Stay via canAddToItinerary, and the map opens on the user when a place is near them. The
+// signed-in user here has premium, unless a test takes it away.
 
 // The engine's TripChoiceSheet records the props the screen hands it, so a test can see the
 // wide card and the dark edge. Everything else is the shared stand-in.
@@ -100,8 +99,13 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
   CreateItineraryModal: stubModal("Create Trip Modal"),
 }));
 jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stubModal("Add To Trip Modal", "site") }));
+// Pressing it is its buy button.
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
-  PremiumFeatureModal: stubModal("Premium Modal"),
+  PremiumFeatureModal: ({ visible, onBuy }: any) => {
+    const React = require("react");
+    const { Text } = require("react-native");
+    return visible ? React.createElement(Text, { onPress: onBuy }, "Premium Modal") : null;
+  },
 }));
 
 jest.mock("@gorhom/bottom-sheet", () => ({ __esModule: true, default: () => null }));
@@ -124,6 +128,16 @@ jest.mock("expo-haptics", () => ({
 
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
+
+const mockGate = {
+  premium: true,
+  paidTrips: 0,
+  loading: false,
+  unknown: false,
+  recheck: jest.fn(),
+  isSiteLocked: (site: any) => !!site.isPremium && !mockGate.premium,
+};
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 
 const mockIap = { requestBuy: jest.fn() };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockIap }));
@@ -180,6 +194,7 @@ import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 import MapScreen from "@/app/(app)/(tabs)/map/index";
 import { logEvent } from "@/lib/analytics";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { PLANNER } from "@/lib/constants/gameplay";
 import { SITE_CATEGORIES, SITE_CATEGORY_LABELS } from "@/lib/models";
 import { darkEdge, tokens } from "@/lib/ui/tokens";
@@ -215,6 +230,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSession.status = "authed";
   mockSession.uid = "uid-1";
+  mockGate.premium = true;
   mockTrips.itineraries = [];
   mockTrips.addFlow = "create";
   mockMapStore.selectedLocationId = null;
@@ -307,8 +323,10 @@ describe("markers", () => {
     expect(markers(view)).toEqual(["Sumner Beach", "Riccarton Bush", "Riverside Market", "The George"]);
   });
 
-  it("locks nothing in 1.0, so there is no premium banner", async () => {
+  it("locks nothing with premium, so there is no premium banner", async () => {
+    mockBag.locations.push(makeSite("s5", "Paid Gallery", ["Culture"], { isPremium: true }));
     const view = await render(<MapScreen />);
+    expect(markers(view)).toContain("Paid Gallery");
     expect(view.queryByText(/Premium/)).toBeNull();
   });
 });
@@ -646,6 +664,21 @@ describe("adding to an itinerary", () => {
 
     expect(view.queryByText("Premium Modal")).toBeNull();
     expect(view.getByText("Create Trip Modal")).toBeTruthy();
+  });
+
+  it("without premium opens the paywall instead, which buys premium and goes once it's on the account", async () => {
+    mockGate.premium = false;
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+
+    await fireEvent.press(view.getByText("Add to Trip"));
+    expect(view.queryByText("Create Trip Modal")).toBeNull();
+    await fireEvent.press(view.getByText("Premium Modal"));
+    expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
+
+    mockGate.premium = true;
+    await view.rerender(<MapScreen />);
+    expect(view.queryByText("Premium Modal")).toBeNull();
   });
 
   it("asks existing-or-new under the trip limit", async () => {

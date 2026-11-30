@@ -26,6 +26,7 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "guest" } }) }));
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => ({ premium: false, paidTrips: 0, loading: false }) }));
 jest.mock("@/lib/hooks/useItineraries", () => ({ useItineraries: () => ({ itineraries: [], loading: false, error: null, refetch: jest.fn() }) }));
 jest.mock("@/lib/hooks/usePlaceLookup", () => ({
   usePlaceLookup: () => ({ places: () => undefined, list: [], ready: true, count: 0, err: "", refresh: jest.fn() }),

@@ -47,7 +47,8 @@ jest.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: any) => children,
 }));
 jest.mock("@/lib/providers/AppProviders", () => ({
-  AppProviders: ({ children }: any) => children,
+  AppProviders: ({ children }: any) =>
+    require("react").createElement(require("react-native").View, { testID: "app-providers" }, children),
 }));
 jest.mock("@/lib/uiKit", () => ({
   OfflineBanner: () => null,
@@ -61,6 +62,11 @@ jest.mock("@/lib/tour/TourContext", () => ({
 }));
 jest.mock("@/lib/tour/TourAutoStart", () => ({
   TourAutoStart: () => require("react").createElement(require("react-native").Text, null, "tour auto start"),
+}));
+// Has its own tests (lib/iap); here it only has to be around the screens.
+jest.mock("@/lib/iap/PurchaseProvider", () => ({
+  PurchaseProvider: ({ children }: any) =>
+    require("react").createElement(require("react-native").View, { testID: "purchases" }, children),
 }));
 jest.mock("@/lib/analytics", () => ({ initAnalytics: jest.fn() }));
 jest.mock("@/lib/tour/SpotlightOverlay", () => ({
@@ -117,6 +123,20 @@ describe("RootLayout opening tour", () => {
     });
     expect(screen.getByText("tour auto start")).toBeTruthy();
     expect(screen.getByText("tour overlay")).toBeTruthy();
+  });
+});
+
+// Above every screen, the quiz (/build-trip) included, so a purchase left unfinished is picked up wherever the app
+// opens; and inside the providers it reads the session and the cache from.
+describe("RootLayout purchases", () => {
+  it("puts every screen and the tour inside the purchase provider, inside the app's providers", async () => {
+    await act(async () => {
+      render(<RootLayout />);
+    });
+    const purchases = within(screen.getByTestId("app-providers")).getByTestId("purchases");
+    expect(within(purchases).getByText("screens")).toBeTruthy();
+    expect(within(purchases).getByText("tour overlay")).toBeTruthy();
+    expect(mockScreens["build-trip"]).toBeDefined();
   });
 });
 

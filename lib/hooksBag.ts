@@ -9,9 +9,11 @@ import NetInfo from "@react-native-community/netinfo";
 import { client } from "@/lib/api";
 import { normalizeSite, type Site } from "@/lib/models";
 
+export const QUERY_KEY_PREFIX = ["southislandguide"];
+
 export const hooksBag = createHooks(client, {
   appId: "southislandguide",
-  queryKeyPrefix: ["southislandguide"],
+  queryKeyPrefix: QUERY_KEY_PREFIX,
   storage: AsyncStorage,
   // Fixed identity: the shared default is an inline arrow, new on every render,
   // which defeats the memo in useLocations and hands back a fresh array each time.

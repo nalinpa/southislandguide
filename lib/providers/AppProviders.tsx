@@ -1,6 +1,6 @@
 import React from "react";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { QueryClient, onlineManager, partialMatchKey } from "@tanstack/react-query";
+import { QueryClient, onlineManager, partialMatchKey, skipToken } from "@tanstack/react-query";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
@@ -33,6 +33,10 @@ export const queryClient = new QueryClient({
 // forces it. The shared hook sets no staleTime of its own, so this default applies.
 const PLACE_LIST_KEY = ["southislandguide", "locations"];
 queryClient.setQueryDefaults(PLACE_LIST_KEY, { staleTime: 1000 * 60 * 60 * 24 });
+
+// What was unlocked when those places were fetched (lib/hooks/useEntitlementGate.ts writes it). It comes from no
+// request, so nothing may fetch it: a failed query isn't saved, and the next launch would download every place again.
+queryClient.setQueryDefaults(["southislandguide", "unlockKey"], { queryFn: skipToken });
 
 // Offline as the trip screens already judge it (CreateItineraryModal, AddToTripModal).
 const isOnline = (state: NetInfoState) => state.isConnected !== false && state.isInternetReachable !== false;

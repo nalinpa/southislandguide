@@ -394,9 +394,8 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       {/* A guest sees it too and is asked to sign in, as for Save and Review: it's
           the app's main action, and everyone now starts as a guest. Hidden for Stay
           via canAddToItinerary() — the same rule the map uses, so the two can't drift.
-          ponytail: no premium gate here — v1 has no paid unlock (see the stub
-          in lib/hooks/useEntitlementGate.ts). rotorua-guide's version opens
-          PremiumFeatureModal first; add that back when commerce lands. */}
+          ponytail: no premium gate here yet. rotorua-guide's version opens
+          PremiumFeatureModal first; add that back with 1.7's paywalls. */}
       {(session.status === "authed" || session.status === "guest") && canAddToItinerary(site) && (
         <View
           testID="place-add"

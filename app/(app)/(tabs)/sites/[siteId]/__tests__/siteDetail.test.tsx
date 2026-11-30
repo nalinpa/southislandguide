@@ -4,8 +4,8 @@
 // rather than a hand-mocked expo-router, so the Share assertion is on the real pathname and
 // params the share screen will read.
 //
-// south-island's screen has no premium gate (1.0 has no commerce — see the stub in
-// lib/hooks/useEntitlementGate.ts), so none of rotorua-guide's paywall rows apply here.
+// south-island's screen has no premium gate yet, so none of rotorua-guide's paywall rows
+// apply here.
 
 // The engine's two sheets on this page record the props the page hands them, so a test can
 // see whether it asked for the wide card. Everything else is the shared stand-in.

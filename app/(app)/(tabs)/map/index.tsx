@@ -20,7 +20,7 @@ import { useOfflineMap } from "@/lib/hooks/useOfflineMap";
 import { offlineMapDir } from "@/lib/offlineMap";
 import { useSession } from "@/lib/providers/SessionProvider";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
-import { FULL_GUIDE_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { SITE_CATEGORIES, SITE_CATEGORY_LABELS, canAddToItinerary, matchesSearch, type Site, type SiteCategory } from "@/lib/models";
 import { nearestPlaces } from "@/lib/utils/nearby";
 import { distanceMeters, nearestSite, NEAR_PLACES_METERS } from "@/lib/utils/geoDistance";
@@ -51,7 +51,7 @@ export default function MapScreen() {
   const uid = session.status === "authed" ? session.uid : null;
 
   const {
-    entitledProductIds,
+    premium,
     loading: entitlementsLoading,
     unknown: entitlementsUnknown,
     recheck: recheckEntitlements,
@@ -146,8 +146,8 @@ export default function MapScreen() {
   // The paywall stays up through the purchase so it has somewhere to report progress and
   // failure. Nothing else dismisses this one, so retire it once the unlock lands.
   useEffect(() => {
-    if (entitledProductIds.has(FULL_GUIDE_PRODUCT_ID)) setShowPremiumAdd(false);
-  }, [entitledProductIds]);
+    if (premium) setShowPremiumAdd(false);
+  }, [premium]);
 
   const visibleSites = useMemo(
     () => locations.filter((l) => l.active !== false && !isSiteLocked(l)),
@@ -168,7 +168,7 @@ export default function MapScreen() {
       ]);
       return;
     }
-    if (!entitledProductIds.has(FULL_GUIDE_PRODUCT_ID)) {
+    if (!premium) {
       setShowPremiumAdd(true);
       return;
     }
@@ -176,7 +176,7 @@ export default function MapScreen() {
     if (addFlow === "create") setIsCreatingItinerary(true);
     else if (addFlow === "choose") setShowTripChoice(true);
     else if (addFlow === "pick") setIsAddingToTrip(true);
-  }, [addFlow, entitledProductIds, session.status]);
+  }, [addFlow, premium, session.status]);
 
   // The category or My Trip chip, without the search: what the pins and Nearby both follow.
   const passesFilter = useCallback(
@@ -641,7 +641,7 @@ export default function MapScreen() {
         message="Unlock the full guide to add places and plan your trip."
         unverified={entitlementsUnknown}
         onRetry={recheckEntitlements}
-        onBuy={() => requestBuy(FULL_GUIDE_PRODUCT_ID)}
+        onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
       />
     </View>
   );

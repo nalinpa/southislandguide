@@ -12,6 +12,8 @@ import { CARD_SIDES, tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { usePlaceLookup } from "@/lib/hooks/usePlaceLookup";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useSession } from "@/lib/providers/SessionProvider";
 import { slotIndexToTimeLabel, slotsToDurationLabel, tripSummary, tryEdit } from "@/lib/utils/itineraryPhysics";
 import type { EditResult } from "@/lib/utils/itineraryPhysics";
 import { areaHub, type PlaceLookup } from "@/lib/utils/transitMatrix";
@@ -103,6 +105,8 @@ export function AddToTripModal({ site, onClose, initialItineraryId }: AddToTripM
   const page = CARD_SIDES[useColorScheme() === "dark" ? "dark" : "light"];
   const isOffline = netInfo.isConnected === false || netInfo.isInternetReachable === false;
   const { places, list: allPlaces, ready: placesReady } = usePlaceLookup();
+  const { session } = useSession();
+  const { isSiteLocked } = useEntitlementGate(session.status === "authed" ? session.uid : null);
 
   const [itineraryId, setItineraryId] = useState<string | null>(null);
   // Null until the user picks: the sheet then opens on the first day and time with room
@@ -269,12 +273,12 @@ export function AddToTripModal({ site, onClose, initialItineraryId }: AddToTripM
     }
     logEvent("place_added_to_trip");
     clearPendingSlot();
-    // ponytail: every place is open to everyone (isSiteLocked is always false), so "active" is the whole filter.
+    // A premium place isn't suggested to someone who can't open it.
     const origin = allPlaces.find((p) => p.id === site.id);
     const inTrip = new Set([site.id, ...updatedDays.flatMap((d) => d.items.map((i) => i.siteId))]);
     const near =
       origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)
-        ? nearestPlaces(origin, allPlaces.filter((p) => p.active !== false), { exclude: inTrip, addableOnly: true, limit: NEAR_POOL }).map(
+        ? nearestPlaces(origin, allPlaces.filter((p) => p.active !== false && !isSiteLocked(p)), { exclude: inTrip, addableOnly: true, limit: NEAR_POOL }).map(
             (n) => ({
               id: n.site.id,
               name: n.site.name,

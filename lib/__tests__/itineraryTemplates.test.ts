@@ -62,9 +62,8 @@ const days = ITINERARY_TEMPLATES.flatMap((t) =>
 );
 
 describe("the suggested itineraries", () => {
-  it("offers trips of at least a day, all free, with unique keys", () => {
+  it("offers trips of at least a day, with unique keys", () => {
     expect(ITINERARY_TEMPLATES.every((t) => t.days.length >= 1)).toBe(true);
-    expect(ITINERARY_TEMPLATES.every((t) => t.free)).toBe(true);
     expect(new Set(ITINERARY_TEMPLATES.map((t) => t.key)).size).toBe(ITINERARY_TEMPLATES.length);
   });
 
@@ -111,9 +110,18 @@ describe("the suggested itineraries", () => {
   });
 });
 
+describe("the free trips", () => {
+  it("only christchurch-in-a-day and two-days-in-christchurch are free", () => {
+    expect(ITINERARY_TEMPLATES.filter((t) => t.free).map((t) => t.key).sort()).toEqual([
+      "christchurch-in-a-day",
+      "two-days-in-christchurch",
+    ]);
+  });
+});
+
 describe("defaultTemplateKey", () => {
   it("leaves an unlocked user on Blank and puts a locked one on the first free template", () => {
     expect(defaultTemplateKey(false)).toBeNull();
-    expect(defaultTemplateKey(true)).toBe(ITINERARY_TEMPLATES[0].key);
+    expect(defaultTemplateKey(true)).toBe("christchurch-in-a-day");
   });
 });

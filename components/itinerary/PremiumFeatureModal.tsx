@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { X, Sparkles } from "lucide-react-native";
@@ -5,8 +6,8 @@ import { X, Sparkles } from "lucide-react-native";
 import { CardShell, AppButton } from "@/lib/uiKit";
 import { pair, tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
-import { PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE } from "@/lib/constants/commerce";
-import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE, PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
+import { logEvent } from "@/lib/analytics";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { PurchasePendingBanner } from "@/components/purchase/PurchasePendingBanner";
 
@@ -20,6 +21,10 @@ type PremiumFeatureModalProps = {
   // instead of a second purchase.
   unverified?: boolean;
   onRetry?: () => void;
+  // What it sells and which screen asked, for the paywall_shown event (never a place's name or an id of the user's).
+  productId?: string;
+  from: "place" | "trip" | "new_trip" | "map" | "builder";
+  buyLabel?: string;
 };
 
 export function PremiumFeatureModal({
@@ -27,9 +32,12 @@ export function PremiumFeatureModal({
   onClose,
   onBuy,
   title = "Rearranging is a Premium feature",
-  message = "Unlock the full guide to drag and reorder your day exactly how you want it.",
+  message = "Unlock Premium to drag and reorder your day exactly how you want it.",
   unverified = false,
   onRetry,
+  productId = PREMIUM_PRODUCT_ID,
+  from,
+  buyLabel = "Unlock Trip Planning",
 }: PremiumFeatureModalProps) {
   // The Unlock button used to close this modal and then buy. Two things hid every outcome:
 // StoreKit shows no sheet at all when the Apple ID already owns the product — it just
@@ -38,9 +46,16 @@ export function PremiumFeatureModal({
 // So the modal closed and nothing else was ever seen. It now stays up and shows the
 // purchase state itself; the owner retires it when the entitlement lands.
   // Read the purchase state here rather than making every caller plumb it through.
-  const { purchasingProductId, pendingProductId, error: purchaseError } = usePurchaseContext();
+  const { purchasingProductId, pendingProductId, error: purchaseError, prices } = usePurchaseContext();
   const wide = useWideSheet("dialog");
-  const busy = purchasingProductId === PREMIUM_PRODUCT_ID || pendingProductId === PREMIUM_PRODUCT_ID;
+  const busy = purchasingProductId === productId || pendingProductId === productId;
+  // The "can't check" card is no paywall: nothing is offered.
+  const paywall = visible && !unverified;
+  useEffect(() => {
+    if (paywall) logEvent("paywall_shown", { from, product: productId });
+  }, [paywall]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The store's own price, when it has answered; the button works without it.
+  const price = prices[productId];
 
   return (
     <Modal visible={visible} transparent animationType={wide?.animation ?? "fade"}>
@@ -53,14 +68,14 @@ export function PremiumFeatureModal({
             <Sparkles color={tokens.colors.selected} size={28} style={styles.icon} />
             <Text style={styles.title}>{unverified ? PURCHASE_CHECK_TITLE : title}</Text>
             <Text style={styles.message}>{unverified ? PURCHASE_CHECK_MESSAGE : message}</Text>
-            {purchaseError?.productId === PREMIUM_PRODUCT_ID && (
+            {purchaseError?.productId === productId && (
               <Text style={styles.error}>{purchaseError.message}</Text>
             )}
             {busy ? (
               <PurchasePendingBanner />
             ) : (
               <AppButton variant="primary" onPress={unverified ? onRetry : onBuy} fullWidth>
-                {unverified ? "Try Again" : "Unlock Trip Planning"}
+                {unverified ? "Try Again" : price ? `${buyLabel} · ${price}` : buyLabel}
               </AppButton>
             )}
           </CardShell>

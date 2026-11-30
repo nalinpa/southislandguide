@@ -79,6 +79,19 @@ jest.mock("@/components/itinerary/AddToTripModal", () => {
   };
 });
 
+const mockGate = {
+  premium: true,
+  loading: false,
+  unknown: false,
+  recheck: jest.fn(),
+  entitledProductIds: new Set<string>(),
+  isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium,
+};
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/iap/PurchaseProvider", () => ({
+  usePurchaseContext: () => ({ prices: {}, requestBuy: jest.fn(), purchasingProductId: null, pendingProductId: null, error: null }),
+}));
+
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
@@ -209,9 +222,20 @@ beforeEach(() => {
   mockSheets.trip = undefined;
   mockSheets.review = undefined;
   mockBottomInset.value = 34;
+  Object.assign(mockGate, { premium: true, loading: false, unknown: false });
 });
 
 describe("pane", () => {
+  it("a locked place in the pane shows its name and the unlock card, with no Add to Trip", async () => {
+    mockGate.premium = false;
+    mockBag.site = makeSite({ isPremium: true, description: "" });
+    await openPane();
+
+    expect(screen.getByText("Riccarton Bush")).toBeTruthy();
+    expect(screen.getByText("Unlock This Place")).toBeTruthy();
+    expect(screen.queryByText("+ Add to Trip")).toBeNull();
+  });
+
   it("mounting the pane logs nothing: Explore shows the first place without a tap", async () => {
     ui().__setWide(true, { width: 669, height: 951 });
     await openPane();

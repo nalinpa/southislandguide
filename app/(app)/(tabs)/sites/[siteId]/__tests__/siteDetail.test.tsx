@@ -4,8 +4,7 @@
 // rather than a hand-mocked expo-router, so the Share assertion is on the real pathname and
 // params the share screen will read.
 //
-// south-island's screen has no premium gate yet, so none of rotorua-guide's paywall rows
-// apply here.
+// A premium place without premium shows its teaser and the unlock card; Add to Trip asks for premium.
 
 // The engine's two sheets on this page record the props the page hands them, so a test can
 // see whether it asked for the wide card. Everything else is the shared stand-in.
@@ -73,6 +72,19 @@ jest.mock("@/components/itinerary/AddToTripModal", () => {
 });
 
 jest.mock("@/lib/analytics", () => ({ logEvent: jest.fn() }));
+
+const mockGate = {
+  premium: true,
+  loading: false,
+  unknown: false,
+  recheck: jest.fn(),
+  entitledProductIds: new Set<string>(),
+  isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium,
+};
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+const mockBuy = jest.fn();
+const mockPurchase = { prices: {} as Record<string, string>, requestBuy: mockBuy, purchasingProductId: null as string | null, pendingProductId: null as string | null, error: null as any };
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
 
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
@@ -200,6 +212,8 @@ beforeEach(() => {
   mockSheets.trip = undefined;
   mockSheets.review = undefined;
   mockMounts.actions = 0;
+  Object.assign(mockGate, { premium: true, loading: false, unknown: false, entitledProductIds: new Set() });
+  Object.assign(mockPurchase, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
 });
 
 describe("analytics", () => {
@@ -421,6 +435,94 @@ describe("adding to an itinerary", () => {
     expect(screen.queryByText("Create Trip Modal")).toBeNull();
     expect(screen.queryByText("Add to Existing")).toBeNull();
     expect(screen.queryByText("Add Riccarton Bush to a trip")).toBeNull();
+  });
+});
+
+describe("without premium", () => {
+  const teaser = () => makeSite({ id: "site-1", isPremium: true, description: "" , hoursNote: undefined });
+  beforeEach(() => {
+    mockGate.premium = false;
+  });
+
+  it("a locked place shows the unlock card; unknown shows Can't check your purchases with Try Again", async () => {
+    mockBag.site = teaser();
+    await openDetail();
+    expect(screen.getAllByText("Riccarton Bush").length).toBeGreaterThan(0);
+    expect(screen.getByText("Unlock This Place")).toBeTruthy();
+    expect(screen.queryByText("+ Add to Trip")).toBeNull();
+    await fireEvent.press(screen.getByText("Unlock"));
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+
+    // Can't tell what they own: never offer a purchase; ask to look again.
+    mockGate.unknown = true;
+    await openDetail();
+    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock")).toBeNull();
+    expect(screen.queryByText("Unlock This Place")).toBeNull();
+    await fireEvent.press(screen.getByText("Try Again"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("the unlock card carries the store's price when known", async () => {
+    mockBag.site = teaser();
+    mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
+    await openDetail();
+    expect(screen.getByText("Unlock · NZ$24.99")).toBeTruthy();
+  });
+
+  it("shows the purchase's progress in place of the card", async () => {
+    mockBag.site = teaser();
+    mockPurchase.purchasingProductId = "kiwiguide_premium";
+    mockPurchase.error = { productId: "kiwiguide_premium", message: "Went wrong" };
+    await openDetail();
+    expect(screen.queryByText("Unlock This Place")).toBeNull();
+    expect(screen.getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+  });
+
+  it("waits while purchases load: neither the card nor the page", async () => {
+    mockBag.site = teaser();
+    mockGate.loading = true;
+    await openDetail();
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(screen.queryByText("Unlock This Place")).toBeNull();
+  });
+
+  it("a free place is open, and Add to Trip asks for premium", async () => {
+    await openDetail();
+    expect(screen.getByText("Old-growth kahikatea forest in the middle of the city.")).toBeTruthy();
+    expect(screen.queryByText("Unlock This Place")).toBeNull();
+
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+
+    expect(screen.queryByText("Create Trip Modal")).toBeNull();
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "place", product: "kiwiguide_premium" });
+    await fireEvent.press(screen.getByText("Unlock Trip Planning"));
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+  });
+
+  it("Add to Trip checks again, never sells, while purchases can't be checked", async () => {
+    mockGate.unknown = true;
+    await openDetail();
+
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+
+    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+  });
+
+  it("a guest is asked to sign in before the paywall", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockSession.status = "guest";
+    mockSession.uid = undefined;
+    await openDetail();
+
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+
+    expect(alertSpy).toHaveBeenCalledWith("Sign In Required", "Sign in to plan your trip.", expect.any(Array));
+    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    alertSpy.mockRestore();
   });
 });
 

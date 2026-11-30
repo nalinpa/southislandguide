@@ -27,7 +27,7 @@ jest.mock("@/components/sites/list/ListView", () => {
   const React = require("react");
   const { Text, TouchableOpacity, View } = require("react-native");
   return {
-    ListView: ({ rows, header, onPressItem, ListEmptyComponent, firstRowTarget, compact, selectedId, tripIds, jumpKey }: any) => {
+    ListView: ({ rows, header, onPressItem, ListEmptyComponent, firstRowTarget, compact, selectedId, tripIds, jumpKey, lockedIds }: any) => {
       mockListProps = { compact, selectedId, jumpKey };
       React.useEffect(() => {
         mockListMounts += 1;
@@ -53,6 +53,7 @@ jest.mock("@/components/sites/list/ListView", () => {
                   },
                   React.createElement(Text, null, "Row " + r.location.name),
                   tripIds?.has(r.location.id) ? React.createElement(Text, null, "Row in trip " + r.location.name) : null,
+                  lockedIds?.has(r.location.id) ? React.createElement(Text, null, "Row locked " + r.location.name) : null,
                 ),
               ),
             ),
@@ -83,6 +84,13 @@ jest.mock("react-native-safe-area-context", () => {
     useSafeAreaInsets: () => ({ top: mockInsetTop, bottom: 0, left: 0, right: 0 }),
   };
 });
+
+const mockGate = {
+  premium: false,
+  loading: false,
+  isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium,
+};
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
@@ -170,7 +178,7 @@ const makeSite = (id: string, name: string, category: string[], over: Record<str
 
 // The places shown, in order: the featured card's at the top, then the rows under it.
 const rowsOnly = (view: any): string[] =>
-  view.queryAllByText(/^Row /).map((n: any) => n.props.children.replace(/^Row /, ""));
+  view.queryAllByText(/^Row (?!locked|in trip)/).map((n: any) => n.props.children.replace(/^Row /, ""));
 const rowNames = (view: any): string[] => {
   const card = view.queryByTestId("featured-card");
   return [...(card ? [card.props.accessibilityLabel] : []), ...rowsOnly(view)];
@@ -196,6 +204,7 @@ beforeEach(() => {
     makeSite("s3", "Riverside Market", ["Food"]),
     makeSite("s4", "Port Hills Walk", ["Walks", "Scenic"]),
   ];
+  Object.assign(mockGate, { premium: false, loading: false });
   mockBag.loading = false;
   mockBag.err = null;
   mockBag.locStatus = "granted";
@@ -788,6 +797,39 @@ describe("towns", () => {
 
 // The opening tour points at the town, the guide button, the category tabs and the first
 // place, and opens that place for the steps that follow (lib/tour/tourSteps.ts).
+describe("premium places", () => {
+  const withLocked = () => {
+    mockBag.locations[1].isPremium = true; // Riccarton Bush
+    mockBag.locations[1].featured = 9;
+  };
+
+  it("marks a locked place's row, for someone without premium only", async () => {
+    withLocked();
+    const view = await render(<SiteListPage />);
+    expect(view.getAllByText(/^Row locked /).map((n: any) => n.props.children)).toEqual(["Row locked Riccarton Bush"]);
+    await view.unmount();
+
+    mockGate.premium = true;
+    const paid = await render(<SiteListPage />);
+    expect(paid.queryAllByText(/^Row locked /)).toHaveLength(0);
+  });
+
+  it("never features a locked place, even the highest-ranked", async () => {
+    withLocked();
+    mockBag.locations[3].featured = 2; // Port Hills Walk
+    const view = await render(<SiteListPage />);
+    expect(view.getByTestId("featured-card").props.accessibilityLabel).toBe("Port Hills Walk");
+    expect(rowsOnly(view)).toContain("Riccarton Bush");
+  });
+
+  it("marks nothing while purchases are still loading", async () => {
+    withLocked();
+    mockGate.loading = true;
+    const view = await render(<SiteListPage />);
+    expect(view.queryAllByText(/^Row locked /)).toHaveLength(0);
+  });
+});
+
 // rotorua-guide's and aklguide's hero card: the place with the highest `featured` value
 // (higher is more featured) among those shown, in a card at the top of the list and not
 // again in the rows under it (owner, 2026-10-25).

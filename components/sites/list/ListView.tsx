@@ -43,9 +43,11 @@ type ListViewProps = {
   selectedId?: string;
   /** The places in the person's trip, to mark. */
   tripIds?: ReadonlySet<string>;
+  /** The premium places the person can't open, to mark. */
+  lockedIds?: ReadonlySet<string>;
 };
 
-export function ListView({ rows, header, onPressItem, ListEmptyComponent, refreshControl, firstRowTarget, atTop, jumpKey, compact, selectedId, tripIds }: ListViewProps) {
+export function ListView({ rows, header, onPressItem, ListEmptyComponent, refreshControl, firstRowTarget, atTop, jumpKey, compact, selectedId, tripIds, lockedIds }: ListViewProps) {
   const list = useRef<FlashListRef<ListRow>>(null);
   useEffect(() => {
     if (atTop) list.current?.scrollToOffset({ offset: 0, animated: false });
@@ -68,6 +70,7 @@ export function ListView({ rows, header, onPressItem, ListEmptyComponent, refres
           distanceMeters={item.distanceMeters}
           selected={item.location.id === selectedId}
           inTrip={tripIds?.has(item.location.id)}
+          locked={lockedIds?.has(item.location.id)}
           onPress={onPressItem}
         />
       ) : (
@@ -81,13 +84,14 @@ export function ListView({ rows, header, onPressItem, ListEmptyComponent, refres
           category={item.location.category[0]}
           distanceMeters={item.distanceMeters}
           inTrip={tripIds?.has(item.location.id)}
+          locked={lockedIds?.has(item.location.id)}
           onPress={onPressItem}
           index={index}
         />
       );
       return index === 0 && firstRowTarget ? <View {...firstRowTarget}>{row}</View> : row;
     },
-    [onPressItem, firstRowTarget, compact, selectedId, tripIds],
+    [onPressItem, firstRowTarget, compact, selectedId, tripIds, lockedIds],
   );
 
   return (
@@ -100,7 +104,7 @@ export function ListView({ rows, header, onPressItem, ListEmptyComponent, refres
       keyExtractor={(item) => item.location.id}
       renderItem={renderItem}
       ItemSeparatorComponent={compact ? undefined : ItemSeparator}
-      extraData={[selectedId, tripIds]}
+      extraData={[selectedId, tripIds, lockedIds]}
       ListHeaderComponent={header ?? null}
       ListEmptyComponent={ListEmptyComponent ?? null}
       refreshControl={refreshControl}

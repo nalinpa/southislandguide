@@ -443,7 +443,7 @@ export default function MapScreen() {
                 <Text style={styles.premiumBannerTitle}>
                   {lockedSites.length} Premium {lockedSites.length === 1 ? "Place" : "Places"} Nearby
                 </Text>
-                <Text style={styles.premiumBannerSubtitle}>Unlock the full guide to explore</Text>
+                <Text style={styles.premiumBannerSubtitle}>Unlock Premium to explore</Text>
               </View>
               <ChevronRight size={20} color="#FFFFFF" strokeWidth={2.5} />
             </TouchableOpacity>
@@ -608,6 +608,7 @@ export default function MapScreen() {
 
       <CreateItineraryModal
         visible={isCreatingItinerary}
+        locked={!premium}
         onClose={() => setIsCreatingItinerary(false)}
         onCreated={(id) => {
           setIsCreatingItinerary(false);
@@ -636,9 +637,10 @@ export default function MapScreen() {
 
       <PremiumFeatureModal
         visible={showPremiumAdd}
+        from="map"
         onClose={() => setShowPremiumAdd(false)}
         title="Planning trips is a Premium feature"
-        message="Unlock the full guide to add places and plan your trip."
+        message="Unlock Premium to add places and plan your trip."
         unverified={entitlementsUnknown}
         onRetry={recheckEntitlements}
         onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}

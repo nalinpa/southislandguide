@@ -115,3 +115,12 @@ describe("ListItem", () => {
     expect((await view).queryByText("In trip")).toBeNull();
   });
 });
+
+describe("a locked place", () => {
+  it("says Premium on its card, and only then", async () => {
+    const locked = await renderItem({ description: "", locked: true }).view;
+    expect(locked.getByText("Premium")).toBeTruthy();
+    const open = await renderItem().view;
+    expect(open.queryByText("Premium")).toBeNull();
+  });
+});

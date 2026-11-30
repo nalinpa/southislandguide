@@ -42,7 +42,7 @@ export type ItineraryTemplate = {
   label: string;
   description: string;
   days: ItineraryTemplateDay[];
-  // Selectable without the full guide unlock. Defaults to premium-only.
+  // Selectable without Premium. Defaults to premium-only.
   free?: boolean;
 };
 
@@ -867,7 +867,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown in Two Days",
     description:
       "Day one in town: the gardens, an early Fergburger, a cruise on the Earnslaw, then the gondola and luge. Day two: the Shotover Jet and the Kawarau bungy bridge, then lunch, gold panning and the Chinese settlement in Arrowtown.",
-    free: true,
     days: [QUEENSTOWN_TOWN_DAY, SHOTOVER_AND_ARROWTOWN_DAY],
   },
   {
@@ -876,7 +875,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown in Three Days",
     description:
       "Day one in town and day two in Arrowtown, as in the two-day trip. Day three up the lake: Bob's Cove, the Glenorchy wharf, lunch at Mrs Woolly's and the lagoon walk, then the waterfront and fish and chips back in town.",
-    free: true,
     days: [QUEENSTOWN_TOWN_DAY, SHOTOVER_AND_ARROWTOWN_DAY, GLENORCHY_DAY],
   },
   {
@@ -885,7 +883,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown and Fiordland in Three Days",
     description:
       "Day one: the gondola and Fergburger, then the drive to Te Anau and the glowworm caves. Day two: Milford Sound by road, with Mirror Lakes and Lake Gunn on the way, a cruise and dinner at Redcliff back in Te Anau. Day three: the Kepler Track to Brod Bay, then back to Queenstown for the gardens and dinner at The Cow.",
-    free: true,
     days: [QUEENSTOWN_TO_TE_ANAU_DAY, MILFORD_SOUND_DAY, TE_ANAU_TO_QUEENSTOWN_DAY],
   },
   {
@@ -894,7 +891,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown and Fiordland in Five Days",
     description:
       "Days one and two as in the three-day trip: the drive to Te Anau, the glowworm caves and Milford Sound. Day three on Doubtful Sound from Manapōuri. Day four up to Key Summit, then the bird sanctuary and Frasers Beach. Day five on the Kepler Track, then back to Queenstown for the gardens and dinner at The Cow.",
-    free: true,
     days: [QUEENSTOWN_TO_TE_ANAU_DAY, MILFORD_SOUND_DAY, DOUBTFUL_SOUND_DAY, KEY_SUMMIT_DAY, TE_ANAU_TO_QUEENSTOWN_DAY],
   },
   {
@@ -903,7 +899,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown and Wānaka in Four Days",
     description:
       "Day one in Queenstown. Day two: the Shotover Jet and Arrowtown, then over the Crown Range to Cardrona and Wānaka. Day three in Wānaka: Diamond Lake and Rocky Mountain, and a paddle on the lake. Day four: Mount Iron, fruit at Cromwell and the Kawarau bungy bridge on the way back.",
-    free: true,
     days: [QUEENSTOWN_TOWN_DAY, QUEENSTOWN_TO_WANAKA_DAY, WANAKA_DAY, WANAKA_TO_QUEENSTOWN_DAY],
   },
   {
@@ -912,7 +907,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Christchurch to Queenstown via Tekapo and Mount Cook",
     description:
       "Day one inland to Tekapo, with pies at Fairlie, the hot pools and stargazing on Mt John. Day two: the Church of the Good Shepherd and Mt John, then Mount Cook and Kea Point. Day three: the Hooker Valley first thing, salmon at Lake Pukaki and over the Lindis Pass to Wānaka. Day four through Cromwell and the Kawarau Gorge to Queenstown.",
-    free: true,
     days: [CHRISTCHURCH_TO_TEKAPO_DAY, TEKAPO_TO_MOUNT_COOK_DAY, MOUNT_COOK_TO_WANAKA_DAY, WANAKA_TO_QUEENSTOWN_DAY],
   },
   {
@@ -921,7 +915,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown to Christchurch via Mount Cook and Tekapo",
     description:
       "Day one over the Crown Range to Wānaka, with the Shotover Jet and Arrowtown on the way. Day two over the Lindis Pass to Mount Cook, with salmon at Lake Pukaki. Day three on the Hooker Valley Track first thing, then Mt John, the hot pools and stargazing at Tekapo. Day four past the Church of the Good Shepherd and through Geraldine to Christchurch.",
-    free: true,
     days: [QUEENSTOWN_TO_WANAKA_DAY, WANAKA_TO_MOUNT_COOK_DAY, MOUNT_COOK_TO_TEKAPO_DAY, TEKAPO_TO_CHRISTCHURCH_DAY],
   },
   {
@@ -930,7 +923,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Picton to Christchurch via Kaikōura",
     description:
       "Day one off the ferry: the Edwin Fox and the Snout Track in Picton, then down the coast past the seals, with crayfish at Nin's Bin, to dinner at the Pier Hotel. Day two whale watching, crayfish for lunch and the peninsula walk. Day three inland to the hot pools at Hanmer Springs, then on to Christchurch.",
-    free: true,
     days: [PICTON_TO_KAIKOURA_DAY, KAIKOURA_DAY, KAIKOURA_TO_CHRISTCHURCH_DAY],
   },
   {
@@ -939,7 +931,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Southern Scenic Route: Queenstown to Dunedin",
     description:
       "Days one and two in Fiordland: the glowworm caves and Milford Sound. Day three along the south coast through Tuatapere and Riverton to Invercargill. Day four out to Bluff, then the Catlins: Waipapa Point, Curio Bay and McLean Falls. Day five past Nugget Point to Dunedin's Tunnel Beach and St Clair. Day six in Dunedin and on the Otago Peninsula.",
-    free: true,
     days: [
       QUEENSTOWN_TO_TE_ANAU_DAY,
       MILFORD_SOUND_DAY,
@@ -957,7 +948,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 7 Days",
     description:
       "Christchurch to Queenstown by the West Coast. Day one over Arthur's Pass to Greymouth. Day two at Punakaiki's Pancake Rocks, then on to Hokitika. Day three: Hokitika Gorge and the treetop walk, a scenic flight from Whataroa, then the hot pools at Franz Josef. Day four: the glacier valley and Ōkārito, then Fox. Day five: Lake Matheson and down the coast to Haast. Day six over the Haast Pass to Wānaka. Day seven through Cromwell to Queenstown.",
-    free: true,
     days: [
       CHRISTCHURCH_TO_GREYMOUTH_DAY,
       PUNAKAIKI_TO_HOKITIKA_DAY,
@@ -974,7 +964,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 7 Days",
     description:
       "Queenstown to Christchurch by the West Coast: over the Crown Range to Wānaka, the Haast Pass, Fox and Franz Josef, Hokitika, Punakaiki's Pancake Rocks and a brewery tour in Greymouth, then over Arthur's Pass to Christchurch.",
-    free: true,
     days: [
       QUEENSTOWN_TO_WANAKA_DAY,
       WANAKA_TO_HAAST_DAY,
@@ -991,7 +980,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 7 Days",
     description:
       "From the ferry to Christchurch by the West Coast: Nelson, Abel Tasman and Golden Bay, the Buller Gorge, Punakaiki's Pancake Rocks and a brewery tour in Greymouth, over Arthur's Pass, and a day on Christchurch's Port Hills and coast.",
-    free: true,
     days: [
       PICTON_TO_NELSON_DAY,
       ABEL_TASMAN_DAY,
@@ -1008,7 +996,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 14 Days",
     description:
       "Fourteen days round the West Coast and the south: Arthur's Pass, Punakaiki and the glaciers, the Haast Pass to Wānaka and Queenstown, Milford Sound, the Catlins, Dunedin, the Waitaki and Mount Cook, and back through Tekapo.",
-    free: true,
     days: WEST_AND_SOUTH_LOOP_DAYS,
   },
   {
@@ -1017,7 +1004,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 14 Days",
     description:
       "Fourteen days round the south and the West Coast: Milford Sound, the Catlins, Dunedin, the Waitaki and Mount Cook, Tekapo and Christchurch, then over Arthur's Pass to Punakaiki and the glaciers, and the Haast Pass to Wānaka and back to Queenstown.",
-    free: true,
     days: loopFrom(WEST_AND_SOUTH_LOOP_DAYS, QUEENSTOWN_TO_TE_ANAU_DAY),
   },
   {
@@ -1026,7 +1012,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 10 Days",
     description:
       "Christchurch to Queenstown the inland way, then Fiordland: Tekapo and Mount Cook, the Lindis Pass to Wānaka, a day in Queenstown, Milford Sound, Doubtful Sound and Key Summit, and back to Queenstown.",
-    free: true,
     days: [
       CHRISTCHURCH_TO_TEKAPO_DAY,
       TEKAPO_TO_MOUNT_COOK_DAY,
@@ -1046,7 +1031,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 10 Days",
     description:
       "Queenstown and Fiordland, then the inland way to Christchurch: a day in Queenstown, Milford Sound, Doubtful Sound and Key Summit, over the Crown Range to Wānaka, the Lindis Pass to Mount Cook, then Tekapo and Christchurch.",
-    free: true,
     days: [
       QUEENSTOWN_LAKE_DAY,
       QUEENSTOWN_TO_TE_ANAU_DAY,
@@ -1066,7 +1050,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 10 Days",
     description:
       "From the ferry to Queenstown by the West Coast: the Sounds road to Nelson, a water taxi and the Coast Track in Abel Tasman, a day in Golden Bay, down the Buller Gorge to Westport, then past Punakaiki, Hokitika and the glaciers, over the Haast Pass to Wānaka and on to Queenstown.",
-    free: true,
     days: [
       PICTON_TO_NELSON_DAY,
       ABEL_TASMAN_DAY,
@@ -1086,7 +1069,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 14 Days",
     description:
       "From the ferry to Queenstown by the West Coast, then Fiordland: Nelson, Abel Tasman and Golden Bay, the Buller Gorge, Punakaiki, Hokitika and the glaciers, the Haast Pass to Wānaka and Queenstown, then Milford Sound and Doubtful Sound, and back to Queenstown.",
-    free: true,
     days: [
       PICTON_TO_NELSON_DAY,
       ABEL_TASMAN_DAY,
@@ -1110,7 +1092,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 21 Days",
     description:
       "The whole South Island in a loop: Hanmer and Kaikōura, the Marlborough Sounds and Abel Tasman, the West Coast and the glaciers, Wānaka and Queenstown, Milford Sound, the Catlins, Dunedin, the Waitaki and Mount Cook, and back through Tekapo.",
-    free: true,
     days: WHOLE_ISLAND_DAYS,
   },
   {
@@ -1119,7 +1100,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 21 Days",
     description:
       "The whole South Island in a loop from the ferry: Abel Tasman, the West Coast and the glaciers, Wānaka and Queenstown, Milford Sound, the Catlins, Dunedin, the Waitaki and Mount Cook, Tekapo, Christchurch, then Hanmer and Kaikōura back to Picton.",
-    free: true,
     days: loopFrom(WHOLE_ISLAND_DAYS, PICTON_TO_NELSON_DAY),
   },
   {
@@ -1128,7 +1108,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "South Island in 21 Days",
     description:
       "The whole South Island in a loop from Queenstown: a day on the lake, Milford Sound, the Catlins, Dunedin, the Waitaki and Mount Cook, Tekapo, Christchurch, Hanmer and Kaikōura, the Marlborough Sounds and Abel Tasman, the West Coast and the glaciers, and Wānaka back to Queenstown.",
-    free: true,
     days: loopFrom(WHOLE_ISLAND_DAYS, QUEENSTOWN_LAKE_DAY),
   },
   {
@@ -1137,7 +1116,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "The Southern Loop",
     description:
       "Ten days round the south: Tekapo and Mount Cook, Wānaka, a day on the lake in Queenstown, Milford Sound, the Catlins, Dunedin, and home up the coast through Ōamaru.",
-    free: true,
     days: SOUTHERN_LOOP_DAYS,
   },
   {
@@ -1146,7 +1124,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "The Southern Loop",
     description:
       "Ten days round the south: a day on the lake in Queenstown, Milford Sound, the Catlins, Dunedin, up the coast through Ōamaru to Christchurch, then Tekapo, Mount Cook and Wānaka back to Queenstown.",
-    free: true,
     days: loopFrom(SOUTHERN_LOOP_DAYS, QUEENSTOWN_LAKE_DAY),
   },
   {
@@ -1155,7 +1132,6 @@ export const ITINERARY_TEMPLATES: ItineraryTemplate[] = [
     label: "Queenstown to Picton via the West Coast",
     description:
       "Ten days to the ferry: over the Crown Range to Wānaka and the Haast Pass, up the West Coast past the glaciers, Hokitika and Punakaiki, through the Buller Gorge to Abel Tasman and a water taxi up the Coast Track, a day in Golden Bay, then Nelson and the Sounds road to Picton.",
-    free: true,
     days: [
       QUEENSTOWN_TO_WANAKA_DAY,
       WANAKA_TO_HAAST_DAY,

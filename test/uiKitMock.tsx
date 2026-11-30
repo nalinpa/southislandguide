@@ -9,8 +9,7 @@
 //
 // Shared components (@blacksands/*) are tested where they live, so each one here is only
 // as faithful as the screens' use of it needs: labels in, callbacks out. `components`
-// carries only the ones south-island's screens render (no RequirePurchaseCard: 1.0 has no
-// commerce).
+// carries only the ones south-island's screens render.
 import React from "react";
 import { Text, TextInput, TouchableOpacity, View } from "react-native";
 
@@ -183,6 +182,16 @@ export const components = {
       pressable(createLabel ?? "Create", onCreateNew, undefined, "primary"),
       pressable(browseLabel ?? "Browse", onBrowse, undefined, variant === "flat" ? "secondary" : "ghost"),
     ),
+  RequirePurchaseCard: ({ productId, entitledProductIds, title, message, buyLabel = "Unlock", onBuy, children }: Any) =>
+    entitledProductIds.has(productId)
+      ? React.createElement(React.Fragment, null, children)
+      : React.createElement(
+          View,
+          null,
+          React.createElement(Text, null, title),
+          React.createElement(Text, null, message),
+          pressable(buyLabel, onBuy),
+        ),
   Day: ({ label, children }: Any) =>
     React.createElement(View, null, label ? React.createElement(Text, null, label) : null, children),
   TimelineBlock: ({ children }: Any) => React.createElement(View, null, children),

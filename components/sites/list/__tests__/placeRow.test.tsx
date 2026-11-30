@@ -28,6 +28,13 @@ describe("PlaceRow", () => {
     expect(b.getByText("1.2 km")).toBeTruthy();
   });
 
+  it("says Premium on a locked place's row, and only then", async () => {
+    const locked = await render(<PlaceRow {...props} locked />);
+    expect(locked.getByText("Water · 1.2 km · Premium")).toBeTruthy();
+    const open = await render(<PlaceRow {...props} />);
+    expect(open.queryByText(/Premium/)).toBeNull();
+  });
+
   it("shows a default photo when the place has none", async () => {
     const view = await render(<PlaceRow {...props} />);
 

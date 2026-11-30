@@ -231,6 +231,7 @@ beforeEach(() => {
   mockSession.status = "authed";
   mockSession.uid = "uid-1";
   mockGate.premium = true;
+  mockGate.loading = false;
   mockTrips.itineraries = [];
   mockTrips.addFlow = "create";
   mockMapStore.selectedLocationId = null;
@@ -321,6 +322,14 @@ describe("markers", () => {
     const view = await render(<MapScreen />);
 
     expect(markers(view)).toEqual(["Sumner Beach", "Riccarton Bush", "Riverside Market", "The George"]);
+  });
+
+  it("without premium, a banner counts the premium places and says Premium unlocks them", async () => {
+    mockGate.premium = false;
+    mockBag.locations.push(makeSite("s5", "Paid Gallery", ["Culture"], { isPremium: true }));
+    const view = await render(<MapScreen />);
+    expect(view.getByText("1 Premium Place Nearby")).toBeTruthy();
+    expect(view.getByText("Unlock Premium to explore")).toBeTruthy();
   });
 
   it("locks nothing with premium, so there is no premium banner", async () => {

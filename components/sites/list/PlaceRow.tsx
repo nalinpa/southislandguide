@@ -19,16 +19,18 @@ type PlaceRowProps = {
   selected?: boolean;
   /** In the person's trip: the badge sits on its own line under the name, so it can't shorten it. */
   inTrip?: boolean;
+  /** A premium place the person can't open: its row says so. */
+  locked?: boolean;
   onPress: (id: string) => void;
 };
 
 // A place as a compact row, in Explore's list beside the place on the open Duo
 // (docs/plans/duo-131.md, "Row" and "Chosen row").
-export function PlaceRow({ id, name, imageUrl, category, distanceMeters, selected, inTrip, onPress }: PlaceRowProps) {
+export function PlaceRow({ id, name, imageUrl, category, distanceMeters, selected, inTrip, locked, onPress }: PlaceRowProps) {
   const source = siteImage(imageUrl, category, "thumb", id);
   const label = category ? SITE_CATEGORY_LABELS[category] : null;
   const distance = distanceMeters != null ? formatDistanceMeters(distanceMeters) : null;
-  const meta = [label, distance].filter(Boolean).join(" · ");
+  const meta = [label, distance, locked ? "Premium" : null].filter(Boolean).join(" · ");
 
   return (
     <TouchableOpacity

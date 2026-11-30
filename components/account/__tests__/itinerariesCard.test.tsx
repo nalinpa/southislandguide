@@ -6,10 +6,13 @@ const mockTrips = {
   addFlow: "create" as "create" | "choose" | "pick" | null,
   loading: false,
 };
-const mockModal = jest.fn((_props: { visible: boolean; showTemplateOption?: boolean }) => null);
+const mockModal = jest.fn((_props: { visible: boolean; showTemplateOption?: boolean; locked?: boolean }) => null);
+const mockGate = { premium: false };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 jest.mock("@/lib/hooks/useItineraries", () => ({ useItineraries: () => mockTrips }));
 jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
-  CreateItineraryModal: (p: { visible: boolean; showTemplateOption?: boolean }) => mockModal(p),
+  CreateItineraryModal: (p: { visible: boolean; showTemplateOption?: boolean; locked?: boolean }) => mockModal(p),
 }));
 jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
@@ -27,6 +30,7 @@ beforeEach(() => {
   mockTrips.addFlow = "choose";
   mockTrips.loading = false;
   mockModal.mockClear();
+  mockGate.premium = false;
 });
 
 describe("ItinerariesCard", () => {
@@ -40,6 +44,15 @@ describe("ItinerariesCard", () => {
     const last = mockModal.mock.calls.at(-1)![0];
     expect(last.visible).toBe(true);
     expect(last.showTemplateOption).toBe(true);
+  });
+
+  it("hands Create Trip a lock without premium, and none with it", async () => {
+    await render(<ItinerariesCard />);
+    expect(mockModal.mock.calls.at(-1)![0].locked).toBe(true);
+
+    mockGate.premium = true;
+    await render(<ItinerariesCard />);
+    expect(mockModal.mock.calls.at(-1)![0].locked).toBe(false);
   });
 
   it("shows no New Trip link and no 'No trip yet.'", async () => {

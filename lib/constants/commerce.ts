@@ -14,7 +14,7 @@ export const hasPremium = (ids: Set<string>): boolean => PREMIUM_PRODUCT_IDS.som
 // may already own it to buy it again. Ask them to retry the check instead.
 export const PURCHASE_CHECK_TITLE = "Can't check your purchases";
 export const PURCHASE_CHECK_MESSAGE =
-  "We couldn't reach the store. If you already own the full guide, it unlocks as soon as we can check again.";
+  "We couldn't reach the store. If you already own Premium, it unlocks as soon as we can check again.";
 export const PURCHASE_CHECK_MESSAGE_SHORT = "Can't check your purchases right now";
 
 // Where the app asks what an account owns and registers its purchases.

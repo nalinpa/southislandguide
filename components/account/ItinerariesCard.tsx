@@ -6,6 +6,8 @@ import { ChevronRight, Plus } from "lucide-react-native";
 
 import { AppText } from "@/lib/uiKit";
 import { useItineraries } from "@/lib/hooks/useItineraries";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useSession } from "@/lib/providers/SessionProvider";
 import { tokens } from "@/lib/ui/tokens";
 import { CreateItineraryModal } from "@/components/itinerary/CreateItineraryModal";
 import { formatTripDates } from "@/lib/utils/formatDates";
@@ -13,6 +15,8 @@ import { formatTripDates } from "@/lib/utils/formatDates";
 export function ItinerariesCard() {
   const { itineraries, error, addFlow } = useItineraries();
   const [isCreating, setIsCreating] = useState(false);
+  const { session } = useSession();
+  const { premium } = useEntitlementGate(session.status === "authed" ? session.uid : null);
 
   // With no trip, exactly one of three, never together: the trips are loaded and none ("Plan
   // your trip"; "pick" is one trip, the limit), not known yet (the greyed row; addFlow is null
@@ -88,6 +92,7 @@ export function ItinerariesCard() {
     </View>
     <CreateItineraryModal
       visible={isCreating}
+      locked={!premium}
       onClose={() => setIsCreating(false)}
       onCreated={(id) => {
         setIsCreating(false);

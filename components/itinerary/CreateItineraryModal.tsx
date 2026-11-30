@@ -13,6 +13,11 @@ import { CardShell, AppButton, AppText, Row } from "@/lib/uiKit";
 import { CARD_SIDES, tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { useItineraries } from "@/lib/hooks/useItineraries";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useSession } from "@/lib/providers/SessionProvider";
+import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
+import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import { ITINERARY_TEMPLATES, TRIP_STARTS, defaultTemplateKey, type TripStart } from "@/lib/itineraryTemplates";
 import { areaName } from "@/lib/areas";
 import { logEvent } from "@/lib/analytics";
@@ -71,6 +76,14 @@ export function CreateItineraryModal({
   replaceId,
 }: CreateItineraryModalProps) {
   const { itineraries, saveItinerary, isSaving } = useItineraries();
+  const { session } = useSession();
+  const { premium, loading: gateLoading, unknown, recheck } = useEntitlementGate(session.status === "authed" ? session.uid : null);
+  const { requestBuy } = usePurchaseContext();
+  // A locked trip was tapped. Shown inside this sheet: iOS drops a Modal presented while another dismisses.
+  const [paywall, setPaywall] = useState(false);
+  useEffect(() => {
+    if (premium || !visible) setPaywall(false);
+  }, [premium, visible]);
   const netInfo = useNetInfo();
   const wide = useWideSheet("list", { centred: true });
   // The sheet is the card colour (CardShell basic), so the fades end in it, not the page's.
@@ -301,7 +314,9 @@ export function CreateItineraryModal({
               {locked && (
                 <View style={styles.lockBanner}>
                   <Lock size={14} color={tokens.colors.textMuted} />
-                  <AppText style={styles.lockBannerText}>Premium — unlock to customize your trip</AppText>
+                  <AppText style={styles.lockBannerText}>
+                    {trip ? "Premium — unlock to change the number of days" : "Premium — unlock to customize your trip"}
+                  </AppText>
                 </View>
               )}
 
@@ -475,11 +490,12 @@ export function CreateItineraryModal({
                             key={String(opt.key)}
                             style={styles.dropdownOption}
                             onPress={() => {
-                              if (isLockedOut) return;
+                              // Still checking: neither a lock's paywall nor a "can't check" yet.
+                              if (isLockedOut) return gateLoading ? undefined : setPaywall(true);
                               setSelectedTemplate(opt.key);
                               setTemplateOpen(false);
                             }}
-                            activeOpacity={isLockedOut ? 1 : 0.7}
+                            activeOpacity={0.7}
                           >
                             <View style={styles.dropdownOptionText}>
                               <AppText
@@ -565,6 +581,16 @@ export function CreateItineraryModal({
             ) : null}
           </CardShell>
         </View>
+        <PremiumFeatureModal
+          visible={paywall}
+          from="new_trip"
+          onClose={() => setPaywall(false)}
+          title="That trip is a Premium feature"
+          message="Unlock Premium to use every suggested trip and plan your own."
+          unverified={unknown}
+          onRetry={recheck}
+          onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+        />
       </SafeAreaView>
     </Modal>
   );

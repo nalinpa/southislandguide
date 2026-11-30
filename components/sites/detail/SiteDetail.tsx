@@ -9,7 +9,7 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { ArrowLeft, Check, ExternalLink, Star } from "lucide-react-native";
 
-import { LoadingState, ErrorCard, Stack, AppText, AppButton, ReviewModal, components } from "@/lib/uiKit";
+import { LoadingState, ErrorCard, Stack, AppText, AppButton, CardShell, ReviewModal, components } from "@/lib/uiKit";
 import { cardLift, darkEdge, lifted, PAGE_SIDES, tokens, SWEEP_COLORS, SWEEP_BUTTON, REVIEW_COLORS, READING_MAX } from "@/lib/ui/tokens";
 import { wideTop } from "@/lib/ui/wideTop";
 import { hooksBag } from "@/lib/hooksBag";
@@ -21,6 +21,11 @@ import { useTripPlaces } from "@/lib/hooks/useTripPlaces";
 import { canAddToItinerary, SITE_CATEGORY_LABELS, type Site } from "@/lib/models";
 import { CreateItineraryModal } from "@/components/itinerary/CreateItineraryModal";
 import { AddToTripModal } from "@/components/itinerary/AddToTripModal";
+import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
+import { PurchasePendingBanner } from "@/components/purchase/PurchasePendingBanner";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
+import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE } from "@/lib/constants/commerce";
 import { Hero, HERO_HEIGHT } from "@/components/sites/detail/Hero";
 import { LightStatusBar } from "@/components/layout/LightStatusBar";
 // ActionsBar is intentionally not rendered: it duplicated QuickActions' review,
@@ -58,6 +63,21 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
   const uid = session.status === "authed" ? session.uid : null;
 
   const { location: site, loading: entityLoading, err: entityErr } = hooksBag.useLocation(id);
+
+  const {
+    entitledProductIds,
+    premium,
+    loading: entitlementsLoading,
+    unknown: entitlementsUnknown,
+    recheck,
+    isSiteLocked,
+  } = useEntitlementGate(uid);
+  const { requestBuy, prices, purchasingProductId, pendingProductId, error: purchaseError } = usePurchaseContext();
+  const [showPaywall, setShowPaywall] = useState(false);
+  // The paywall stays up through the purchase to report it; retire it once the unlock lands.
+  useEffect(() => {
+    if (premium) setShowPaywall(false);
+  }, [premium]);
 
   const {
     avgRating,
@@ -180,7 +200,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
     setReviewOpen(true);
   };
 
-  if (entityLoading || session.status === "loading") {
+  if (entityLoading || session.status === "loading" || entitlementsLoading) {
     return (
       <View style={styles.container}>
         <LoadingState label="Loading..." />
@@ -204,6 +224,56 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
   // into its own callout so it isn't buried at the end of the last paragraph.
   // A description without one renders exactly as before.
   const [body, tip] = splitLocalTip(site.description);
+  // A premium place to someone without premium: the api sends only its teaser. Not offered a
+  // purchase while what they own can't be checked; they may already have it.
+  const locked = isSiteLocked(site);
+  const buying = purchasingProductId === PREMIUM_PRODUCT_ID || pendingProductId === PREMIUM_PRODUCT_ID;
+  const price = prices[PREMIUM_PRODUCT_ID];
+  // Someone without premium asks for it instead of adding. While unknown the paywall is the "can't check" card.
+  const startAdd = () => (premium ? startAddToItinerary() : setShowPaywall(true));
+
+  const lockedBlocks = (
+    <>
+      <View style={styles.titleBlock}>
+        <AppText variant="h1" style={styles.title}>
+          {site.name}
+        </AppText>
+      </View>
+      {buying ? (
+        <PurchasePendingBanner />
+      ) : (
+        <>
+          {purchaseError?.productId === PREMIUM_PRODUCT_ID && (
+            <AppText variant="body" style={{ color: tokens.colors.danger }}>
+              {purchaseError.message}
+            </AppText>
+          )}
+          {entitlementsUnknown ? (
+            <CardShell status="basic" style={styles.unverifiedCard}>
+              <AppText variant="h2">{PURCHASE_CHECK_TITLE}</AppText>
+              <AppText variant="body" style={styles.unverifiedMessage}>
+                {PURCHASE_CHECK_MESSAGE}
+              </AppText>
+              <AppButton variant="primary" onPress={recheck} fullWidth>
+                Try Again
+              </AppButton>
+            </CardShell>
+          ) : (
+            <components.RequirePurchaseCard
+              productId={PREMIUM_PRODUCT_ID}
+              entitledProductIds={entitledProductIds}
+              title="Unlock This Place"
+              message="This is a Premium place. Unlock Premium to see its details and leave a review."
+              buyLabel={price ? `Unlock · ${price}` : "Unlock"}
+              onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+            >
+              {null}
+            </components.RequirePurchaseCard>
+          )}
+        </>
+      )}
+    </>
+  );
 
   const blocks = (
     <>
@@ -307,7 +377,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
             />
           </View>
           <View testID="place-pane-body" style={[styles.paneSide, { paddingTop: upright ? 22 : 16 }]}>
-            <Stack gap="lg">{blocks}</Stack>
+            <Stack gap="lg">{locked ? lockedBlocks : blocks}</Stack>
           </View>
         </ScrollView>
       ) : (
@@ -351,7 +421,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
             gap="lg"
             style={[styles.content, wide && { paddingHorizontal: tokens.space.lg }]}
           >
-            {blocks}
+            {locked ? lockedBlocks : blocks}
           </Stack>
         </View>
       </Animated.ScrollView>
@@ -394,9 +464,8 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       {/* A guest sees it too and is asked to sign in, as for Save and Review: it's
           the app's main action, and everyone now starts as a guest. Hidden for Stay
           via canAddToItinerary() — the same rule the map uses, so the two can't drift.
-          ponytail: no premium gate here yet. rotorua-guide's version opens
-          PremiumFeatureModal first; add that back with 1.7's paywalls. */}
-      {(session.status === "authed" || session.status === "guest") && canAddToItinerary(site) && (
+          Someone without premium is asked for it (startAdd), after the sign-in ask. */}
+      {(session.status === "authed" || session.status === "guest") && canAddToItinerary(site) && !locked && (
         <View
           testID="place-add"
           style={[
@@ -433,7 +502,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
                       pathname: "/(app)/(tabs)/itinerary/[itineraryId]",
                       params: { itineraryId: inTrip.tripId, jumpToDay: inTrip.dayId },
                     })
-                  : signedIn("Sign in to plan your trip.") && startAddToItinerary()
+                  : signedIn("Sign in to plan your trip.") && startAdd()
               }
             >
               {inTrip ? "View in Trip" : isOffline ? "Reconnect to Add to Trip" : "+ Add to Trip"}
@@ -442,7 +511,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
               <Pressable
                 accessibilityRole="link"
                 disabled={addDisabled}
-                onPress={startAddToItinerary}
+                onPress={startAdd}
                 hitSlop={8}
                 style={styles.addAgain}
               >
@@ -475,6 +544,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
 
       <CreateItineraryModal
         visible={isCreatingItinerary}
+        locked={!premium}
         onClose={() => setIsCreatingItinerary(false)}
         onCreated={(newId) => {
           setIsCreatingItinerary(false);
@@ -499,6 +569,17 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
           setIsAddingToTrip(false);
           setPendingItineraryId(null);
         }}
+      />
+
+      <PremiumFeatureModal
+        visible={showPaywall}
+        from="place"
+        onClose={() => setShowPaywall(false)}
+        title="Planning trips is a Premium feature"
+        message="Unlock Premium to add places and plan your trip."
+        unverified={entitlementsUnknown}
+        onRetry={recheck}
+        onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
       />
 
       <ReviewModal
@@ -663,6 +744,8 @@ const styles = StyleSheet.create({
   column: { gap: tokens.space.lg },
   addFade: { position: "absolute", top: -36, left: 0, right: 0, height: 36 },
   titleBlock: { gap: tokens.space.sm },
+  unverifiedCard: { padding: tokens.space.lg, gap: tokens.space.sm },
+  unverifiedMessage: { color: tokens.colors.text2, marginBottom: tokens.space.sm },
   // 26pt bold since the design sweep (it was 28 at 800, and the h1 variant is 34 at 900):
   // big enough to lead the page, without shouting over the quiet facts line under it.
   title: { fontSize: 26, lineHeight: 31, fontWeight: "700", letterSpacing: -0.4 },

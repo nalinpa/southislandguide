@@ -1093,6 +1093,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
 
       <PremiumFeatureModal
         visible={showPremiumMove}
+        from="trip"
         onClose={() => setShowPremiumMove(false)}
         unverified={entitlementsUnknown}
         onRetry={recheckEntitlements}
@@ -1107,6 +1108,8 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
       {editingTrip && (
         <CreateItineraryModal
           visible
+          // Name and start date change for everyone; the day stepper is premium's.
+          locked={!isEntitled}
           trip={editingTrip}
           onClose={() => setEditingTrip(null)}
           onCreated={() => setEditingTrip(null)}
@@ -1116,6 +1119,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
         <CreateItineraryModal
           visible
           showTemplateOption
+          locked={!isEntitled}
           replaceId={localTrip.id}
           onClose={() => setStartingNew(false)}
           onCreated={() => setStartingNew(false)}

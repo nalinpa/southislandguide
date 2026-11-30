@@ -140,12 +140,12 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return {
-    CreateItineraryModal: ({ visible, trip, replaceId, showTemplateOption }: any) =>
+    CreateItineraryModal: ({ visible, trip, replaceId, showTemplateOption, locked }: any) =>
       !visible
         ? null
         : replaceId
-          ? React.createElement(Text, null, `New trip over ${replaceId}${showTemplateOption ? ", with suggested trips" : ""}`)
-          : React.createElement(Text, null, `Editing ${trip.title}, ${trip.days.length} days`),
+          ? React.createElement(Text, null, `New trip over ${replaceId}${showTemplateOption ? ", with suggested trips" : ""}${locked ? ", locked" : ""}`)
+          : React.createElement(Text, null, `Editing ${trip.title}, ${trip.days.length} days${locked ? ", locked" : ""}`),
   };
 });
 // The calendar export has its own tests (lib/__tests__/tripCalendar.test.ts).
@@ -637,6 +637,15 @@ describe("the trip menu", () => {
 
     await fireEvent.press(view.getByText("Edit Trip"));
 
+    expect(view.getByText("Editing Hot Pools Weekend, 3 days, locked")).toBeTruthy();
+  });
+
+  it("hands the trip editor and Start a New Trip no lock for someone with premium", async () => {
+    mockGate.premium = true;
+    const view = await openTrip();
+    await fireEvent.press(view.getByLabelText("Trip options"));
+    await fireEvent.press(view.getByText("Edit Trip"));
+
     expect(view.getByText("Editing Hot Pools Weekend, 3 days")).toBeTruthy();
   });
 
@@ -668,7 +677,7 @@ describe("the trip menu", () => {
     );
     expect(view.queryByText(/New trip over/)).toBeNull();
     await act(async () => takeAlertButton("Continue"));
-    expect(view.getByText("New trip over t1, with suggested trips")).toBeTruthy();
+    expect(view.getByText("New trip over t1, with suggested trips, locked")).toBeTruthy();
   });
 
   it("offers Switch Trip only when there is another trip to switch to", async () => {

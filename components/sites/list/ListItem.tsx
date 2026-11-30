@@ -1,6 +1,6 @@
 // components/sites/list/ListItem.tsx
 import { View, StyleSheet, TouchableOpacity, Image } from "react-native";
-import { ChevronRight, Image as ImageIcon, Navigation } from "lucide-react-native";
+import { ChevronRight, Image as ImageIcon, Lock, Navigation } from "lucide-react-native";
 import { MotiView } from "moti";
 import { formatDistanceMeters } from "@blacksands/hooks";
 import { useHalves } from "@blacksands/ui";
@@ -11,12 +11,6 @@ import { tokens } from "@/lib/ui/tokens";
 import { siteImage } from "@/lib/categoryImages";
 import { firstSentence } from "@/lib/utils/firstSentence";
 import type { SiteCategory } from "@/lib/models";
-
-// GAP: no premium/locked-item indicator here -- RTR's original renders a
-// "Premium" lock card in place of a locked location's row (see
-// rotorua-guide's components/site/list/SiteListItem.tsx for the reference
-// shape). Add your own locked-state branch here if your app sells tiered
-// access.
 
 type ListItemProps = {
   id: string;
@@ -36,6 +30,8 @@ type ListItemProps = {
   wide?: boolean;
   /** The place is in the person's trip: a small badge on the photo's corner. */
   inTrip?: boolean;
+  /** A premium place the person can't open: a teaser, so the card says so where the description would be. */
+  locked?: boolean;
   onPress: (id: string) => void;
   index: number;
 };
@@ -53,6 +49,7 @@ export function ListItem({
   featured,
   wide,
   inTrip,
+  locked,
   onPress,
   index,
 }: ListItemProps) {
@@ -93,6 +90,12 @@ export function ListItem({
         <AppText variant="h3" numberOfLines={2} style={[styles.name, wide && styles.nameWide]}>
           {name}
         </AppText>
+        {locked ? (
+          <Row gap="xxs" align="center" style={styles.lockedLine}>
+            <Lock size={13} color={tokens.colors.text2} />
+            <AppText style={styles.area}>Premium</AppText>
+          </Row>
+        ) : null}
         {description ? (
           <AppText variant="body" numberOfLines={3} style={styles.description}>
             {firstSentence(description)}
@@ -137,6 +140,7 @@ const styles = StyleSheet.create({
   },
   onPhoto: { position: "absolute", top: 8, left: 8 },
   photoFeatured: { height: 204 },
+  lockedLine: { marginTop: 4 },
   // The size, not just the edges: React Native gives a bundled image (a default photo) its
   // file's own size, which wins over the edges alone and showed only the photo's top-left
   // corner (owner, 2026-10-31).

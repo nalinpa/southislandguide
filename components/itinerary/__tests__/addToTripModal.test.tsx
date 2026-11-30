@@ -47,6 +47,9 @@ const mockLookup = {
 jest.mock("@/lib/hooks/usePlaceLookup", () => ({ usePlaceLookup: () => mockLookup }));
 
 jest.mock("@/lib/analytics", () => ({ logEvent: jest.fn() }));
+const mockGate = { isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium, premium: true };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 // Where a trip that starts in Christchurch sets off (only a trip from the trip quiz says where it starts): the
 // Botanic Gardens stand in for the town's hub.
 jest.mock("@/assets/data/area-hubs.json", () => ({ christchurch: "chc-a" }));
@@ -520,6 +523,21 @@ describe("places near the one just added", () => {
 
   // On a phone a flex: 1 list got no height through the card and the sheet collapsed, leaving
   // only the dim layer over the app (owner, 2026-11-18). The list's height is a number.
+  it("leaves a locked place out of the nearby list, and lists it for someone with premium", async () => {
+    mockLookup.list = [here, ...nearby(2), place("p9", "Locked Cove", -38.005, 176, ["Nature"], { isPremium: true })];
+    mockGate.premium = false;
+    const view = await render(<AddToTripModal site={site} onClose={onClose} />);
+    await addIt(view);
+    expect(view.getByLabelText(/^Near 1, /)).toBeTruthy();
+    expect(view.queryByLabelText(/^Locked Cove, /)).toBeNull();
+    await view.unmount();
+
+    mockGate.premium = true;
+    const paid = await render(<AddToTripModal site={site} onClose={onClose} />);
+    await addIt(paid);
+    expect(paid.getByLabelText(/^Locked Cove, /)).toBeTruthy();
+  });
+
   it("caps the nearby list with a number, not flex, so the card can't collapse", async () => {
     mockLookup.list = [here, ...nearby(8)];
     const view = await render(<AddToTripModal site={site} onClose={onClose} />);

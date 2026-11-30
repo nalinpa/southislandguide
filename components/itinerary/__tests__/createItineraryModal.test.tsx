@@ -31,6 +31,19 @@ const mockTrips = {
 };
 jest.mock("@/lib/hooks/useItineraries", () => ({ useItineraries: () => mockTrips }));
 
+// The paywall this sheet opens for a locked trip reads the gate and the purchase state itself.
+const mockGate = { premium: false, loading: false, unknown: false, recheck: jest.fn() };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/providers/SessionProvider", () => ({
+  useSession: () => ({ session: { status: "authed", uid: "uid-1" } }),
+}));
+const mockBuy = jest.fn();
+const mockPurchase = { prices: {} as Record<string, string>, requestBuy: mockBuy, purchasingProductId: null, pendingProductId: null, error: null };
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: (props: any) => require("react").createElement(require("react-native").View, props),
+}));
+
 import React from "react";
 import { Alert, StyleSheet } from "react-native";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
@@ -68,6 +81,8 @@ beforeEach(() => {
   mockTrips.itineraries = [];
   mockTrips.isSaving = false;
   mockTrips.saveItinerary = jest.fn().mockResolvedValue("trip-new");
+  Object.assign(mockGate, { premium: false, loading: false, unknown: false });
+  mockPurchase.prices = {};
 });
 
 describe("what a locked user is offered", () => {
@@ -104,6 +119,49 @@ describe("what a locked user is offered", () => {
     const view = await openModal({ locked: true, showTemplateOption: true });
     expect(view.queryByText("1 day")).toBeNull();
     expect(view.queryByText("3 days")).toBeNull();
+  });
+});
+
+describe("New Trip without premium", () => {
+  const christchurchTrips = ITINERARY_TEMPLATES.filter((t) => t.start === "christchurch");
+  const locked = christchurchTrips.find((t) => !t.free)!;
+
+  it("New Trip without premium: Christchurch in a Day opens; a locked trip shows its lock and opens the premium paywall", async () => {
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+
+    // Free: Two Days in Christchurch picks. Locked: shows its Premium mark.
+    expect(view.getAllByText("Premium").length).toBeGreaterThan(0);
+    await fireEvent.press(view.getByText("Two Days in Christchurch"));
+    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    await fireEvent.press(view.getByText("Two Days in Christchurch"));
+    await fireEvent.press(view.getByText(locked.label));
+
+    expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+    await fireEvent.press(view.getByText("Unlock Trip Planning"));
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+  });
+
+  it("asks to check again, never to buy, when purchases can't be checked", async () => {
+    mockGate.unknown = true;
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+    await fireEvent.press(view.getByText(locked.label));
+
+    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    await fireEvent.press(view.getByText("Try Again"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens nothing while purchases are still loading", async () => {
+    mockGate.loading = true;
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+    await fireEvent.press(view.getByText(locked.label));
+
+    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.queryByText("Can't check your purchases")).toBeNull();
   });
 });
 
@@ -384,6 +442,22 @@ describe("editing a trip", () => {
 
   beforeEach(() => {
     mockTrips.itineraries = [trip];
+  });
+
+  it("Edit Trip without premium: the day stepper is disabled; name and start date change", async () => {
+    const view = await openModal({ trip, locked: true });
+
+    await fireEvent.press(view.getByLabelText("More days"));
+    expect(view.getByText("3 days")).toBeTruthy();
+    await fireEvent.press(view.getByLabelText("Fewer days"));
+    expect(view.getByText("3 days")).toBeTruthy();
+
+    await fireEvent.changeText(view.getByDisplayValue("Coast Trip"), "Renamed");
+    await fireEvent.press(view.getByText("Save Changes"));
+
+    await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
+    expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", endDate: "2027-03-03" });
+    expect(view.queryByText("Premium — unlock to start a blank trip.")).toBeNull();
   });
 
   it("opens on the trip as it is, with no template picker", async () => {

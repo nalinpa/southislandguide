@@ -1,6 +1,13 @@
 import React from "react";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { QueryClient, onlineManager, partialMatchKey, skipToken } from "@tanstack/react-query";
+import { PersistQueryClientProvider, type PersistedClient } from "@tanstack/react-query-persist-client";
+import {
+  QueryClient,
+  defaultShouldDehydrateQuery,
+  onlineManager,
+  partialMatchKey,
+  skipToken,
+  type Query,
+} from "@tanstack/react-query";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
@@ -63,15 +70,42 @@ function resumeTripWrites() {
     .then(() => queryClient.invalidateQueries({ predicate: (query) => !partialMatchKey(query.queryKey, PLACE_LIST_KEY) }));
 }
 
+// After a refetch fails, the copy that's there stays on screen, but TanStack Query only saves one whose last fetch
+// worked: one failure, and it's gone at the next launch. Places and what an account owns are saved all the same:
+// places have to open with no signal, and without its last answer an account that's paid can't be told from one that
+// hasn't. Trips have the same gap, left as it is for now (the owner's decision).
+const KEPT_KEYS = [PLACE_LIST_KEY, ["southislandguide", "location"], ["southislandguide", "entitlements"]];
+const shouldDehydrateQuery = (query: Query) =>
+  defaultShouldDehydrateQuery(query) ||
+  (query.state.data !== undefined && KEPT_KEYS.some((key) => partialMatchKey(query.queryKey, key)));
+
+// The whole of a query's state is saved, so a failed one would put its error on the phone (the api's status, or its
+// answer). Save it as the good answer it still has instead; it stays invalidated, so still due a refetch.
+const serialize = (saved: PersistedClient) =>
+  JSON.stringify({
+    ...saved,
+    clientState: {
+      ...saved.clientState,
+      queries: saved.clientState.queries.map((query) =>
+        query.state.status === "error"
+          ? { ...query, state: { ...query.state, status: "success", error: null, fetchFailureCount: 0, fetchFailureReason: null } }
+          : query,
+      ),
+    },
+  });
+
 const persister = createAsyncStoragePersister({
   storage: AsyncStorage,
+  serialize,
 });
+
+export const persistOptions = { persister, maxAge: CACHE_MAX_AGE_MS, dehydrateOptions: { shouldDehydrateQuery } };
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <PersistQueryClientProvider
       client={queryClient}
-      persistOptions={{ persister, maxAge: CACHE_MAX_AGE_MS }}
+      persistOptions={persistOptions}
       onSuccess={resumeTripWrites}
     >
       <SessionProvider>{children}</SessionProvider>

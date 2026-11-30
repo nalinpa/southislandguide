@@ -16,6 +16,12 @@ import { useSession } from "@/lib/providers/SessionProvider";
 // cold start. AppProviders keeps anything from trying to fetch it. Shared by every screen
 // using this hook, so a change triggers one refetch, not one each.
 const UNLOCK_KEY = [...QUERY_KEY_PREFIX, "unlockKey"];
+// Whose phone this has been since the last account change, saved the same way. Under the unlock
+// key, so what AppProviders says about that covers it too.
+const ACCOUNT_KEY = [...UNLOCK_KEY, "account"];
+// The place list, or one place's page, with its premium places marked as saved before that change.
+const markSaved = (saved: unknown): unknown =>
+  Array.isArray(saved) ? saved.map(markSaved) : (saved as Site | undefined)?.isPremium ? { ...(saved as Site), otherAccount: true } : saved;
 // A premium doc with no description is a teaser: the api only strips content for a caller it
 // saw as locked. Someone with premium holding one means a places fetch went out
 // unauthenticated (@blacksands/client's optionalAuthGet swallows a getToken failure and retries
@@ -47,6 +53,26 @@ export function useEntitlementGate(uid: string | null) {
   const unlockKey = `${uid}:${Array.from(entitledProductIds).sort().join(",")}`;
   const premium = hasPremium(entitledProductIds);
   const holdsTeaser = premium && locations.some((l) => l.isPremium && !l.description);
+
+  // A refetch that fails keeps the last account's copy, so as soon as the account changes, mark
+  // every premium place saved here, in the list and in each place's page. Fetching one again
+  // replaces that copy, mark and all. Never removed: free places still have to open with no signal.
+  // A request already on its way was asked for the last account and would land unmarked, so drop
+  // it, and ask again if a screen is waiting. A guest is never `unknown`, so it waits for a sign-in.
+  useEffect(() => {
+    if (isRestoring || session.status === "loading" || queryClient.getQueryData(ACCOUNT_KEY) === `${uid}`) return;
+    queryClient.setQueryData(ACCOUNT_KEY, `${uid}`);
+    if (!uid) return;
+    const places = ["locations", "location"].flatMap((name) =>
+      queryClient.getQueryCache().findAll({ queryKey: [...QUERY_KEY_PREFIX, name] }),
+    );
+    for (const query of places) {
+      const waiting = query.isActive() && query.state.fetchStatus !== "idle";
+      void query.cancel({ revert: true });
+      query.setState({ data: markSaved(query.state.data) });
+      if (waiting) query.fetch().catch(() => {});
+    }
+  }, [isRestoring, session.status, uid, queryClient]);
 
   useEffect(() => {
     if (!settled) return;
@@ -80,10 +106,13 @@ export function useEntitlementGate(uid: string | null) {
   // entitlements are unknown, the document we already hold is the better evidence: a premium
   // place that came back with a description was served to an entitled account, and drawing a
   // paywall over it would hide content this user has paid for. A teaser still locks, because
-  // there is nothing to show either way.
+  // there is nothing to show either way. So does a copy that may be another account's (above).
   const isSiteLocked = useCallback(
-    (site: Site) => !!site.isPremium && !premium && (!unknown || !site.description),
-    [premium, unknown],
+    (site: Site) =>
+      !!site.isPremium &&
+      !premium &&
+      (!unknown || !site.description || !!site.otherAccount || queryClient.getQueryData(ACCOUNT_KEY) !== `${uid}`),
+    [premium, unknown, uid, queryClient],
   );
 
   // Entitlements are a react-query query in @blacksands/hooks, keyed off the shared prefix,

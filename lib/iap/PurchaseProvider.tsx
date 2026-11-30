@@ -136,6 +136,25 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const cachedTrips = (forUid: string) =>
     queryClient.getQueryData<Entitlements>(entitlementsKey(forUid))?.paidTrips ?? 0;
 
+  // Asks what the account owns, and waits for the answer (or for it to fail). A check already on
+  // its way may have been asked before the grant, and while there's no answer yet a refetch would
+  // keep that one, then count what it says as fresh for 5 minutes: someone who's just paid would
+  // be offered it again. So drop it, silently: whoever is waiting for that one gets this one.
+  // Not a refetch: that needs a screen on this account (there's none yet at launch), and doesn't
+  // wait for signal. Tried as often as a screen's own check.
+  async function refreshOwned(forUid: string) {
+    const queryKey = entitlementsKey(forUid);
+    if (auth.currentUser?.uid !== forUid) {
+      // It would be the new account's answer, under this one's key. Asked for if they come back.
+      await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+      return;
+    }
+    void queryClient.cancelQueries({ queryKey }, { silent: true, revert: false });
+    await queryClient
+      .fetchQuery({ queryKey, queryFn: () => client.entitlements!.list(), staleTime: 0, retry: 3 })
+      .catch(() => {});
+  }
+
   // Only this product's: another's purchase may be under way.
   const unlessFor = (productId: string) => (current: string | null) => (current === productId ? null : current);
   const stopWaiting = (productId: string) => {
@@ -161,13 +180,14 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     const timeout = setTimeout(async () => {
       // Signed out, or another account in: a refetch would put its answer under this one's key.
       if (auth.currentUser?.uid !== pollUid) return stopWaiting(productId);
-      const key = entitlementsKey(pollUid);
-      await queryClient.refetchQueries({ queryKey: key });
+      await refreshOwned(pollUid);
       if (productId === TRIP_PRODUCT_ID) {
         // Only a hint that it's been granted, never a reason to finish: ask the server about
         // this transaction again.
         if (cachedTrips(pollUid) > tripsBefore) return void completePurchase(purchase);
-      } else if (queryClient.getQueryData<Entitlements>(key)?.entitlements.some((e) => e.productId === productId)) {
+      } else if (
+        queryClient.getQueryData<Entitlements>(entitlementsKey(pollUid))?.entitlements.some((e) => e.productId === productId)
+      ) {
         return stopWaiting(productId);
       }
       pollForGrant(purchase, pollUid, tripsBefore, attempt + 1);
@@ -187,8 +207,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     clearTimeout(pollTimeoutsRef.current.get(txId));
     try {
       // StoreKit can deliver a purchase as the app opens, before Firebase has restored the
-      // session, and getToken doesn't wait for it. Register speaks for whoever is signed in by
-      // then, so it's their entitlements that change: this render's uid may still be null.
+      // session. Register (its getToken waits too) speaks for whoever is signed in by then, so
+      // it's their entitlements that change: this render's uid may still be null.
       await auth.authStateReady();
       const buyerUid = auth.currentUser?.uid;
       if (!buyerUid) {
@@ -211,9 +231,9 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
       if (outcome.status === "granted") {
         setError(null);
-        // Await the refetch before clearing purchasing: screens show the pending banner while
-        // it's set, and clearing it first flashed the locked paywall back until the refetch landed.
-        await queryClient.invalidateQueries({ queryKey: entitlementsKey(buyerUid) });
+        // Await the answer before clearing purchasing: screens show the pending banner while
+        // it's set, and clearing it first flashed the locked paywall back until the answer landed.
+        await refreshOwned(buyerUid);
         stopWaiting(productId);
       } else if (outcome.status === "pending") {
         setError(null);
@@ -326,7 +346,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           else if (!outcome.finished) failed += 1;
           if (outcome.status === "failed") Sentry.captureException(outcome.error);
         }
-        queryClient.invalidateQueries({ queryKey: entitlementsKey(uid) });
+        // Only waited for if something came back: with no signal, that wait lasts until there's some.
+        const ownerUid = auth.currentUser?.uid;
+        const refreshed = ownerUid && refreshOwned(ownerUid);
+        if (restored > 0) await refreshed;
         return { restored, mismatch, failed };
       },
     }),

@@ -83,6 +83,9 @@ export type Site = {
   featured?: number;
   // Only opens with premium. The api sends anyone else a teaser: no description.
   isPremium?: boolean;
+  // Only ever on a saved copy, never from the api: saved before the account on this phone last
+  // changed (useEntitlementGate).
+  otherAccount?: boolean;
   // 30-minute slots, used by the itinerary planner.
   recommendedDurationSlots?: number;
 };

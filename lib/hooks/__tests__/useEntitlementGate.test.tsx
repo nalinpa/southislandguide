@@ -18,6 +18,15 @@ jest.mock("@/lib/hooksBag", () => {
 });
 let mockSession: { status: string; uid?: string };
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
+// For the app's own save settings (AppProviders). The phone's storage, which waits a second between saves, has its
+// own tests (savedCache.test.tsx): here its settings are handed over as they are.
+jest.mock("@tanstack/query-async-storage-persister", () => ({ createAsyncStoragePersister: (options: unknown) => options }));
+jest.mock("@react-native-community/netinfo", () => ({
+  __esModule: true,
+  default: { addEventListener: jest.fn(() => () => {}), fetch: jest.fn() },
+}));
+jest.mock("@/lib/hooks/useItineraries", () => ({ registerTripWrites: jest.fn() }));
+jest.mock("@/lib/firebase", () => ({ auth: {} }));
 
 import React from "react";
 import {
@@ -27,16 +36,29 @@ import {
   dehydrate,
   hydrate,
   notifyManager,
+  type DehydrateOptions,
   onlineManager,
+  timeoutManager,
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { BlacksandsClient } from "@blacksands/client";
+import { useLocation, useLocations, type HooksConfig } from "@blacksands/hooks";
 
 import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import type { Site } from "@/lib/models";
+import { persistOptions } from "@/lib/providers/AppProviders";
 
 // react-query batches observer updates via a real setTimeout by default, which fires
 // outside of any act() and can leak into the next test's render. Make it synchronous for tests.
 notifyManager.setScheduler((cb) => cb());
+// A place's page is kept for two weeks whatever the client says, and that timer would keep jest running.
+timeoutManager.setTimeoutProvider({
+  setTimeout: (run, ms) => setTimeout(run, ms).unref(),
+  clearTimeout,
+  setInterval,
+  clearInterval,
+});
 
 const PLACES = ["southislandguide", "locations"];
 const PLACE_PAGE = ["southislandguide", "location", "p1"];
@@ -78,6 +100,19 @@ function startApp() {
     useGate = require("@/lib/hooks/useEntitlementGate").useEntitlementGate;
   });
 }
+
+// What the app saves on the phone, and what it has of that at the next launch.
+const appSave = persistOptions as unknown as {
+  dehydrateOptions?: DehydrateOptions;
+  persister: { serialize?: (saved: object) => string };
+};
+const savedOnPhone = (client: QueryClient) =>
+  (appSave.persister.serialize ?? JSON.stringify)({
+    timestamp: Date.now(),
+    buster: "",
+    clientState: dehydrate(client, appSave.dehydrateOptions),
+  });
+const restoreOnto = (client: QueryClient, saved: string) => hydrate(client, JSON.parse(saved).clientState);
 
 let restoring = false;
 const mountGate = (client: QueryClient) =>
@@ -223,7 +258,7 @@ describe("fetching the places again", () => {
 describe("a cold start", () => {
   // The app closed and opened again. As on a phone: the cache comes back first, then the sign-in.
   async function reopen(before: QueryClient, session: () => void) {
-    const saved = JSON.parse(JSON.stringify(dehydrate(before)));
+    const saved = savedOnPhone(before);
     mockApi.locations.list.mockClear();
     startApp();
     const client = newClient();
@@ -231,7 +266,7 @@ describe("a cold start", () => {
     restoring = true;
     const gate = await mountGate(client);
 
-    hydrate(client, saved);
+    restoreOnto(client, saved);
     restoring = false;
     await gate.rerender({});
 
@@ -279,6 +314,21 @@ describe("a cold start", () => {
 
     expect(downloads()).toBe(1);
     expect(pageIsStale(client)).toBe(true);
+  });
+
+  // In memory the app goes on using that answer; without the saved copy, someone who's paid would be `unknown`.
+  it("with no signal, after a check that failed, keeps to the last answer and fetches nothing again", async () => {
+    const before = await used("user-1", owns(PREMIUM_PRODUCT_ID));
+    await before
+      .fetchQuery({ queryKey: entitlementsKey("user-1"), queryFn: () => Promise.reject(new Error("commerce is down")), staleTime: 0 })
+      .catch(() => {});
+    onlineManager.setOnline(false);
+
+    const { client, gate } = await reopen(before, () => signIn("user-1"));
+
+    expect(gate.result.current).toMatchObject({ premium: true, unknown: false, loading: false });
+    expect(downloads()).toBe(0);
+    expect(pageIsStale(client)).toBe(false);
   });
 
   // The first launch after the update that brings this in.
@@ -448,6 +498,356 @@ describe("teaser repair", () => {
     await holding(owns(), teaser);
 
     expect(downloads()).toBe(0);
+  });
+});
+
+// Security finding S1. A refetch that fails keeps the copy that was there, so after an account change the last
+// account's full places are still on the phone. While purchases can't be checked, a full copy is taken as proof that
+// this account may see it, so it has to be this account's own copy.
+describe("another account's saved places, while purchases can't be checked", () => {
+  const free = { id: "p2", isPremium: false, description: "open to everyone" };
+  const api = mockApi as unknown as BlacksandsClient<Site>;
+  const config: HooksConfig<Site> = {
+    appId: "southislandguide",
+    queryKeyPrefix: ["southislandguide"],
+    storage: AsyncStorage,
+    normalizeLocation: (raw) => raw,
+  };
+
+  // The map, which works out what's locked only when the places or the gate change, and one place's page. Every
+  // render is kept, too: where they end up doesn't show what was on screen for a moment.
+  const shown: { uid: string | null; unknown: boolean; open: boolean }[] = [];
+  const mountScreens = (client: QueryClient) =>
+    renderHook(
+      () => {
+        const uid = mockSession.status === "authed" ? mockSession.uid! : null;
+        const { unknown, isSiteLocked } = useGate(uid);
+        const { locations } = useLocations(api, config);
+        const { location } = useLocation(api, config, "p1");
+        const map = React.useMemo(() => locations.filter((l) => !isSiteLocked(l)).map((l) => l.id), [locations, isSiteLocked]);
+        const page = React.useMemo(() => !!location && !isSiteLocked(location), [location, isSiteLocked]);
+        shown.push({ uid, unknown, open: page || map.includes("p1") });
+        return { unknown, saved: locations.map((l) => l.description), map, page };
+      },
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>
+            <IsRestoringProvider value={restoring}>{children}</IsRestoringProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+  type Screens = Awaited<ReturnType<typeof mountScreens>>;
+
+  const settle = async (client: QueryClient) => {
+    await act(async () => {});
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+  };
+  const serve = (list: "full" | "fails", page: "full" | "fails") => {
+    const down = new Error("no answer");
+    if (list === "full") mockApi.locations.list.mockResolvedValue([{ ...full }, { ...free }]);
+    else mockApi.locations.list.mockRejectedValue(down);
+    if (page === "full") mockApi.locations.get.mockResolvedValue({ ...full });
+    else mockApi.locations.get.mockRejectedValue(down);
+  };
+  const commerceDown = () => mockApi.entitlements.list.mockRejectedValue(new Error("commerce is down"));
+
+  // Account A has premium, and has opened the map and the page: both are full on its phone.
+  async function usedByA() {
+    signIn("A");
+    serve("full", "full");
+    const client = newClient();
+    client.setQueryData(entitlementsKey("A"), owns(PREMIUM_PRODUCT_ID));
+    const view = await mountScreens(client);
+    await settle(client);
+    expect(view.result.current).toMatchObject({ map: ["p1", "p2"], page: true });
+    return { client, view };
+  }
+
+  async function change(client: QueryClient, view: Screens, session: () => void) {
+    session();
+    await view.rerender({});
+    await settle(client);
+  }
+
+  // The app closed and opened again, with only what it had saved. The cache usually comes back before the sign-in.
+  async function restart(client: QueryClient, view: Screens, session: () => void, signInFirst = false) {
+    await view.unmount();
+    const saved = savedOnPhone(client);
+    jest.clearAllMocks();
+    startApp();
+    const next = newClient();
+    mockSession = { status: "loading" };
+    if (signInFirst) session();
+    restoring = true;
+    const nextView = await mountScreens(next);
+    restoreOnto(next, saved);
+    restoring = false;
+    await nextView.rerender({});
+    await change(next, nextView, session);
+    return { client: next, view: nextView };
+  }
+
+  it("A's premium place locks for B at once and after a restart; nothing's removed, and free places stay open", async () => {
+    const { client, view } = await usedByA();
+    commerceDown();
+    serve("fails", "fails");
+
+    await change(client, view, () => signIn("B"));
+    const lockedForB = { unknown: true, saved: [full.description, free.description], map: ["p2"], page: false };
+    expect(view.result.current).toEqual(lockedForB);
+
+    const reopened = await restart(client, view, () => signIn("B"));
+    expect(reopened.view.result.current).toEqual(lockedForB);
+  });
+
+  // With no signal B is `unknown` from its first render, before A's copies are marked.
+  it("A's premium place isn't open for B for even one render", async () => {
+    const { view } = await usedByA();
+    onlineManager.setOnline(false);
+    shown.length = 0;
+
+    signIn("B");
+    await view.rerender({});
+    await act(async () => {});
+
+    const forB = shown.filter(({ uid }) => uid === "B");
+    expect(forB[0].unknown).toBe(true);
+    expect(forB.filter(({ open }) => open)).toEqual([]);
+  });
+
+  it("the same holds when the sign-in is back before the saved cache: locked for B, open for A", async () => {
+    const forB = await usedByA();
+    commerceDown();
+    serve("fails", "fails");
+    const asB = await restart(forB.client, forB.view, () => signIn("B"), true);
+    expect(asB.view.result.current).toMatchObject({ unknown: true, map: ["p2"], page: false });
+
+    const forA = await usedByA();
+    forA.client.removeQueries({ queryKey: entitlementsKey("A") });
+    commerceDown();
+    serve("fails", "fails");
+    const asA = await restart(forA.client, forA.view, () => signIn("A"), true);
+    expect(asA.view.result.current).toMatchObject({ unknown: true, map: ["p1", "p2"], page: true });
+  });
+
+  it.each([
+    ["list", { map: ["p1", "p2"], page: false }],
+    ["page", { map: ["p2"], page: true }],
+  ])("fetching only the %s again for B doesn't make A's other copy B's", async (fetched, shows) => {
+    const { client, view } = await usedByA();
+    commerceDown();
+    serve(fetched === "list" ? "full" : "fails", fetched === "page" ? "full" : "fails");
+
+    await change(client, view, () => signIn("B"));
+    expect(view.result.current).toMatchObject({ unknown: true, ...shows });
+
+    serve("fails", "fails");
+    const reopened = await restart(client, view, () => signIn("B"));
+    expect(reopened.view.result.current).toMatchObject({ unknown: true, ...shows });
+  });
+
+  it("B's own full fetch opens, at once and after a restart", async () => {
+    const { client, view } = await usedByA();
+    commerceDown();
+
+    await change(client, view, () => signIn("B"));
+    expect(view.result.current).toMatchObject({ unknown: true, map: ["p1", "p2"], page: true });
+
+    const reopened = await restart(client, view, () => signIn("B"));
+    expect(reopened.view.result.current).toMatchObject({ unknown: true, map: ["p1", "p2"], page: true });
+  });
+
+  // Asked for with A's sign-in, and answered after B's. Once over a copy A already had, once as the first copy.
+  describe.each(["with a saved copy", "with none yet"])("A's request still on its way, %s", (which) => {
+    async function askedByA() {
+      const used = await usedByA();
+      const land: { list?: (v: unknown) => void; page?: (v: unknown) => void } = {};
+      if (which === "with none yet") {
+        await used.view.unmount();
+        used.client.removeQueries({ queryKey: PLACES });
+        used.client.removeQueries({ queryKey: PLACE_PAGE });
+      }
+      mockApi.locations.list.mockReturnValueOnce(new Promise((resolve) => (land.list = resolve)));
+      mockApi.locations.get.mockReturnValueOnce(new Promise((resolve) => (land.page = resolve)));
+      const view = which === "with none yet" ? await mountScreens(used.client) : used.view;
+      await act(async () => {
+        void used.client.invalidateQueries({ queryKey: PLACES });
+        void used.client.invalidateQueries({ queryKey: PLACE_PAGE });
+      });
+      expect(Object.keys(land)).toEqual(["list", "page"]);
+      commerceDown();
+      serve("fails", "fails");
+      const landAll = () =>
+        act(async () => {
+          land.list!([{ ...full }, { ...free }]);
+          land.page!({ ...full });
+        });
+      return { client: used.client, view, landAll };
+    }
+
+    it("doesn't count as B's when it lands", async () => {
+      const { client, view, landAll } = await askedByA();
+      signIn("B");
+      await view.rerender({});
+      await waitFor(() => expect(view.result.current.unknown).toBe(true));
+
+      await landAll();
+      await settle(client);
+
+      expect(view.result.current.map).not.toContain("p1");
+      expect(view.result.current.page).toBe(false);
+    });
+
+    it("doesn't count as B's when it lands while nobody's signed in", async () => {
+      const { client, view, landAll } = await askedByA();
+      asGuest();
+      await view.rerender({});
+      await landAll();
+      await settle(client);
+
+      await change(client, view, () => signIn("B"));
+      expect(view.result.current.unknown).toBe(true);
+      expect(view.result.current.map).not.toContain("p1");
+      expect(view.result.current.page).toBe(false);
+    });
+  });
+
+  // Nothing's on the phone yet, and the list (about 650 KB) is on its way.
+  async function firstDownload() {
+    const land: ((list: object[]) => void)[] = [];
+    mockApi.locations.list.mockImplementation(() => new Promise((resolve) => land.push(resolve)));
+    mockApi.locations.get.mockResolvedValue({ ...full });
+    mockSession = { status: "loading" };
+    const client = newClient();
+    const view = await mountScreens(client);
+    expect(land).toHaveLength(1);
+    return { client, view, land };
+  }
+
+  it("leaves a guest's first download to finish, not started again", async () => {
+    const { client, view, land } = await firstDownload();
+    asGuest();
+    await view.rerender({});
+
+    await act(async () => land[0]([{ ...full }, { ...free }]));
+    await settle(client);
+
+    expect(land).toHaveLength(1);
+    expect(view.result.current.saved).toEqual([full.description, free.description]);
+  });
+
+  // Dropped with nothing asked in its place, the screen would have no places until the purchases check is done.
+  it("asks again at once for a download it drops at a sign-in", async () => {
+    const { view, land } = await firstDownload();
+    asGuest();
+    await view.rerender({});
+    mockApi.entitlements.list.mockReturnValue(new Promise(() => {}));
+
+    signIn("B");
+    await view.rerender({});
+    expect(land).toHaveLength(2);
+
+    await act(async () => land[0]([{ ...full }, { ...free }]));
+    expect(view.result.current.saved).toEqual([]);
+    await act(async () => land[1]([{ ...full }, { ...free }]));
+    expect(view.result.current.saved).toEqual([full.description, free.description]);
+  });
+
+  type Marked = { id: string; otherAccount?: boolean };
+  const marks = (client: QueryClient) => ({
+    list: client.getQueryData<Marked[]>(PLACES)!.map((p) => [p.id, "otherAccount" in p]),
+    page: "otherAccount" in client.getQueryData<Marked>(PLACE_PAGE)!,
+  });
+
+  it("marks premium places only, and only B's own fetch of a copy takes that copy's mark off", async () => {
+    const { client, view } = await usedByA();
+    expect(marks(client)).toEqual({ list: [["p1", false], ["p2", false]], page: false });
+    commerceDown();
+    serve("fails", "fails");
+
+    // B's fetches fail, and fail again.
+    await change(client, view, () => signIn("B"));
+    await act(async () => void client.invalidateQueries());
+    await settle(client);
+    const marked = { list: [["p1", true], ["p2", false]], page: true };
+    expect(marks(client)).toEqual(marked);
+    const reopened = await restart(client, view, () => signIn("B"));
+    expect(marks(reopened.client)).toEqual(marked);
+
+    serve("full", "fails");
+    await act(async () => void reopened.client.invalidateQueries());
+    await settle(reopened.client);
+    expect(marks(reopened.client)).toEqual({ list: [["p1", false], ["p2", false]], page: true });
+
+    serve("fails", "full");
+    await act(async () => void reopened.client.invalidateQueries());
+    await settle(reopened.client);
+    expect(marks(reopened.client)).toEqual({ list: [["p1", false], ["p2", false]], page: false });
+  });
+
+  // A guest's own fetch takes the mark off too, so the next sign-in has to put it back.
+  it("what's fetched while nobody's signed in isn't taken for B's", async () => {
+    const { client, view } = await usedByA();
+    await change(client, view, asGuest);
+    expect(marks(client)).toEqual({ list: [["p1", false], ["p2", false]], page: false });
+    commerceDown();
+    serve("fails", "fails");
+
+    await change(client, view, () => signIn("B"));
+    expect(marks(client)).toEqual({ list: [["p1", true], ["p2", false]], page: true });
+    expect(view.result.current).toMatchObject({ unknown: true, map: ["p2"], page: false });
+  });
+
+  it("the same account stays open, at once and after a restart, and fetches nothing again", async () => {
+    const { client, view } = await usedByA();
+    await view.unmount();
+    client.removeQueries({ queryKey: entitlementsKey("A") });
+    commerceDown();
+    serve("fails", "fails");
+    jest.clearAllMocks();
+
+    const again = await mountScreens(client);
+    await settle(client);
+    expect(again.result.current).toMatchObject({ unknown: true, map: ["p1", "p2"], page: true });
+
+    const reopened = await restart(client, again, () => signIn("A"));
+    expect(reopened.view.result.current).toMatchObject({ unknown: true, map: ["p1", "p2"], page: true });
+    expect(mockApi.locations.list).not.toHaveBeenCalled();
+    expect(mockApi.locations.get).not.toHaveBeenCalled();
+  });
+
+  // A's copies from before the last change. The second way, B is gone before its purchases are known.
+  it.each(["after B's check fails", "before B's check is done"])("A's earlier copies stay locked back on A, %s", async (when) => {
+    const { client, view } = await usedByA();
+    if (when === "before B's check is done") mockApi.entitlements.list.mockReturnValue(new Promise(() => {}));
+    else commerceDown();
+    serve("fails", "fails");
+    signIn("B");
+    await view.rerender({});
+    await act(async () => {});
+
+    client.removeQueries({ queryKey: entitlementsKey("A") });
+    commerceDown();
+    signIn("A");
+    await view.rerender({});
+    await waitFor(() => expect(view.result.current.unknown).toBe(true));
+
+    expect(view.result.current).toMatchObject({ map: ["p2"], page: false });
+  });
+
+  it("with no record of whose they are, they lock, at once and after a restart", async () => {
+    const client = newClient();
+    client.setQueryData(PLACES, [{ ...full }, { ...free }]);
+    client.setQueryData(PLACE_PAGE, { ...full });
+    commerceDown();
+    serve("fails", "fails");
+    const view = await mountScreens(client);
+    await settle(client);
+    expect(view.result.current).toMatchObject({ unknown: true, map: ["p2"], page: false });
+
+    const reopened = await restart(client, view, () => signIn("user-1"));
+    expect(reopened.view.result.current).toMatchObject({ unknown: true, map: ["p2"], page: false });
   });
 });
 

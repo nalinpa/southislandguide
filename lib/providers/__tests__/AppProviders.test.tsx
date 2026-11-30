@@ -97,11 +97,14 @@ describe("the place list", () => {
   });
 });
 
-// The gate's last unlock state (lib/hooks/useEntitlementGate.ts) is kept in the cache but comes from no request. A
-// refetch would fail, and a failed query isn't saved: the next launch would download every place again.
-describe("the saved unlock state", () => {
+// The gate's last unlock state, and whose places are saved (lib/hooks/useEntitlementGate.ts), are kept in the cache but
+// come from no request. A refetch would fail, and a failed query isn't saved: the next launch would download every
+// place again, or lock what this account had opened.
+describe.each([
+  ["the saved unlock state", ["southislandguide", "unlockKey"]],
+  ["whose places are saved", ["southislandguide", "unlockKey", "account"]],
+])("%s", (_label, unlockKey) => {
   it("is never fetched, even by a refetch of everything", async () => {
-    const unlockKey = ["southislandguide", "unlockKey"];
     queryClient.clear();
     queryClient.setQueryData(unlockKey, "uid-1:");
     // As it comes back at the next launch.

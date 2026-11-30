@@ -539,6 +539,25 @@ describe("places near the one just added", () => {
     expect(await view.findByText(`Added to Day 1 · ${dayLabel("2026-10-01")} of Trip t1`)).toBeTruthy();
   });
 
+  // The gate marks saved copies of premium places as another account's. That's for this phone only: a saved trip
+  // goes to the api, and to the person's other phones.
+  it("saves a stop without the gate's mark on the place, from Add and from a nearby place", async () => {
+    const marked = (p: object) => ({ ...p, isPremium: true, otherAccount: true }) as any;
+    mockLookup.list = [marked(place("site-1", "Wai-O-Tapu", -38, 176)), marked(place("p1", "Near 1", -38.01, 176))];
+    const view = await render(<AddToTripModal site={marked(site)} onClose={onClose} />);
+
+    await fireEvent.press(view.getByText("Add"));
+    await view.findByText(/^Added to Day 1/);
+    await fireEvent.press(view.getByLabelText("Add Near 1 to Day 1"));
+    await view.findByLabelText("Near 1 added");
+
+    expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(2);
+    const saved = JSON.stringify(mockTrips.saveItinerary.mock.calls);
+    expect(saved).toContain('"siteId":"site-1"');
+    expect(saved).toContain('"siteId":"p1"');
+    expect(saved).not.toMatch(/otherAccount|isPremium/);
+  });
+
   it("+ adds the place to the same day right after the last one, without closing", async () => {
     mockLookup.list = [here, ...nearby(2)];
     const view = await render(<AddToTripModal site={site} onClose={onClose} />);

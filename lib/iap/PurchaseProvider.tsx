@@ -167,22 +167,17 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     lastGrantUidRef.current = forUid;
     setLastGrant({ productId: purchase.productId, transactionId: transactionIdOf(purchase), at: Date.now() });
   };
-  // R17. A trip paid for, or sent for approval, and not granted yet, for this account: a trip is the
-  // one consumable, so Buy registers that one again rather than charge for a second. The message it
-  // ended with, and its transaction when one is in hand (Ask to Buy's isn't delivered yet). Memory
-  // only: after a relaunch StoreKit delivers it again.
-  const waitingTripRef = useRef<{ forUid: string; message: string; transactionId?: string } | null>(null);
-  const tripWaits = (forUid: string | null | undefined, message: string, transactionId?: string) => {
-    if (forUid && auth.currentUser?.uid === forUid) waitingTripRef.current = { forUid, message, transactionId };
-  };
-  // Answered for good: granted, or turned down. Ask to Buy's has no transaction yet: the first trip
-  // answered for the account is it.
+  // R17. A trip is the one consumable, so one paid for and not settled is registered again when Buy
+  // is tapped, never bought again. Every trip in unfinishedRef waits until the server answers it for
+  // good for the account signed in: these are those answers (granted, or turned down), forgotten when
+  // the account changes. Memory only: after a relaunch StoreKit delivers it again.
+  const answeredTripsRef = useRef(new Set<string>());
   const tripAnswered = (forUid: string | null, transactionId: string) => {
-    const waiting = waitingTripRef.current;
-    if (waiting?.forUid === forUid && (!waiting.transactionId || waiting.transactionId === transactionId)) {
-      waitingTripRef.current = null;
-    }
+    // An answer that lands once another account is in was about the last one's.
+    if (forUid && auth.currentUser?.uid === forUid) answeredTripsRef.current.add(transactionId);
   };
+  // Ask to Buy has no transaction until it's approved: the account that asked waits till a trip is delivered.
+  const askToBuyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const timeouts = pollTimeoutsRef.current;
@@ -268,16 +263,17 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       // can't find a trip, so that one says to reopen the app.
       // Not once another account is in: either message is about this account's purchase.
       if (auth.currentUser?.uid !== pollUid) return;
-      if (productId === TRIP_PRODUCT_ID) {
-        setError({ productId, message: PENDING_MESSAGE });
-        tripWaits(pollUid, PENDING_MESSAGE, transactionIdOf(purchase));
-      } else setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
+      if (productId === TRIP_PRODUCT_ID) setError({ productId, message: PENDING_MESSAGE });
+      else setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
       return;
     }
     const timeout = setTimeout(async () => {
       // Signed out, or another account in: a refetch would put its answer under this one's key.
       if (auth.currentUser?.uid !== pollUid) return stopWaiting(productId);
       await refreshOwned(pollUid);
+      // Registered again while this check was on its way (a tap, or delivered again): that register
+      // decides what follows, so this poll stops rather than run beside it.
+      if (pollTimeoutsRef.current.get(transactionIdOf(purchase)) !== timeout) return;
       if (productId === TRIP_PRODUCT_ID) {
         // Only a hint that it's been granted, never a reason to finish: ask the server about
         // this transaction again.
@@ -300,8 +296,9 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     }
     inFlightTransactionIdsRef.current.add(txId);
     unfinishedRef.current.set(txId, purchase);
-    // Delivered again while it's pending: its poll starts over, if it's still needed.
+    // Delivered again, or asked for again, while it's pending: its poll starts over, if it's still needed.
     clearTimeout(pollTimeoutsRef.current.get(txId));
+    pollTimeoutsRef.current.delete(txId);
     try {
       // StoreKit can deliver a purchase as the app opens, before Firebase has restored the
       // session. Register (its getToken waits too) speaks for whoever is signed in by then, so
@@ -365,7 +362,6 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         const e = outcome.error;
         if (e instanceof ApiError && e.status !== 401 && e.status >= 400 && e.status < 500) Sentry.captureException(e);
         setError({ productId, message: PENDING_MESSAGE });
-        if (productId === TRIP_PRODUCT_ID) tripWaits(buyerUid, PENDING_MESSAGE, txId);
       }
     } catch (e) {
       // Nothing anyone planned for (sign-in's restore failing, say). Nothing more is finished: it's
@@ -373,7 +369,6 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       Sentry.captureException(e);
       stopWaiting(productId);
       setError({ productId, message: PENDING_MESSAGE });
-      if (productId === TRIP_PRODUCT_ID) tripWaits(auth.currentUser?.uid, PENDING_MESSAGE, txId);
     } finally {
       inFlightTransactionIdsRef.current.delete(txId);
     }
@@ -381,6 +376,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
   const { connected, products, requestPurchase, finishTransaction, fetchProducts } = useIAP({
     onPurchaseSuccess: (purchase) => {
+      // Ask to Buy's, approved, or any trip: from here the transaction itself is what waits.
+      if (purchase.productId === TRIP_PRODUCT_ID) askToBuyRef.current = null;
       void completePurchase(purchase);
     },
     onPurchaseError: (err) => {
@@ -392,7 +389,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       // ask again, and a parent could approve two trips.
       if (err.code === ErrorCode.DeferredPayment) {
         if (purchasingProductId) setError({ productId: purchasingProductId, message: APPROVAL_MESSAGE });
-        if (purchasingProductId === TRIP_PRODUCT_ID) tripWaits(uid, APPROVAL_MESSAGE);
+        if (purchasingProductId === TRIP_PRODUCT_ID) askToBuyRef.current = uid;
         return;
       }
       // A real store failure used to be stored and never reported, and (off the place page)
@@ -444,7 +441,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       lastGrantUidRef.current = null;
       setLastGrant(null);
     }
-    if (waitingTripRef.current && waitingTripRef.current.forUid !== uid) waitingTripRef.current = null;
+    // R17: the last account's answers, and its Ask to Buy, aren't this one's: its trips wait till the
+    // retry below is answered.
+    answeredTripsRef.current.clear();
+    askToBuyRef.current = null;
     if (uid) unfinishedRef.current.forEach((purchase) => void completePurchase(purchase));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
@@ -485,17 +485,19 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           ]);
           return;
         }
-        // R17: the trip waiting is registered again, shown as under way; with none in hand (Ask to
-        // Buy), what it ended with is said again. No second purchase either way.
-        const waiting = productId === TRIP_PRODUCT_ID && waitingTripRef.current?.forUid === uid ? waitingTripRef.current : null;
-        if (waiting) {
-          const unfinished = waiting.transactionId ? unfinishedRef.current.get(waiting.transactionId) : undefined;
-          if (unfinished) {
+        // R17: each trip waiting is registered again, shown as under way (one already being registered
+        // is left to that); with none, Ask to Buy's says so again. No second purchase either way.
+        if (productId === TRIP_PRODUCT_ID) {
+          const waiting = [...unfinishedRef.current].filter(
+            ([txId, p]) => p.productId === TRIP_PRODUCT_ID && !answeredTripsRef.current.has(txId),
+          );
+          if (waiting.length) {
             setError(null);
             setPurchasingProductId(productId);
-            void completePurchase(unfinished);
-          } else setError({ productId, message: waiting.message });
-          return;
+            waiting.forEach(([, p]) => void completePurchase(p));
+            return;
+          }
+          if (askToBuyRef.current === uid) return setError({ productId, message: APPROVAL_MESSAGE });
         }
         logEvent("purchase_started", { product: productId });
         if (productId === TRIP_PRODUCT_ID) tripsAtBuyRef.current = cachedTrips(uid);
@@ -518,7 +520,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
             // asked to approve, and pay for, a second trip.
             if (e?.code === ErrorCode.DeferredPayment) {
               setError({ productId, message: APPROVAL_MESSAGE });
-              if (productId === TRIP_PRODUCT_ID) tripWaits(uid, APPROVAL_MESSAGE);
+              if (productId === TRIP_PRODUCT_ID) askToBuyRef.current = uid;
               return;
             }
             Sentry.captureException(e, { tags: { iap_error_code: String(e?.code) } });

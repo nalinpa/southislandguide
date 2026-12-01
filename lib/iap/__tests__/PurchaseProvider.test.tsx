@@ -2064,6 +2064,350 @@ describe("R17: a trip paid for, or sent for approval, and not granted yet can't 
 
     expect(purchases()).toBe(2);
   });
+
+  // J1: a trip waits from the moment it's delivered (it's in hand, unfinished) until the server answers it for good
+  // for the account signed in, not from when a register ends badly.
+  describe("from the moment it's delivered", () => {
+    // The next register waits until the test answers it, or fails it.
+    const holdRegister = () => {
+      const held = {} as { answer: (value: object) => void; fail: (error: unknown) => void };
+      mockRegister.mockReturnValueOnce(new Promise((resolve, reject) => Object.assign(held, { answer: resolve, fail: reject })));
+      return held;
+    };
+    const failed = () => new TypeError("Network request failed");
+
+    it("delivered with nobody having tapped, its register on its way: a tap is held, shown as under way", async () => {
+      const held = holdRegister();
+      const { result } = await mount();
+      await deliver(trip);
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(0);
+      expect(starts()).toBe(0);
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+
+      await act(async () => held.answer(GRANTED));
+      expect(result.current.lastGrant).toMatchObject({ productId: TRIP_PRODUCT_ID, transactionId: "tx-trip" });
+      expect(result.current.purchasingProductId).toBeNull();
+      expect(result.current.pendingProductId).toBeNull();
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(1);
+    });
+
+    it("the same at sign-in: a trip in hand from before, its retry on its way", async () => {
+      signedInAs(null);
+      const { result, rerender } = await mount();
+      await deliver(trip);
+      expect(mockRegister).not.toHaveBeenCalled();
+      const held = holdRegister();
+      signedInAs("user-1");
+      await rerender({});
+      await waitFor(() => expect(mockRegister).toHaveBeenCalledTimes(1));
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(0);
+      expect(starts()).toBe(0);
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+
+      await act(async () => held.answer(GRANTED));
+      expect(result.current.lastGrant).toMatchObject({ productId: TRIP_PRODUCT_ID, transactionId: "tx-trip" });
+      expect(result.current.purchasingProductId).toBeNull();
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(1);
+    });
+
+    it("two trips waiting: a tap registers both; once one is granted, a tap is still held and registers the other", async () => {
+      const second = purchase("tx-trip-2", TRIP_PRODUCT_ID);
+      mockRegister.mockRejectedValue(failed());
+      const { result } = await mount();
+      await deliver(trip);
+      await deliver(second);
+      let registers = mockRegister.mock.calls.length;
+      mockRegister.mockImplementation(async (txId: string) => {
+        if (txId === "tx-trip-2") return GRANTED;
+        throw failed();
+      });
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(mockRegister.mock.calls.slice(registers)).toEqual([["tx-trip"], ["tx-trip-2"]]);
+      expect(finishTransaction).toHaveBeenCalledWith({ purchase: second, isConsumable: true });
+      registers = mockRegister.mock.calls.length;
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(0);
+      expect(mockRegister.mock.calls.slice(registers)).toEqual([["tx-trip"]]);
+    });
+
+    it("a trip granted whose finish failed doesn't hold the next tap: it's granted", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      finishTransaction.mockRejectedValue(new Error("finish failed"));
+      const { result } = await mount();
+      await deliver(trip);
+      expect(result.current.lastGrant).toMatchObject({ transactionId: "tx-trip" });
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(1);
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+    });
+
+    it("a trip refused (403) for this account doesn't hold its taps; another account is held while its retry is on its way", async () => {
+      mockRegister.mockRejectedValue(new ApiError(403, "uid_mismatch"));
+      const { result, rerender } = await mount();
+      await deliver(trip);
+      rejectWith("user-cancelled");
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(1);
+      holdRegister();
+      signedInAs("user-2");
+      await rerender({});
+      await waitFor(() => expect(mockRegister).toHaveBeenCalledTimes(2));
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(1);
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+    });
+
+    // The answer is the account's it was asked for: one that lands once another is in says nothing about theirs.
+    it("an answer for the account that left doesn't count for the next: still held, and registered for them", async () => {
+      const held = holdRegister();
+      const { result, rerender } = await mount();
+      await deliver(trip);
+      signedInAs("user-2");
+      await rerender({});
+      await act(async () => held.fail(new ApiError(403, "uid_mismatch")));
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      mockRegister.mockResolvedValue(GRANTED);
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(0);
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      expect(finishTransaction).toHaveBeenCalledWith({ purchase: trip, isConsumable: true });
+    });
+
+    it("Restore turning down a trip in hand (403, another account's) lifts it: the next tap buys", async () => {
+      mockRegister.mockRejectedValueOnce(failed()).mockRejectedValue(new ApiError(403, "uid_mismatch"));
+      mockGetAvailablePurchases.mockResolvedValue([trip]);
+      const { result } = await mount();
+      await deliver(trip);
+      await act(async () => void (await result.current.restore()));
+      expect(finishTransaction).not.toHaveBeenCalled();
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(1);
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+    });
+
+    // M5: the count is for a purchase this tap starts, and a held tap starts none. Kept, the poll's next register would
+    // compare against it, from before the rise it has just seen.
+    it("a held tap saves no Buy-tap count: the poll's next register compares against the count just before it", async () => {
+      jest.useFakeTimers();
+      const held = holdRegister();
+      mockRegister.mockResolvedValue(PENDING);
+      const { result } = await mount();
+      await deliver(trip);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      await act(async () => held.answer(PENDING));
+      mockList.mockResolvedValue(owns([], 1));
+      await pollOnce();
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+
+      await pollOnce();
+      await pollOnce();
+
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+    });
+
+    it("Ask to Buy answered once another account is in holds only the account that asked", async () => {
+      let reject!: (error: unknown) => void;
+      requestPurchase.mockReturnValueOnce(new Promise((_resolve, fail) => (reject = fail)));
+      const { result, rerender } = await mount();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      signedInAs("user-2");
+      await rerender({});
+      await act(async () => reject(Object.assign(new Error("Failed to request purchase"), { code: "deferred-payment" })));
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(2);
+    });
+
+    // Re-review 3's Minor 1: the poll goes on after Restore finished it, and says pending at its limit.
+    it("a pending trip Restore grants and finishes, then the poll's limit: the next tap buys", async () => {
+      jest.useFakeTimers();
+      mockRegister.mockResolvedValue(PENDING);
+      mockGetAvailablePurchases.mockResolvedValue([trip]);
+      const { result } = await mount();
+      await deliver(trip);
+      mockRegister.mockResolvedValue(GRANTED);
+      await act(async () => void (await result.current.restore()));
+      expect(finishTransaction).toHaveBeenCalledWith({ purchase: trip, isConsumable: true });
+      for (let i = 0; i < 45; i++) await pollOnce();
+      expect(result.current.pendingProductId).toBeNull();
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(1);
+    });
+
+    it("Ask to Buy waiting, Restore answers another, older trip: still held, saying so; once a trip is delivered and granted, the next tap buys", async () => {
+      rejectWith("deferred-payment");
+      mockRegister.mockResolvedValue(GRANTED);
+      mockGetAvailablePurchases.mockResolvedValue([purchase("tx-older", TRIP_PRODUCT_ID)]);
+      const { result } = await mount();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      await act(async () => void (await result.current.restore()));
+      expect(finishTransaction).toHaveBeenCalledTimes(1);
+      rejectWith("user-cancelled");
+      await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+      expect(result.current.error).toBeNull();
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(2);
+      expect(result.current.error).toEqual({ productId: TRIP_PRODUCT_ID, message: expect.stringMatching(/approve/) });
+
+      await deliver(trip);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(3);
+    });
+
+    // J2: the tap (or a delivery) registers it again; if that's pending it starts a poll of its own, so the one whose
+    // check was on its way stops.
+    it.each(["a tap", "the store delivering it again"])(
+      "%s while the poll's check is on its way leaves one poll, not two",
+      async (how) => {
+        jest.useFakeTimers();
+        mockRegister.mockResolvedValue(PENDING);
+        const { result } = await mount();
+        await deliver(trip);
+        let answer!: (value: object) => void;
+        mockList.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        await pollOnce();
+        const registers = mockRegister.mock.calls.length;
+
+        if (how === "a tap") await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+        else await deliver(trip);
+        expect(mockRegister).toHaveBeenCalledTimes(registers + 1);
+        expect(result.current.pendingProductId).toBe(TRIP_PRODUCT_ID);
+        await act(async () => answer(owns([], 0)));
+        const reads = mockList.mock.calls.length;
+
+        await pollOnce();
+        await pollOnce();
+
+        expect(mockList.mock.calls.length).toBe(reads + 2);
+      },
+    );
+
+    it("a tap granted while the poll's check is on its way: no poll goes on", async () => {
+      jest.useFakeTimers();
+      mockRegister.mockResolvedValue(PENDING);
+      const { result } = await mount();
+      await deliver(trip);
+      let answer!: (value: object) => void;
+      mockList.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await pollOnce();
+      mockRegister.mockResolvedValue(GRANTED);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(finishTransaction).toHaveBeenCalledTimes(1);
+      await act(async () => answer(owns([], 0)));
+      // The held check's own tries settle first.
+      await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+      const reads = mockList.mock.calls.length;
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(90_000)));
+
+      expect(mockList.mock.calls.length).toBe(reads);
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      expect(result.current.error).toBeNull();
+    });
+
+    // J3.
+    it("a tap's re-register answered pending shows as pending, and is polled", async () => {
+      jest.useFakeTimers();
+      mockRegister.mockRejectedValueOnce(failed());
+      const { result } = await mount();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      await deliver(trip);
+      mockRegister.mockResolvedValueOnce(PENDING).mockResolvedValue(GRANTED);
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(result.current.pendingProductId).toBe(TRIP_PRODUCT_ID);
+      expect(result.current.purchasingProductId).toBeNull();
+      expect(result.current.error).toBeNull();
+      mockList.mockResolvedValue(owns([], 1));
+      await pollOnce();
+      expect(mockRegister).toHaveBeenCalledTimes(3);
+      expect(finishTransaction).toHaveBeenCalledWith({ purchase: trip, isConsumable: true });
+      expect(result.current.pendingProductId).toBeNull();
+    });
+
+    it.each([
+      ["granted", (held: ReturnType<typeof holdRegister>) => held.answer(GRANTED)],
+      ["pending", (held: ReturnType<typeof holdRegister>) => held.answer(PENDING)],
+      ["failed", (held: ReturnType<typeof holdRegister>) => held.fail(failed())],
+      ["refused", (held: ReturnType<typeof holdRegister>) => held.fail(new ApiError(403, "uid_mismatch"))],
+    ])("a tap while it's already being registered: one register, and not under way once that's answered %s", async (_label, settle) => {
+      jest.useFakeTimers();
+      const held = holdRegister();
+      const { result } = await mount();
+      await deliver(trip);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+
+      await act(async () => settle(held));
+
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(purchases()).toBe(0);
+      expect(result.current.purchasingProductId).toBeNull();
+    });
+
+    it("the account that left: nothing of its waits for the next once refused; the buyer back is held during the retry, and after it if it fails", async () => {
+      mockRegister.mockRejectedValueOnce(failed());
+      const { result, rerender } = await mount();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      await deliver(trip);
+      // The sign-in retry for the next account: the server says it's another account's.
+      mockRegister.mockRejectedValueOnce(new ApiError(403, "uid_mismatch"));
+      signedInAs("user-2");
+      await rerender({});
+      await waitFor(() => expect(mockRegister).toHaveBeenCalledTimes(2));
+      rejectWith("user-cancelled");
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(2);
+
+      const held = holdRegister();
+      signedInAs("user-1");
+      await rerender({});
+      await waitFor(() => expect(mockRegister).toHaveBeenCalledTimes(3));
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(2);
+      expect(mockRegister).toHaveBeenCalledTimes(3);
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+
+      await act(async () => held.fail(failed()));
+      expect(result.current.purchasingProductId).toBeNull();
+      mockRegister.mockRejectedValue(failed());
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(2);
+      expect(mockRegister).toHaveBeenCalledTimes(4);
+    });
+  });
 });
 
 describe("buying", () => {

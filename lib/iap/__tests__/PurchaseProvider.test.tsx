@@ -80,6 +80,12 @@ const mockAuth = auth as unknown as {
 };
 
 const GRANTED = { granted: true };
+// A server that grants it, and answers with it from then on: after a grant, only an answer that shows it is believed
+// (item 14).
+const grantsThen = (answer: object) => async () => {
+  mockList.mockResolvedValue(answer);
+  return GRANTED;
+};
 const PENDING = { granted: false, pending: true };
 const NON_CONSUMABLES = [PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID];
 const ALL = [...NON_CONSUMABLES, TRIP_PRODUCT_ID];
@@ -183,8 +189,9 @@ afterEach(() => {
 
 describe("completing a purchase", () => {
   it("the trip is finished as a consumable; premium and the bundle are not", async () => {
-    mockRegister.mockResolvedValue(GRANTED);
     const { result } = await mount();
+    // Each answer shows what's been granted so far: the trip is the last (tx-2).
+    mockRegister.mockImplementation(async (txId: string) => grantsThen(owns(NON_CONSUMABLES, txId === "tx-2" ? 1 : 0))());
 
     for (const [i, productId] of ALL.entries()) {
       const p = purchase(`tx-${i}`, productId);
@@ -278,7 +285,7 @@ describe("completing a purchase", () => {
   // The server has granted it, so it has to show: told it failed, they'd pay again. StoreKit delivers it again at
   // the next launch, and it's finished then.
   it("unlocks what was granted even if finishing fails", async () => {
-    mockRegister.mockResolvedValue(GRANTED);
+    mockRegister.mockImplementation(grantsThen(owns([], 1)));
     finishTransaction.mockRejectedValue(new Error("StoreKit unavailable"));
     const { result } = await mount();
     const reads = mockList.mock.calls.length;
@@ -479,6 +486,23 @@ describe("M1: a trip is finished only when the server says granted", () => {
       expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/Restore Purchases/) });
     });
 
+    // The last check's answer comes back once another account is in: the message is about the last account's purchase.
+    it("doesn't say 'taking longer' to an account that signed in during the last check", async () => {
+      mockRegister.mockResolvedValue(PENDING);
+      const { result } = await mount();
+      await deliver(purchase("tx-1", productId));
+      for (let i = 0; i < 44; i++) await pollOnce();
+      mockList.mockImplementation(async () => {
+        mockAuth.currentUser = account("user-2");
+        return owns([], 0);
+      });
+
+      await pollOnce();
+
+      expect(result.current.pendingProductId).toBeNull();
+      expect(result.current.error).toBeNull();
+    });
+
     it.each(["a check shows it owned", "another account signs in"])(
       "the 'taking longer' message goes once it's no longer true: %s",
       async (how) => {
@@ -532,7 +556,7 @@ describe("M2: a purchase the server turns down", () => {
     await deliver(trip);
     expect(finishTransaction).not.toHaveBeenCalled();
 
-    mockRegister.mockResolvedValue(GRANTED);
+    mockRegister.mockImplementation(grantsThen(owns([], 1)));
     signedInAs(null);
     await rerender({});
     expect(mockRegister).toHaveBeenCalledTimes(1);
@@ -737,7 +761,7 @@ describe("M4: a purchase delivered when the app opens waits for sign-in", () => 
 
   it("with nobody signed in, nothing is registered or finished until someone signs in", async () => {
     signedInAs(null);
-    mockRegister.mockResolvedValue(GRANTED);
+    mockRegister.mockImplementation(grantsThen(owns([], 1)));
     const { result, rerender } = await mount();
 
     await deliver(trip);
@@ -856,7 +880,8 @@ describe("a purchase shows even if a check was already on its way", () => {
     expect(answers).toHaveLength(2);
 
     mockAuth.currentUser = account("user-2");
-    await answer(1, owns([TRIP_PREMIUM_PRODUCT_ID], 3));
+    // The other account owns premium too, so its answer would pass for one that shows the buyer's grant (item 14).
+    await answer(1, owns([PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID], 3));
 
     expect(known()).toBeUndefined();
     expect(known("user-2")).toBeUndefined();
@@ -896,6 +921,28 @@ describe("a purchase shows even if a check was already on its way", () => {
 
     expect(answers).toHaveLength(1);
     expect(known()).toBeUndefined();
+    // Nothing follows it on this path, so it isn't left marked as on its way.
+    expect(queryClient.getQueryState(entitlementsKey("user-1"))?.fetchStatus).toBe("idle");
+  });
+
+  // With no signal a check is paused, and its own account check never runs: that mustn't leave the buyer's answer from
+  // before, or the purchase under way, until there's signal.
+  it.each(ALL)("with another account in and no signal, the buyer's answer goes at once and nothing is under way: %s", async (productId) => {
+    mockRegister.mockImplementation(async () => {
+      mockAuth.currentUser = account("user-2");
+      onlineManager.setOnline(false);
+      return GRANTED;
+    });
+    const { result } = await mount();
+    expect(known()).toEqual(nothing);
+    await act(async () => result.current.requestBuy(productId));
+
+    await deliver(purchase("tx-1", productId));
+
+    expect(known()).toBeUndefined();
+    expect(queryClient.getQueryState(entitlementsKey("user-1"))?.status).toBe("pending");
+    expect(result.current.purchasingProductId).toBeNull();
+    expect(result.current.pendingProductId).toBeNull();
   });
 
   it.each(NON_CONSUMABLES)("the poll asks again too: %s", async (productId) => {
@@ -1258,6 +1305,163 @@ describe("R14: after a grant, the answer from before it never shows as known", (
     });
   });
 
+  // The payment service can answer from a copy older than a grant for a while. Believed, that copy shows a trip just
+  // paid for as not bought. So after a grant an answer counts only if it shows it.
+  describe("item 14: after a grant, an answer that doesn't show it isn't believed", () => {
+    const showing = (productId: string) => (productId === TRIP_PRODUCT_ID ? owns([], 1) : owns([productId], 0));
+    const shownBy = (productId: string) => (productId === TRIP_PRODUCT_ID ? { paidTrips: 1 } : { premium: true });
+
+    async function grantedWithAnOldAnswer(productId: string) {
+      mockRegister.mockResolvedValue(GRANTED);
+      const view = await mountWithGate();
+      expect(known()).toEqual(nothing);
+      await act(async () => view.result.current.requestBuy(productId));
+      // The service's copy from before the grant.
+      mockList.mockResolvedValue(nothing);
+      await deliver(purchase("tx-1", productId));
+      return view;
+    }
+
+    it.each(ALL)("%s: the answer from before isn't shown as known; a later one that shows it is, and the message goes", async (productId) => {
+      const { result } = await grantedWithAnOldAnswer(productId);
+
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
+      expect(result.current.purchasingProductId).toBeNull();
+      expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/went through/) });
+
+      mockList.mockResolvedValue(showing(productId));
+      await pollOnce();
+
+      expect(known()).toEqual(showing(productId));
+      expect(result.current.gate).toMatchObject({ unknown: false, loading: false, ...shownBy(productId) });
+      expect(result.current.error).toBeNull();
+    });
+
+    it("asks again on the poll's rhythm: loading while it asks, unknown in between", async () => {
+      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
+      const reads = mockList.mock.calls.length;
+      let answer!: (value: object) => void;
+      mockList.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1_999)));
+      expect(mockList.mock.calls.length).toBe(reads);
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1)));
+      expect(mockList.mock.calls.length).toBe(reads + 1);
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+
+      await act(async () => answer(nothing));
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: false, unknown: true });
+    });
+
+    it.each(ALL)("%s: an answer that shows it at once is kept, as before, and nothing more is asked", async (productId) => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(productId));
+      mockList.mockResolvedValue(showing(productId));
+
+      await deliver(purchase("tx-1", productId));
+      const reads = mockList.mock.calls.length;
+
+      expect(known()).toEqual(showing(productId));
+      expect(result.current.gate).toMatchObject({ unknown: false, loading: false, ...shownBy(productId) });
+      expect(result.current.error).toBeNull();
+      expect(result.current.purchasingProductId).toBeNull();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(10 * 60_000)));
+      expect(mockList.mock.calls.length).toBe(reads);
+    });
+
+    // Asked for anywhere else, the screens' Try Again say: the same rule.
+    it("Try Again that brings the answer from before shows nothing as known either", async () => {
+      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
+
+      await act(async () => result.current.gate.recheck());
+
+      expect(known()).toBeUndefined();
+      expect(result.current.gate.unknown).toBe(true);
+      expect(result.current.error?.message).toMatch(/went through/);
+    });
+
+    it("stops asking after the poll's limit, leaving unknown and the message", async () => {
+      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
+      for (let i = 0; i < 45; i++) await pollOnce();
+      const reads = mockList.mock.calls.length;
+
+      for (let i = 0; i < 5; i++) await pollOnce();
+
+      expect(mockList.mock.calls.length).toBe(reads);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
+      expect(result.current.error?.message).toMatch(/went through/);
+    });
+
+    // Stopped, not paused: back on the buyer's account, what its own screens ask is believed again.
+    it("stops asking once another account signs in, and doesn't start again when the buyer is back", async () => {
+      const { rerender } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
+      signedInAs("user-2");
+      await rerender({});
+      await act(async () => {});
+      let reads = mockList.mock.calls.length;
+
+      for (let i = 0; i < 3; i++) await pollOnce();
+      expect(mockList.mock.calls.length).toBe(reads);
+
+      signedInAs("user-1");
+      await rerender({});
+      await act(async () => {});
+      reads = mockList.mock.calls.length;
+      for (let i = 0; i < 3; i++) await pollOnce();
+      expect(mockList.mock.calls.length).toBe(reads);
+    });
+
+    it("asks nothing more once the provider is gone", async () => {
+      const { unmount } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
+      const reads = mockList.mock.calls.length;
+      await unmount();
+
+      for (let i = 0; i < 3; i++) await pollOnce();
+
+      expect(mockList.mock.calls.length).toBe(reads);
+    });
+
+    // No answer at all is R14's, and adds no checks. An answer from before the grant still isn't believed for a while;
+    // after that it is, so one that can never show it (a grant already counted) doesn't lock the account away for good.
+    it("after no answer at all, Try Again's answer from before isn't believed for a while, then is", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      checksFail();
+      await deliver(trip);
+      await outlast();
+      const reads = mockList.mock.calls.length;
+      await act(async () => void (await jest.advanceTimersByTimeAsync(60_000)));
+      expect(mockList.mock.calls.length).toBe(reads);
+
+      mockList.mockResolvedValue(nothing);
+      await act(async () => result.current.gate.recheck());
+      expect(known()).toBeUndefined();
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(3 * 60_000)));
+      await act(async () => result.current.gate.recheck());
+      expect(known()).toEqual(nothing);
+    });
+
+    it("Restore that brought something back: an answer that doesn't show it isn't kept either", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1")]);
+      const { result } = await mountWithGate();
+
+      await act(async () => void (await result.current.restore()));
+      expect(known()).toBeUndefined();
+      expect(result.current.gate.unknown).toBe(true);
+
+      mockList.mockResolvedValue(showing(PREMIUM_PRODUCT_ID));
+      await pollOnce();
+      expect(result.current.gate).toMatchObject({ unknown: false, premium: true });
+    });
+  });
+
   // An ordinary failed check isn't after a grant: the last answer is still the best there is (R13).
   it("a check that fails with nothing granted keeps the last answer", async () => {
     mockRegister.mockResolvedValue(PENDING);
@@ -1598,6 +1802,13 @@ describe("prices", () => {
       fetchProducts.mockRejectedValue(new Error("query-product"));
     });
     const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+    // React Native's own stand-in for the app's state, in tests.
+    const appState = (to: string) =>
+      act(async () =>
+        (AppState.addEventListener as jest.Mock).mock.calls
+          .filter(([type]) => type === "change")
+          .forEach(([, listener]) => listener(to)),
+      );
 
     it("asks again a few times, waiting longer each time, then stops", async () => {
       await mount();
@@ -1621,14 +1832,22 @@ describe("prices", () => {
       expect(fetchProducts).toHaveBeenCalledTimes(1);
     });
 
+    // iOS says the app is active again after any system sheet: that mustn't cut the retries short.
+    it("coming back while a retry is waiting keeps the retries as they were", async () => {
+      await mount();
+      await wait(1_000);
+      await appState("active");
+      expect(fetchProducts).toHaveBeenCalledTimes(1);
+
+      await wait(1_000);
+      expect(fetchProducts).toHaveBeenCalledTimes(2);
+      await wait(4_000);
+      expect(fetchProducts).toHaveBeenCalledTimes(3);
+      await wait(8_000);
+      expect(fetchProducts).toHaveBeenCalledTimes(4);
+    });
+
     it("asks once more when the app comes back with no prices, and not when it has them", async () => {
-      // React Native's own stand-in for the app's state, in tests.
-      const appState = (to: string) =>
-        act(async () =>
-          (AppState.addEventListener as jest.Mock).mock.calls
-            .filter(([type]) => type === "change")
-            .forEach(([, listener]) => listener(to)),
-        );
       const { rerender } = await mount();
       await wait(60 * 60_000);
       expect(fetchProducts).toHaveBeenCalledTimes(4);

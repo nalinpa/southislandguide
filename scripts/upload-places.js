@@ -22,11 +22,8 @@
  *
  *   npx wrangler kv key delete --binding APP_CONFIG --remote "locations:southislandguide"
  */
-const { initializeApp, cert } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
 const fs = require("fs");
 const path = require("path");
-const { clearPlacesCache } = require("./clear-places-cache");
 
 const EXPECTED_PROJECT = "southislandguide";
 const COLLECTION = "locations"; // registry collections.locations
@@ -42,63 +39,82 @@ const REGIONS = new Set([
   "taupo-ruapehu", "gisborne", "hawkes-bay", "taranaki", "manawatu-whanganui", "wellington",
 ]);
 
-const args = process.argv.slice(2);
-const apply = args.includes("--apply");
-const file = path.resolve(args.find((a) => !a.startsWith("--")) ?? path.join(__dirname, "../assets/data/christchurch_places_all.json"));
-
-const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-if (!keyPath) {
-  console.error("GOOGLE_APPLICATION_CREDENTIALS is not set — see the header of this file.");
-  process.exit(1);
-}
-const key = require(path.resolve(keyPath));
-// Guard against writing another app's locations with the wrong key in scope.
-if (key.project_id !== EXPECTED_PROJECT) {
-  console.error(`Refusing: key is for "${key.project_id}", expected "${EXPECTED_PROJECT}".`);
-  process.exit(1);
-}
-
-const places = JSON.parse(fs.readFileSync(file, "utf8"));
-if (!Array.isArray(places)) {
-  console.error("Expected a JSON array of places.");
-  process.exit(1);
-}
-
-// Refuse bad data rather than writing half of it.
-const problems = [];
-const seen = new Set();
-places.forEach((p, i) => {
-  const at = `#${i} ${p.name ?? "(no name)"}`;
-  if (!p.name) problems.push(`${at}: missing name`);
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(p.slug ?? "")) problems.push(`${at}: bad slug "${p.slug}"`);
-  if (seen.has(p.slug)) problems.push(`${at}: duplicate slug "${p.slug}"`);
-  seen.add(p.slug);
-  if (typeof p.lat !== "number" || typeof p.lng !== "number") problems.push(`${at}: lat/lng must be numbers`);
-  if (!Array.isArray(p.category) || p.category.length === 0) problems.push(`${at}: category must be a non-empty array`);
-  if (!REGIONS.has(p.region)) problems.push(`${at}: unknown region "${p.region}"`);
-  if (p.price != null && !PRICES.has(p.price)) problems.push(`${at}: unknown price "${p.price}"`);
-  if (typeof p.description !== "string" || !p.description.trim()) problems.push(`${at}: missing description`);
-});
-if (problems.length) {
-  console.error(`Refusing to write — ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
-  process.exit(1);
-}
-
-// `premium`/`isPremium` is deliberately NOT written. enginev1/api's locations
-// route strips isPremium docs to teasers for any caller without an unlock, and
-// that check is not gated on the app having commerce configured — so for an
-// app with no product, isPremium blanks every description (or 503s the whole
-// list). Set it deliberately, per place, once commerce exists.
+// The file's `premium`/`isPremium` is never written: scripts/mark-premium.js sets
+// isPremium from the free list (scripts/data/free-places.json), and an upload keeps
+// what Firestore has (toDocs). enginev1/api's locations route strips isPremium docs to
+// teasers for any caller without an unlock, so a stray flag in a file would lock a place.
 //
 // `sourceUrl`/`confidence` are research notes from the place-gathering step (where
 // a fact came from, how sure the researcher was). The api serves every field of a
 // location to the app, so they stay in the JSON and out of Firestore.
 const toDoc = ({ premium, isPremium, sourceUrl, confidence, ...rest }) => ({ ...rest, id: rest.slug });
 
-initializeApp({ credential: cert(key) });
-const db = getFirestore();
+// The docs to write: the file's places, plus what the live docs (a Map of id -> data) hold
+// that a replace would otherwise lose. ratingSum/ratingCount are tallied by the api from
+// users' reviews; a replace must carry them over or every review on the place stops counting.
+// isPremium is mark-premium.js's, so a re-upload never frees or locks a place. The photo and
+// its credit are attached in the admin panel, so they're carried over too, unless the file
+// sets its own.
+function toDocs(places, live) {
+  return places.map(toDoc).map((d) => {
+    const prev = live.get(d.id) ?? {};
+    for (const k of ["ratingSum", "ratingCount", "isPremium"]) if (prev[k] !== undefined) d[k] = prev[k];
+    for (const k of ["imageUrl", "imageThumbnailUrl", "imageCredit"]) {
+      if (d[k] === undefined && prev[k] !== undefined) d[k] = prev[k];
+    }
+    return d;
+  });
+}
 
-(async () => {
+async function main() {
+  const args = process.argv.slice(2);
+  const apply = args.includes("--apply");
+  const file = path.resolve(args.find((a) => !a.startsWith("--")) ?? path.join(__dirname, "../assets/data/christchurch_places_all.json"));
+
+  const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (!keyPath) {
+    console.error("GOOGLE_APPLICATION_CREDENTIALS is not set — see the header of this file.");
+    process.exit(1);
+  }
+  const key = require(path.resolve(keyPath));
+  // Guard against writing another app's locations with the wrong key in scope.
+  if (key.project_id !== EXPECTED_PROJECT) {
+    console.error(`Refusing: key is for "${key.project_id}", expected "${EXPECTED_PROJECT}".`);
+    process.exit(1);
+  }
+
+  const places = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!Array.isArray(places)) {
+    console.error("Expected a JSON array of places.");
+    process.exit(1);
+  }
+
+  // Refuse bad data rather than writing half of it.
+  const problems = [];
+  const seen = new Set();
+  places.forEach((p, i) => {
+    const at = `#${i} ${p.name ?? "(no name)"}`;
+    if (!p.name) problems.push(`${at}: missing name`);
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(p.slug ?? "")) problems.push(`${at}: bad slug "${p.slug}"`);
+    if (seen.has(p.slug)) problems.push(`${at}: duplicate slug "${p.slug}"`);
+    seen.add(p.slug);
+    if (typeof p.lat !== "number" || typeof p.lng !== "number") problems.push(`${at}: lat/lng must be numbers`);
+    if (!Array.isArray(p.category) || p.category.length === 0) problems.push(`${at}: category must be a non-empty array`);
+    if (!REGIONS.has(p.region)) problems.push(`${at}: unknown region "${p.region}"`);
+    if (p.price != null && !PRICES.has(p.price)) problems.push(`${at}: unknown price "${p.price}"`);
+    if (typeof p.description !== "string" || !p.description.trim()) problems.push(`${at}: missing description`);
+  });
+  if (problems.length) {
+    console.error(`Refusing to write — ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
+    process.exit(1);
+  }
+
+  const { initializeApp, cert } = require("firebase-admin/app");
+  const { getFirestore } = require("firebase-admin/firestore");
+  const { clearPlacesCache } = require("./clear-places-cache");
+  initializeApp({ credential: cert(key) });
+  const db = getFirestore();
+
   const col = db.collection(COLLECTION);
   // Read only this file's docs: reading the whole collection on every run used up the
   // free plan's 50k reads a day across a 30-file upload, and the api went down with it.
@@ -106,18 +122,7 @@ const db = getFirestore();
   const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
   const live = new Map(snaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
   const existing = new Set(live.keys());
-  // ratingSum/ratingCount are tallied by the api from users' reviews; a replace must
-  // carry them over or every review on the place stops counting. The photo and its
-  // credit are attached in the admin panel, so they're carried over too, unless the
-  // file sets its own.
-  const docs = places.map(toDoc).map((d) => {
-    const prev = live.get(d.id) ?? {};
-    for (const k of ["ratingSum", "ratingCount"]) if (prev[k] !== undefined) d[k] = prev[k];
-    for (const k of ["imageUrl", "imageThumbnailUrl", "imageCredit"]) {
-      if (d[k] === undefined && prev[k] !== undefined) d[k] = prev[k];
-    }
-    return d;
-  });
+  const docs = toDocs(places, live);
   const rated = docs.filter((d) => d.ratingCount !== undefined).map((d) => d.id);
   const updates = docs.filter((d) => existing.has(d.id)).length;
 
@@ -137,7 +142,12 @@ const db = getFirestore();
   await batch.commit();
   console.log(`\nWrote ${docs.length} docs.`);
   clearPlacesCache();
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+module.exports = { toDocs };

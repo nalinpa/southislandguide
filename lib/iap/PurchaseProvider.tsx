@@ -161,8 +161,27 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   // Whose it is, so another account's sign-in (or a sign-out) takes it back.
   const lastGrantUidRef = useRef<string | null>(null);
   const noteGrant = (purchase: Purchase, forUid: string | null) => {
+    // Only the signed-in account's: a grant that lands once another account is in, or nobody is,
+    // isn't theirs, and nothing would take it back.
+    if (!forUid || auth.currentUser?.uid !== forUid) return;
     lastGrantUidRef.current = forUid;
     setLastGrant({ productId: purchase.productId, transactionId: transactionIdOf(purchase), at: Date.now() });
+  };
+  // R17. A trip paid for, or sent for approval, and not granted yet, for this account: a trip is the
+  // one consumable, so Buy registers that one again rather than charge for a second. The message it
+  // ended with, and its transaction when one is in hand (Ask to Buy's isn't delivered yet). Memory
+  // only: after a relaunch StoreKit delivers it again.
+  const waitingTripRef = useRef<{ forUid: string; message: string; transactionId?: string } | null>(null);
+  const tripWaits = (forUid: string | null | undefined, message: string, transactionId?: string) => {
+    if (forUid && auth.currentUser?.uid === forUid) waitingTripRef.current = { forUid, message, transactionId };
+  };
+  // Answered for good: granted, or turned down. Ask to Buy's has no transaction yet: the first trip
+  // answered for the account is it.
+  const tripAnswered = (forUid: string | null, transactionId: string) => {
+    const waiting = waitingTripRef.current;
+    if (waiting?.forUid === forUid && (!waiting.transactionId || waiting.transactionId === transactionId)) {
+      waitingTripRef.current = null;
+    }
   };
 
   useEffect(() => {
@@ -194,7 +213,9 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     // Each try is its own fetch, given this function: a screen reading the gate puts its own query
     // function back on the query when it re-renders, and React Query's own retry would run that one,
     // which checks no account. As many tries, with the same waits (1, 2, 4 s), as its retry: 3; the
-    // wait is at the start of the next try, so the check shows as running throughout (R15).
+    // wait is at the start of the next try, so the check shows as running throughout (R15). Signal is
+    // looked for when a try starts, before its wait: if it drops during the wait, the try goes out
+    // and is spent, not held.
     const ownTry = (wait: number) => async () => {
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       if (auth.currentUser?.uid !== forUid) throw ACCOUNT_CHANGED;
@@ -247,8 +268,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       // can't find a trip, so that one says to reopen the app.
       // Not once another account is in: either message is about this account's purchase.
       if (auth.currentUser?.uid !== pollUid) return;
-      if (productId === TRIP_PRODUCT_ID) setError({ productId, message: PENDING_MESSAGE });
-      else setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
+      if (productId === TRIP_PRODUCT_ID) {
+        setError({ productId, message: PENDING_MESSAGE });
+        tripWaits(pollUid, PENDING_MESSAGE, transactionIdOf(purchase));
+      } else setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
       return;
     }
     const timeout = setTimeout(async () => {
@@ -303,6 +326,9 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         logPurchaseDone(txId, { product: productId, ...(price != null && { price }) });
       }
 
+      if (productId === TRIP_PRODUCT_ID && (outcome.status === "granted" || outcome.status === "rejected")) {
+        tripAnswered(buyerUid, txId);
+      }
       if (outcome.status === "granted") {
         setError(null);
         noteGrant(purchase, buyerUid);
@@ -339,6 +365,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         const e = outcome.error;
         if (e instanceof ApiError && e.status !== 401 && e.status >= 400 && e.status < 500) Sentry.captureException(e);
         setError({ productId, message: PENDING_MESSAGE });
+        if (productId === TRIP_PRODUCT_ID) tripWaits(buyerUid, PENDING_MESSAGE, txId);
       }
     } catch (e) {
       // Nothing anyone planned for (sign-in's restore failing, say). Nothing more is finished: it's
@@ -346,6 +373,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       Sentry.captureException(e);
       stopWaiting(productId);
       setError({ productId, message: PENDING_MESSAGE });
+      if (productId === TRIP_PRODUCT_ID) tripWaits(auth.currentUser?.uid, PENDING_MESSAGE, txId);
     } finally {
       inFlightTransactionIdsRef.current.delete(txId);
     }
@@ -364,6 +392,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       // ask again, and a parent could approve two trips.
       if (err.code === ErrorCode.DeferredPayment) {
         if (purchasingProductId) setError({ productId: purchasingProductId, message: APPROVAL_MESSAGE });
+        if (purchasingProductId === TRIP_PRODUCT_ID) tripWaits(uid, APPROVAL_MESSAGE);
         return;
       }
       // A real store failure used to be stored and never reported, and (off the place page)
@@ -415,6 +444,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       lastGrantUidRef.current = null;
       setLastGrant(null);
     }
+    if (waitingTripRef.current && waitingTripRef.current.forUid !== uid) waitingTripRef.current = null;
     if (uid) unfinishedRef.current.forEach((purchase) => void completePurchase(purchase));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
@@ -455,6 +485,18 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           ]);
           return;
         }
+        // R17: the trip waiting is registered again, shown as under way; with none in hand (Ask to
+        // Buy), what it ended with is said again. No second purchase either way.
+        const waiting = productId === TRIP_PRODUCT_ID && waitingTripRef.current?.forUid === uid ? waitingTripRef.current : null;
+        if (waiting) {
+          const unfinished = waiting.transactionId ? unfinishedRef.current.get(waiting.transactionId) : undefined;
+          if (unfinished) {
+            setError(null);
+            setPurchasingProductId(productId);
+            void completePurchase(unfinished);
+          } else setError({ productId, message: waiting.message });
+          return;
+        }
         logEvent("purchase_started", { product: productId });
         if (productId === TRIP_PRODUCT_ID) tripsAtBuyRef.current = cachedTrips(uid);
         setError(null);
@@ -476,6 +518,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
             // asked to approve, and pay for, a second trip.
             if (e?.code === ErrorCode.DeferredPayment) {
               setError({ productId, message: APPROVAL_MESSAGE });
+              if (productId === TRIP_PRODUCT_ID) tripWaits(uid, APPROVAL_MESSAGE);
               return;
             }
             Sentry.captureException(e, { tags: { iap_error_code: String(e?.code) } });
@@ -491,11 +534,16 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         for (const purchase of purchases) {
           // Being registered by a purchase or its poll right now: left to that, and not a failure.
           if (inFlightTransactionIdsRef.current.has(transactionIdOf(purchase))) continue;
+          // Whose it is: the account signed in when it's registered, not when it's answered.
+          const registeredFor = auth.currentUser?.uid ?? null;
           const outcome = await registerAndFinish(purchase, finishTransaction);
           if (outcome.finished) unfinishedRef.current.delete(transactionIdOf(purchase));
+          if (purchase.productId === TRIP_PRODUCT_ID && (outcome.status === "granted" || outcome.status === "rejected")) {
+            tripAnswered(registeredFor, transactionIdOf(purchase));
+          }
           if (outcome.status === "granted") {
             restored += 1;
-            noteGrant(purchase, auth.currentUser?.uid ?? null);
+            noteGrant(purchase, registeredFor);
           } else if (outcome.status === "rejected") mismatch ||= outcome.error.status === 403;
           else if (!outcome.finished) failed += 1;
           if (outcome.status === "failed") Sentry.captureException(outcome.error);

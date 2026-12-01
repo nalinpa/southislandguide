@@ -943,8 +943,10 @@ describe("a purchase shows even if a check was already on its way", () => {
     expect(result.current.purchasingProductId).toBeNull();
   });
 
-  // The app's own client keeps React Query's default of 3 retries: a retry inside one fetch would be the screen's.
-  it("doesn't ask again for the buyer once another account is in, with the app's own retry setting", async () => {
+  // fetchQuery treats an unset retry as none, and the app's client sets none, so there the refresh's own retry: false
+  // changes nothing today. It pins that a refresh's fetch never retries inside itself, where a screen's function could
+  // run, even with a client whose default is to retry (as this one's is).
+  it("doesn't ask again for the buyer once another account is in, even with a client that retries by default", async () => {
     jest.useFakeTimers();
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, gcTime: Infinity } } });
     mockRegister.mockResolvedValue(GRANTED);
@@ -1331,6 +1333,24 @@ describe("R14: after a grant, the answer from before it never shows as known", (
       await act(async () => answers[0](owns([], 1)));
       expect(result.current.gate).toMatchObject({ loading: false, unknown: false, paidTrips: 1 });
       expect(result.current.purchasingProductId).toBeNull();
+    });
+
+    // A screen's check that began with an answer on the phone is on its way when the trip is granted: it's dropped
+    // without putting that answer back (the cancel doesn't revert), so the count from before doesn't return (H3).
+    it("a trip granted while a check that began with an answer is on its way: the answer stays empty, loading", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      expect(known()).toEqual(nothing);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      const answers = asking();
+      await act(async () => void queryClient.refetchQueries({ queryKey: entitlementsKey("user-1") }));
+      expect(answers).toHaveLength(1);
+
+      await deliver(trip);
+
+      expect(answers).toHaveLength(2);
+      expect(known()).toBeUndefined();
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
     });
 
     // Tried again after a failure, it's still the same check running: loading, not "can't check", while it waits.
@@ -1778,6 +1798,62 @@ describe("lastGrant: the last purchase the server granted in this session", () =
     expect(result.current.lastGrant).toBeNull();
   });
 
+  // A grant that lands once another account is in, or nobody is, isn't theirs to see (H1).
+  it.each([
+    ["another account signs in", "user-2"],
+    ["the account signs out", null],
+  ])("isn't set when %s while the register is on its way", async (_label, next) => {
+    let answer!: (value: object) => void;
+    mockRegister.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { result, rerender } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+
+    signedInAs(next);
+    await rerender({});
+    await act(async () => answer(GRANTED));
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
+  it.each([
+    ["another account signs in", "user-2"],
+    ["the account signs out", null],
+  ])("isn't set by Restore when %s while its register is on its way", async (_label, next) => {
+    let answer!: (value: object) => void;
+    mockRegister.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1")]);
+    const { result, rerender } = await mount();
+    let restoring!: Promise<unknown>;
+    await act(async () => void (restoring = result.current.restore()));
+
+    signedInAs(next);
+    await rerender({});
+    await act(async () => answer(GRANTED));
+    await act(async () => void (await restoring));
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
+  // With nobody signed in there's no account for a later sign-in to take it back from.
+  it("isn't set by Restore's answer with nobody signed in, nor once another account signs in after", async () => {
+    let answer!: (value: object) => void;
+    mockRegister.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1")]);
+    const { result, rerender } = await mount();
+    let restoring!: Promise<unknown>;
+    await act(async () => void (restoring = result.current.restore()));
+    signedInAs(null);
+    await rerender({});
+    await act(async () => answer(GRANTED));
+    await act(async () => void (await restoring));
+
+    signedInAs("user-2");
+    await rerender({});
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
   // A screen that doesn't read it sees the context as it was.
   it("is the only field added: the others are as they were", async () => {
     mockRegister.mockResolvedValue(GRANTED);
@@ -1789,6 +1865,204 @@ describe("lastGrant: the last purchase the server granted in this session", () =
       ["connected", "error", "pendingProductId", "prices", "purchasingProductId", "requestBuy", "restore"].sort(),
     );
     expect(rest).toMatchObject({ connected: true, prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
+  });
+});
+
+// R17: a trip is the one consumable, so a second App Store purchase of it is a second charge. One that's paid for, or sent
+// for approval, and not granted yet is registered again when it's asked for, never bought again.
+describe("R17: a trip paid for, or sent for approval, and not granted yet can't be asked for again", () => {
+  const purchases = () => requestPurchase.mock.calls.length;
+  const starts = () => events().filter(([name]) => name === "purchase_started").length;
+  const rejectWith = (code: string) =>
+    requestPurchase.mockRejectedValueOnce(Object.assign(new Error("Failed to request purchase"), { code }));
+
+  it("pending at the poll's limit: asking again registers that one, shown as under way, not a second purchase", async () => {
+    jest.useFakeTimers();
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    for (let i = 0; i < 45; i++) await pollOnce();
+    expect(result.current.error?.message).toMatch(/Reopen the app/);
+    const [bought, started, registers] = [purchases(), starts(), mockRegister.mock.calls.length];
+    let answer!: (value: object) => void;
+    mockRegister.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought);
+    expect(starts()).toBe(started);
+    expect(mockRegister).toHaveBeenCalledTimes(registers + 1);
+    expect(mockRegister).toHaveBeenLastCalledWith("tx-trip");
+    expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+
+    await act(async () => answer(GRANTED));
+    expect(result.current.lastGrant).toMatchObject({ productId: TRIP_PRODUCT_ID, transactionId: "tx-trip" });
+    expect(result.current.purchasingProductId).toBeNull();
+    expect(result.current.pendingProductId).toBeNull();
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    expect(purchases()).toBe(bought + 1);
+  });
+
+  it.each([
+    ["a register that failed (no signal)", () => mockRegister.mockRejectedValueOnce(new TypeError("Network request failed"))],
+    ["something nobody planned for", () => mockAuth.authStateReady.mockRejectedValueOnce(new Error("auth/internal-error"))],
+  ])("after %s: asking again registers that one, not a second purchase", async (_label, fail) => {
+    fail();
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    expect(result.current.error?.message).toMatch(/pending/);
+    const [bought, started] = [purchases(), starts()];
+    mockRegister.mockResolvedValue(GRANTED);
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought);
+    expect(starts()).toBe(started);
+    expect(mockRegister).toHaveBeenLastCalledWith("tx-trip");
+    expect(result.current.lastGrant).toMatchObject({ productId: TRIP_PRODUCT_ID, transactionId: "tx-trip" });
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    expect(purchases()).toBe(bought + 1);
+  });
+
+  it.each(["the purchase's answer", "the store's error event"])(
+    "Ask to Buy (%s): asking again says it's waiting for approval; once it's approved and granted, it can be bought",
+    async (how) => {
+      if (how === "the purchase's answer") rejectWith("deferred-payment");
+      else requestPurchase.mockReturnValueOnce(new Promise(() => {}));
+      const { result } = await mount();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      if (how === "the store's error event") {
+        const { onPurchaseError } = mockUseIAP.mock.calls.at(-1)![0];
+        await act(async () => onPurchaseError({ code: "deferred-payment", message: "" }));
+      }
+      expect(result.current.error?.message).toMatch(/approve/);
+      // Another product in between: it takes the message, not the wait.
+      rejectWith("user-cancelled");
+      await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+      expect(result.current.error).toBeNull();
+      const [bought, started] = [purchases(), starts()];
+
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+      expect(purchases()).toBe(bought);
+      expect(starts()).toBe(started);
+      expect(result.current.error).toEqual({ productId: TRIP_PRODUCT_ID, message: expect.stringMatching(/approve/) });
+      expect(result.current.purchasingProductId).toBeNull();
+
+      mockRegister.mockResolvedValue(GRANTED);
+      await deliver(trip);
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      expect(purchases()).toBe(bought + 1);
+    },
+  );
+
+  it("another product bought and cancelled in between, which wipes the message, doesn't lift it", async () => {
+    mockRegister.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    rejectWith("user-cancelled");
+    await act(async () => result.current.requestBuy(TRIP_PREMIUM_PRODUCT_ID));
+    expect(result.current.error).toBeNull();
+    const bought = purchases();
+    mockRegister.mockResolvedValue(PENDING);
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought);
+    expect(mockRegister).toHaveBeenLastCalledWith("tx-trip");
+  });
+
+  // Only its own transaction's answer lifts it: another trip granted meanwhile (an older one delivered again) doesn't.
+  it("another trip's grant doesn't lift it", async () => {
+    mockRegister.mockRejectedValueOnce(new TypeError("Network request failed")).mockResolvedValue(GRANTED);
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    await deliver(purchase("tx-older", TRIP_PRODUCT_ID));
+    const bought = purchases();
+    mockRegister.mockResolvedValue(PENDING);
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought);
+    expect(mockRegister).toHaveBeenLastCalledWith("tx-trip");
+  });
+
+  it.each([
+    [403, "another account's"],
+    [409, "refunded or used"],
+  ])("a refusal (%i, %s) lifts it", async (status) => {
+    mockRegister.mockRejectedValueOnce(new TypeError("Network request failed")).mockRejectedValue(new ApiError(status, "no"));
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    const bought = purchases();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    expect(purchases()).toBe(bought);
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought + 1);
+  });
+
+  it("another account signing in lifts it: theirs is bought", async () => {
+    mockRegister.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const { result, rerender } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    await deliver(trip);
+    // The first account's trip, registered again for the next account at sign-in, is turned down as theirs.
+    mockRegister.mockRejectedValue(new ApiError(403, "uid_mismatch"));
+    signedInAs("user-2");
+    await rerender({});
+    const bought = purchases();
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(bought + 1);
+  });
+
+  // Lifted, not just someone else's: the same account back after a sign-out starts afresh.
+  it("signing out and back in lifts it", async () => {
+    rejectWith("deferred-payment");
+    const { result, rerender } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    signedInAs(null);
+    await rerender({});
+    signedInAs("user-1");
+    await rerender({});
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(2);
+  });
+
+  it.each(["the sheet is dismissed", "it can't start"])("isn't set when %s: the next tap buys", async (how) => {
+    rejectWith(how === "the sheet is dismissed" ? "user-cancelled" : "sku-not-found");
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+
+    expect(purchases()).toBe(2);
+  });
+
+  // StoreKit won't sell a non-consumable twice, and a second tap is how they retry.
+  it("premium after a failed register is bought again on the next tap, as before", async () => {
+    mockRegister.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+    await deliver(purchase("tx-1"));
+    expect(result.current.error?.message).toMatch(/pending/);
+
+    await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+
+    expect(purchases()).toBe(2);
   });
 });
 

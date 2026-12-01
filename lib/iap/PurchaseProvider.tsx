@@ -26,7 +26,7 @@ const POLL_MAX_ATTEMPTS = 45;
 const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
 const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
 const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
-const UNCHECKED_MESSAGE = "Your purchase went through. It shows here as soon as we can check your purchases.";
+export const UNCHECKED_MESSAGE = "Your purchase went through. It shows here as soon as we can check your purchases.";
 const TAKING_LONGER_MESSAGE =
   "Your purchase went through but is taking longer than usual to unlock. Check back shortly, or use Restore Purchases in Account.";
 const APPROVAL_MESSAGE = "Your purchase is waiting for someone to approve it. It unlocks once they do.";
@@ -281,6 +281,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       } else if (
         queryClient.getQueryData<Entitlements>(entitlementsKey(pollUid))?.entitlements.some((e) => e.productId === productId)
       ) {
+        // On the account: granted, as a register's answer would say (premium and the bundle aren't registered again).
+        noteGrant(purchase, pollUid);
         return stopWaiting(productId);
       }
       pollForGrant(purchase, pollUid, tripsBefore, attempt + 1);

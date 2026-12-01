@@ -1740,6 +1740,64 @@ describe("lastGrant: the last purchase the server granted in this session", () =
     expect(result.current.lastGrant).toEqual({ ...grantOf(TRIP_PRODUCT_ID, "tx-trip"), at: NOW + 2_000 });
   });
 
+  // Task 9 fix round 1, F4: premium and the bundle answered pending are never registered again; the poll that sees
+  // them on the account is the grant, and says so, as a register's would.
+  it.each(NON_CONSUMABLES)("names %s answered pending once the poll sees it on the account, for the buyer", async (productId) => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await deliver(purchase("tx-1", productId));
+    mockList.mockResolvedValue(owns([], 0));
+    await pollOnce();
+    expect(result.current.lastGrant).toBeNull();
+
+    mockList.mockResolvedValue(owns([productId], 1));
+    await pollOnce();
+
+    expect(result.current.lastGrant).toEqual({ ...grantOf(productId, "tx-1"), at: NOW + 4_000 });
+    expect(result.current.pendingProductId).toBeNull();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(NON_CONSUMABLES)("doesn't name %s for another account signed in as the poll sees it", async (productId) => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await deliver(purchase("tx-1", productId));
+    // The poll reads the account's answer, then looks for the product in it: another account is in by then.
+    let read = false;
+    mockList.mockImplementation(async () => {
+      read = true;
+      return owns([productId], 1);
+    });
+    const getQueryData = queryClient.getQueryData.bind(queryClient);
+    const look = jest.spyOn(queryClient, "getQueryData").mockImplementation(((key: unknown) => {
+      if (read) {
+        read = false;
+        mockAuth.currentUser = account("user-2");
+      }
+      return getQueryData(key as never);
+    }) as never);
+
+    await pollOnce();
+
+    expect(look).toHaveBeenCalledWith(entitlementsKey("user-1"));
+    expect(mockAuth.currentUser?.uid).toBe("user-2");
+    expect(result.current.lastGrant).toBeNull();
+    look.mockRestore();
+  });
+
+  // A trip is still named only by a register that the server grants: the count the poll sees is a hint, never a grant.
+  it("names no trip from the count the poll sees, while its register is still pending", async () => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await deliver(trip);
+
+    mockList.mockResolvedValue(owns([], 1));
+    await pollOnce();
+
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+    expect(result.current.lastGrant).toBeNull();
+  });
+
   it("names one granted by the retry at sign-in", async () => {
     signedInAs(null);
     mockRegister.mockResolvedValue(GRANTED);

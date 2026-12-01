@@ -103,7 +103,13 @@ const mockPurchase = {
   error: null as { productId: string; message: string } | null,
   lastGrant: null as { productId: string; transactionId: string; at: number } | null,
 };
-jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
+jest.mock("@/lib/iap/PurchaseProvider", () => ({
+  usePurchaseContext: () => mockPurchase,
+  UNCHECKED_MESSAGE: "Your purchase went through. It shows here as soon as we can check your purchases.",
+}));
+// The app's query cache, as the screen reads it: a real one, empty unless a test fills it (the account's answer).
+const mockQueryClient = new (jest.requireActual("@tanstack/react-query").QueryClient)();
+jest.mock("@tanstack/react-query", () => ({ ...jest.requireActual("@tanstack/react-query"), useQueryClient: () => mockQueryClient }));
 // A paid trip spent once the trip is saved (@blacksands/client's entitlements.spendTrip).
 const mockSpend = jest.fn((_spendId: string): Promise<unknown> => Promise.resolve({ spent: true, paidTrips: 0 }));
 jest.mock("@/lib/api", () => ({ client: { entitlements: { spendTrip: (spendId: string) => mockSpend(spendId) } } }));
@@ -147,6 +153,7 @@ import data from "@/assets/data/builder-data.json";
 import { deckNudge } from "@/components/tripBuilder/SwipeDeck";
 import { accountStep, answerQuiz, blankQuiz, type Quiz, type QuizAnswer } from "@/lib/tripBuilder/quizFlow";
 import { quizTrips, tripSave, tripStart } from "@/lib/tripBuilder/quizTrips";
+import { oweSpend, owedSpends } from "@/lib/tripBuilder/quizStorage";
 import { replacedCount } from "@/lib/tripReplaced";
 import { ITINERARY_TEMPLATES } from "@/lib/itineraryTemplates";
 import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
@@ -324,6 +331,9 @@ beforeEach(async () => {
   });
   mockBuy.mockImplementation(buyGoesUnderWay);
   mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 0 }));
+  mockRecheck.mockImplementation(() => {});
+  mockQueryClient.clear();
+  mockSession.uid = "uid-1";
   // The first card's nudge has its own tests (swipeDeck.test.tsx).
   deckNudge.seen = true;
   await AsyncStorage.clear();
@@ -2286,14 +2296,15 @@ describe("a trip that is paid for (1.7)", () => {
 
   it("a failed spend keeps the saved trip and opens it", async () => {
     Object.assign(mockGate, { premium: false, paidTrips: 1 });
-    mockSpend.mockImplementation(() => Promise.reject(new ApiError(409, "no_paid_trip")));
+    mockSpend.mockImplementation(() => Promise.reject(new ApiError(503, "unavailable")));
     const view = await tasteOf();
 
     await unlock(view, NO_CHARGE);
 
     await opened();
     expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
-    expect(mockSpend).toHaveBeenCalledTimes(1);
+    // tried once more with its id (fix round 1, F5)
+    expect(mockSpend).toHaveBeenCalledTimes(2);
     expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(ApiError));
     expect(alertSpy).not.toHaveBeenCalled();
     await waitFor(async () => expect(await saved()).toBeNull());
@@ -2710,6 +2721,381 @@ describe("a trip that is paid for (1.7)", () => {
       { trip: BUILT.key, replaced: "false", kind: "built", days: 4, start: "queenstown", end: "queenstown", pace: "some", drive: 240, who: "couple", age: "30-44" },
     ]);
     expect(mockLog.mock.calls.map((c) => c[0])).toEqual(["paywall_shown", "trip_saved"]);
+  });
+
+  // Task 9 fix round 1 (task-9-rulings.md, F1 to F5; the review of ec9b209).
+  describe("fix round 1", () => {
+    // The account's answer as the app keeps it (useEntitlements' query), and what it says of paid trips.
+    const ENT = (uid = "uid-1") => ["southislandguide", "entitlements", uid];
+    const OWNS = (paidTrips: number, premium = false) => ({ entitlements: premium ? [{ productId: TRIP_PREMIUM_PRODUCT_ID }] : [], paidTrips });
+    const cachedTrips = (uid = "uid-1") => (mockQueryClient.getQueryData(ENT(uid)) as { paidTrips?: number } | undefined)?.paidTrips;
+    const signedInAs = (uid: string) => {
+      mockSession.uid = uid;
+      mockAuth.currentUser = { uid, email: `${uid}@ora.nz` };
+    };
+    // Bought, and the account's answer doesn't show it yet: the screen waits.
+    const boughtAndWaiting = async (view: any, productId: string) => {
+      mockPurchase.lastGrant = { productId, transactionId: "tx-1", at: Date.now() + 1 };
+      mockPurchase.purchasingProductId = null;
+      await redraw(view);
+      expect(foot(view).getByText(FINISHING)).toBeTruthy();
+    };
+
+    // F1 (I1): the alert can be answered long after the tap; the account is read again when it is.
+    it("buys nothing at Continue when a paid trip came in while Start a New Trip? was up, and unlocks it at no charge", async () => {
+      mockGate.premium = false;
+      mockTrips.itineraries = [MINE];
+      mockTrips.saveItinerary = jest.fn(() => Promise.resolve(MINE.id));
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+
+      // while it's up, the account's answer is fetched afresh, and has a paid trip (the launch's registration, say)
+      Object.assign(mockGate, { loading: true });
+      await redraw(view);
+      Object.assign(mockGate, { loading: false, paidTrips: 1 });
+      await redraw(view);
+      await press("Continue");
+
+      await opened(MINE.id);
+      expect(mockBuy).not.toHaveBeenCalled();
+      expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: MINE.id, title: BUILT.label });
+      expect(mockSpend).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["what the account owns is loading", () => Object.assign(mockGate, { loading: true })],
+      ["the account now has premium, so the trip alone is on offer", () => Object.assign(mockGate, { premium: true })],
+      ["a purchase of the bundle is under way", () => (mockPurchase.pendingProductId = TRIP_PREMIUM_PRODUCT_ID)],
+      // whose own answer is in, with the same price: still not theirs to buy (F2)
+      ["another account has signed in", () => signedInAs("uid-2")],
+    ])("buys nothing at Continue when %s", async (_why, change) => {
+      mockGate.premium = false;
+      mockTrips.itineraries = [MINE];
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+
+      change();
+      await redraw(view);
+      await press("Continue");
+
+      expect(mockBuy).not.toHaveBeenCalled();
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+    });
+
+    // M4(a): the paywall's own button, open with a price, while the account's answer reloads.
+    it("starts nothing from the paywall's button while what the account owns is loading", async () => {
+      mockGate.premium = false;
+      mockTrips.itineraries = [MINE];
+      const view = await tasteOf();
+      await fireEvent.press(foot(view).getByText(BUNDLE));
+      Object.assign(mockGate, { loading: true });
+      await redraw(view);
+
+      await fireEvent.press(sheetButton(view, BUNDLE));
+
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    // M4(b): two taps before the first alert is answered: two alerts, each Continued.
+    it("buys once for two Start a New Trip? alerts, both Continued", async () => {
+      mockGate.premium = false;
+      mockTrips.itineraries = [MINE];
+      const view = await tasteOf();
+      await fireEvent.press(foot(view).getByText(BUNDLE));
+      await fireEvent.press(sheetButton(view, BUNDLE));
+      await fireEvent.press(sheetButton(view, BUNDLE));
+      expect(alertSpy).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        for (const call of alertSpy.mock.calls) call[2].find((b: any) => b.text === "Continue").onPress();
+      });
+
+      expect(mockBuy).toHaveBeenCalledTimes(1);
+    });
+
+    // F2 (I2): an unlock is the account's that tapped.
+    it("drops an unlock waiting for its paid trip when another account signs in: nothing saved, nothing spent", async () => {
+      mockGate.premium = false;
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+      await boughtAndWaiting(view, TRIP_PREMIUM_PRODUCT_ID);
+
+      // signed out by itself, and another account, with a paid trip of its own, signs in on the quiz
+      signedInAs("uid-2");
+      Object.assign(mockGate, { premium: true, paidTrips: 1 });
+      await redraw(view);
+      await act(async () => void jest.advanceTimersByTime(5000));
+      await redraw(view);
+
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      expect(mockSpend).not.toHaveBeenCalled();
+      expect(foot(view).queryByText(FINISHING)).toBeNull();
+    });
+
+    it("saves and spends nothing for another account signed in before the screen hears of it", async () => {
+      mockGate.premium = false;
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+      await boughtAndWaiting(view, TRIP_PREMIUM_PRODUCT_ID);
+
+      // Firebase has another account; the session hasn't told the screen yet
+      mockAuth.currentUser = { uid: "uid-2", email: "uid-2@ora.nz" };
+      Object.assign(mockGate, { premium: true, paidTrips: 1 });
+      await redraw(view);
+
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      expect(mockSpend).not.toHaveBeenCalled();
+    });
+
+    it("shuts the paywall when the account changes", async () => {
+      mockGate.premium = false;
+      const view = await tasteOf();
+      await fireEvent.press(view.getByText("Day 1"));
+      expect(sheetButton(view, BUNDLE)).toBeTruthy();
+
+      signedInAs("uid-2");
+      await redraw(view);
+
+      noSheet(view);
+    });
+
+    // M3: what a guest owns isn't what the account signing in owns.
+    it("shows no price from a guest's 'owns nothing' while a new sign-in's answer loads", async () => {
+      jest.useFakeTimers();
+      mockSession.status = "guest";
+      Object.assign(mockGate, { premium: false, paidTrips: 0, loading: false });
+      await AsyncStorage.setItem(KEY, JSON.stringify(onAccount(picked(short(15), BUILT.key))));
+      const view = await open(ACCOUNT_TITLE);
+
+      mockSession.status = "authed";
+      Object.assign(mockGate, { loading: true });
+      await redraw(view);
+      await wait();
+
+      expect(view.getByText(BUILT.label)).toBeTruthy();
+      expect(view.queryByText(/\$/)).toBeNull();
+    });
+
+    // F3 (I3): premium and the bundle keep the account's old answer while it's read afresh; a recheck over that read
+    // would throw it away and start again. A real query cache here, with a read slower than the wait's tick.
+    it("never throws away the account's check on its way: a slow read lands, and the trip unlocks then", async () => {
+      mockGate.premium = false;
+      mockQueryClient.setQueryData(ENT(), OWNS(0));
+      mockRecheck.mockImplementation(() => void mockQueryClient.refetchQueries({ queryKey: ENT() }));
+      let reads = 0;
+      const slowRead = () => {
+        reads += 1;
+        return new Promise((resolve) => setTimeout(() => resolve(OWNS(1, true)), 5000));
+      };
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+      mockPurchase.lastGrant = { productId: TRIP_PREMIUM_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
+      await redraw(view);
+      // the provider's own read after the grant
+      void mockQueryClient.fetchQuery({ queryKey: ENT(), queryFn: slowRead, staleTime: 0 }).catch(() => {});
+      mockPurchase.purchasingProductId = null;
+      await redraw(view);
+
+      await act(async () => void jest.advanceTimersByTime(5000));
+
+      expect(reads).toBe(1);
+      expect(cachedTrips()).toBe(1);
+      // the gate reads it: unlocked with no other tap
+      Object.assign(mockGate, { premium: true, paidTrips: 1 });
+      await redraw(view);
+      await opened();
+      expect(mockSpend).toHaveBeenCalledTimes(1);
+    });
+
+    // F4 (I4): a bundle first answered pending, then seen on the account by the provider's poll (which now names it).
+    it("saves and spends once when the bundle was first answered pending, with no second tap or alert", async () => {
+      mockGate.premium = false;
+      mockTrips.itineraries = [MINE];
+      mockTrips.saveItinerary = jest.fn(() => Promise.resolve(MINE.id));
+      const view = await tasteOf();
+      await unlock(view, BUNDLE);
+      await press("Continue");
+      expect(mockBuy).toHaveBeenCalledTimes(1);
+
+      mockPurchase.purchasingProductId = null;
+      mockPurchase.pendingProductId = TRIP_PREMIUM_PRODUCT_ID;
+      await redraw(view);
+      expect(foot(view).getByText(FINISHING)).toBeTruthy();
+      mockPurchase.lastGrant = { productId: TRIP_PREMIUM_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
+      mockPurchase.pendingProductId = null;
+      Object.assign(mockGate, { premium: true, paidTrips: 1 });
+      await redraw(view);
+
+      await opened(MINE.id);
+      expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
+      expect(mockSpend).toHaveBeenCalledTimes(1);
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(mockBuy).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows no price on the sheet for a hand-checked trip that turns out to be theirs once the check works", async () => {
+      Object.assign(mockGate, { premium: false, unknown: true });
+      const view = await tasteOf(CHECKED.label);
+      await fireEvent.press(view.getByText("Day 1"));
+      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+
+      // Try Again: the check works, and the account has premium
+      Object.assign(mockGate, { premium: true, unknown: false });
+      await fireEvent.press(sheet(view).getByText("Try Again"));
+      await redraw(view);
+
+      expect(view.queryByText(/\$/)).toBeNull();
+      await fireEvent.press(sheetButton(view, NO_CHARGE));
+      await opened();
+      expect(mockBuy).not.toHaveBeenCalled();
+      expect(mockSpend).not.toHaveBeenCalled();
+    });
+
+    // F5 (I5): a paid trip unlocks one trip.
+    it("writes 0 into the account's answer when the spend says no paid trip is left, and the next built trip has its price", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockQueryClient.setQueryData(ENT(), OWNS(1));
+      mockSpend.mockImplementation(() => Promise.reject(new ApiError(409, "no_paid_trip")));
+      const view = await tasteOf();
+
+      await unlock(view, NO_CHARGE);
+
+      await opened();
+      expect(cachedTrips()).toBe(0);
+      expect(mockSpend).toHaveBeenCalledTimes(1);
+      expect(await owedSpends("uid-1")).toEqual([]);
+      await view.unmount();
+      jest.useRealTimers();
+      // the gate reads the account's answer: the next built trip has its price
+      mockGate.paidTrips = cachedTrips()!;
+      await AsyncStorage.setItem(KEY, JSON.stringify(picked(short(15), BUILT.key)));
+      const next = await open(BUILT.label);
+      expect(foot(next).getByText(BUNDLE)).toBeTruthy();
+    });
+
+    it("writes the count a good spend answers with", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 2 });
+      mockQueryClient.setQueryData(ENT(), OWNS(2));
+      mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 1 }));
+      const view = await tasteOf();
+
+      await unlock(view, NO_CHARGE);
+
+      await opened();
+      expect(cachedTrips()).toBe(1);
+    });
+
+    it("counts a spend with no answer as not spent: tried again with the same id, and reported", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockQueryClient.setQueryData(ENT(), OWNS(1));
+      mockSpend
+        .mockImplementationOnce(() => Promise.resolve(undefined))
+        .mockImplementationOnce(() => Promise.resolve({ spent: true, paidTrips: 0 }));
+      const view = await tasteOf();
+
+      const spendId = await unlock(view, NO_CHARGE);
+
+      await opened();
+      expect(mockSpend.mock.calls).toEqual([[spendId], [spendId]]);
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(cachedTrips()).toBe(0);
+      expect(await owedSpends("uid-1")).toEqual([]);
+    });
+
+    it("opens the trip when the spend fails twice, the same id both times, and keeps that id for the account", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
+      const view = await tasteOf();
+
+      const spendId = await unlock(view, NO_CHARGE);
+
+      await opened();
+      expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
+      expect(mockSpend.mock.calls).toEqual([[spendId], [spendId]]);
+      expect(await owedSpends("uid-1")).toEqual([spendId]);
+    });
+
+    it("settles a kept spend first, with its own id; with no paid trip left then, nothing is saved and the price shows", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockQueryClient.setQueryData(ENT(), OWNS(1));
+      await oweSpend("uid-1", "spend-kept");
+      mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 0 }));
+      const view = await tasteOf();
+
+      await unlock(view, NO_CHARGE);
+
+      await waitFor(async () => expect(await owedSpends("uid-1")).toEqual([]));
+      await act(async () => {});
+      expect(mockSpend.mock.calls).toEqual([["spend-kept"]]);
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      expect(cachedTrips()).toBe(0);
+      mockGate.paidTrips = cachedTrips()!;
+      await redraw(view);
+      expect(foot(view).getByText(BUNDLE)).toBeTruthy();
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    it("unlocks nothing while a kept spend can't be settled: the can't-check line, and Try Again settles it", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 2 });
+      mockQueryClient.setQueryData(ENT(), OWNS(2));
+      await oweSpend("uid-1", "spend-kept");
+      mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
+      const view = await tasteOf();
+
+      await unlock(view, NO_CHARGE);
+
+      await waitFor(() => expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy());
+      expect(mockSpend.mock.calls).toEqual([["spend-kept"], ["spend-kept"]]);
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      expect(await owedSpends("uid-1")).toEqual(["spend-kept"]);
+
+      mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 1 }));
+      await fireEvent.press(foot(view).getByText("Try Again"));
+
+      await waitFor(async () => expect(await owedSpends("uid-1")).toEqual([]));
+      await act(async () => {});
+      expect(cachedTrips()).toBe(1);
+      expect(foot(view).queryByText("Can't check your purchases right now")).toBeNull();
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      // the paid trip left unlocks this one, with a new tap and a new id
+      const fresh = await unlock(view, NO_CHARGE);
+      await opened();
+      expect(mockSpend.mock.calls[3]).toEqual([fresh]);
+    });
+
+    it("leaves another account's kept spend alone", async () => {
+      signedInAs("uid-2");
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      await oweSpend("uid-1", "spend-kept");
+      const view = await tasteOf();
+
+      const spendId = await unlock(view, NO_CHARGE);
+
+      await opened();
+      expect(mockSpend.mock.calls).toEqual([[spendId]]);
+      expect(await owedSpends("uid-1")).toEqual(["spend-kept"]);
+    });
+
+    it("keeps a spend that didn't settle on the phone: the quiz opened again settles it first", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
+      const view = await tasteOf();
+      const kept = await unlock(view, NO_CHARGE);
+      await opened();
+      await view.unmount();
+      jest.useRealTimers();
+
+      mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 1 }));
+      await AsyncStorage.setItem(KEY, JSON.stringify(picked(short(15), BUILT.key)));
+      const again = await open(BUILT.label);
+      const fresh = await unlock(again, NO_CHARGE);
+
+      await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledTimes(2));
+      expect(mockSpend.mock.calls.slice(2)).toEqual([[kept], [fresh]]);
+      expect(await owedSpends("uid-1")).toEqual([]);
+    });
   });
 
   describe("Back", () => {

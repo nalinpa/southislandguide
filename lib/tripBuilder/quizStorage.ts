@@ -57,3 +57,41 @@ export async function clearSavedQuiz(state: QuizState): Promise<void> {
     // Unreadable, or still there: the next save writes over it.
   }
 }
+
+// 1.7: a paid trip spent for a saved trip that the payment service didn't answer for. Its spend id is kept by account,
+// to be settled with the same id before that account's next paid trip is unlocked (app/build-trip.tsx, useUnlock). A
+// key of its own: the sign-out clean-up clears the quiz, and this stays for the account's next sign-in on the phone.
+const OWED = "tripBuilder.owedSpends";
+
+async function readOwed(): Promise<Record<string, string[]>> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(OWED)) ?? "{}") ?? {};
+  } catch {
+    // ponytail: unreadable storage reads as owing nothing; the next paid trip then unlocks unsettled (the buyer's way).
+    return {};
+  }
+}
+
+async function writeOwed(owed: Record<string, string[]>): Promise<void> {
+  try {
+    await AsyncStorage.setItem(OWED, JSON.stringify(owed));
+  } catch {
+    // Not kept: as above.
+  }
+}
+
+/** The spend ids this account still owes, oldest first. */
+export async function owedSpends(uid: string): Promise<string[]> {
+  return (await readOwed())[uid] ?? [];
+}
+
+export async function oweSpend(uid: string, spendId: string): Promise<void> {
+  const owed = await readOwed();
+  const ids = owed[uid] ?? [];
+  if (!ids.includes(spendId)) await writeOwed({ ...owed, [uid]: [...ids, spendId] });
+}
+
+export async function settledSpend(uid: string, spendId: string): Promise<void> {
+  const owed = await readOwed();
+  await writeOwed({ ...owed, [uid]: (owed[uid] ?? []).filter((id) => id !== spendId) });
+}

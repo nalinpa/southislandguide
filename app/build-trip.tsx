@@ -14,6 +14,7 @@ import { useNetInfo } from "@react-native-community/netinfo";
 import * as SplashScreen from "expo-splash-screen";
 import * as Sentry from "@sentry/react-native";
 import { ApiError } from "@blacksands/client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LoadingState, Screen } from "@/lib/uiKit";
@@ -23,7 +24,8 @@ import { client } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
-import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
+import { UNCHECKED_MESSAGE, usePurchaseContext } from "@/lib/iap/PurchaseProvider";
+import { QUERY_KEY_PREFIX } from "@/lib/hooksBag";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { usePlaceLookup } from "@/lib/hooks/usePlaceLookup";
 import { useSession } from "@/lib/providers/SessionProvider";
@@ -59,7 +61,7 @@ import { NIGHT, QUIZ_COLUMN, QuizHeader, fetchAhead, useReduceMotion } from "@/c
 import { accountStep, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import { builtTrips, quizTrips, tripBody, tripMeasure, tripSave, tripStart, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import { tripOffer, type TripOffer } from "@/lib/tripBuilder/tripOffer";
-import { holdsQuiz } from "@/lib/tripBuilder/quizStorage";
+import { holdsQuiz, oweSpend, owedSpends, settledSpend } from "@/lib/tripBuilder/quizStorage";
 import { markReplaced } from "@/lib/tripReplaced";
 import { useQuiz } from "@/lib/tripBuilder/useQuiz";
 
@@ -347,20 +349,21 @@ const GIVES: Record<string, string> = {
   [PREMIUM_PRODUCT_ID]: "Every place in the guide and every trip feature, this trip included.",
 };
 const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
-// The purchase provider's own words for a purchase granted that the account doesn't show yet (its UNCHECKED_MESSAGE).
-const WENT_THROUGH = "Your purchase went through. It shows here as soon as we can check your purchases.";
 // ponytail: a steady 2 s check, 15 times (30 s), for the payment service's answer to catch up with a grant; then the
 // went-through message, whose Try Again checks once more.
 const RECHECK_MS = 2000;
 const RECHECK_TRIES = 15;
 const NOTHING = { premium: false, paidTrips: 0 };
+// What the account owns, as the payment service answers.
+type Owned = Awaited<ReturnType<NonNullable<typeof client.entitlements>["list"]>>;
 
 /**
- * An unlock under way, from the tap on the paywall's button: the trip and its answers, the trip it replaces, the spend
- * id made at that tap, and what it asked to buy and when (productId null: nothing to buy). granted: bought, so nothing
- * is bought again; saving: from here it is the save's.
+ * An unlock under way, from the tap on the paywall's button: the account that tapped, the trip and its answers, the trip
+ * it replaces, the spend id made at that tap, and what it asked to buy and when (productId null: nothing to buy).
+ * granted: bought, so nothing is bought again; saving: from here it is the save's.
  */
 type Unlock = {
+  uid: string;
   trip: QuizTrip;
   state: QuizState;
   over?: Itinerary;
@@ -379,6 +382,7 @@ type Unlock = {
  */
 function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<typeof usePickToSave>, "ask" | "save">) {
   const gate = useEntitlementGate(uid);
+  const queryClient = useQueryClient();
   const { requestBuy, purchasingProductId, pendingProductId, error, lastGrant } = usePurchaseContext();
   const [unlock, setUnlock] = useState<Unlock | null>(null);
   // The same, as of the last change: one unlock at a time (B5), whatever has been drawn.
@@ -389,17 +393,28 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   };
   const [paywall, setPaywall] = useState(false);
   const [waitedOut, setWaitedOut] = useState(false);
-  // What the account owns, as last known for sure. The provider empties it in the middle of a trip's purchase (B2):
-  // the offer on screen stays as it was, and nothing is decided on the empty answer.
-  const known = useRef<typeof NOTHING | null>(null);
-  if (!gate.loading && !gate.unknown) known.current = { premium: gate.premium, paidTrips: gate.paidTrips };
+  // A spend kept from before (F5): being settled, or it can't be.
+  const [owing, setOwing] = useState<"settling" | "failed" | null>(null);
+  // The account, what it owns and the purchase as of the last draw. A tap's closure, run when an alert is answered, reads
+  // these and not what it was drawn with (F1).
+  const latest = useRef({ uid, gate, purchasingProductId, pendingProductId });
+  latest.current = { uid, gate, purchasingProductId, pendingProductId };
+  // What the account owns, as last known for sure, and whose. The provider empties it in the middle of a trip's
+  // purchase (B2): the offer on screen stays as it was, and nothing is decided on the empty answer. Another account's
+  // (a guest's before a sign-in, F2) is no answer.
+  const known = useRef<(typeof NOTHING & { uid: string | null }) | null>(null);
+  if (!gate.loading && !gate.unknown) known.current = { uid, premium: gate.premium, paidTrips: gate.paidTrips };
   // A purchase of the product under way, at the App Store or waiting on the server (B14: a level, not a change).
-  const under = (productId: string | null) => !!productId && (purchasingProductId === productId || pendingProductId === productId);
+  const under = (productId: string | null) => {
+    const now = latest.current;
+    return !!productId && (now.purchasingProductId === productId || now.pendingProductId === productId);
+  };
 
   // What keeping the trip costs: null while that isn't known (B1). Once its purchase is granted no price shows,
   // whatever the account's answer still says (B13): the foot shows the purchase under way, or Try Again.
   const offerOf = (trip: QuizTrip): TripOffer | null => {
-    const owned = gate.unknown ? null : known.current;
+    const now = latest.current;
+    const owned = now.gate.unknown || known.current?.uid !== now.uid ? null : known.current;
     const offer = tripOffer(trip, owned ?? NOTHING);
     return owned || offer.kind === "free" ? offer : null;
   };
@@ -409,20 +424,58 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     return offer ? offer.kind === "credit" || offer.kind === "buy" : gate.unknown || null;
   };
 
+  // The account's answer, where the app keeps it (useEntitlements' query): its count of paid trips, as the payment
+  // service gave it, so a count from before a spend can't offer the same paid trip again (F5). Not when there's none.
+  const counted = (forUid: string, paidTrips: number) => {
+    queryClient.setQueryData<Owned>([...QUERY_KEY_PREFIX, "entitlements", forUid], (old) => old && { ...old, paidTrips });
+    return paidTrips;
+  };
+  // One paid trip spent, tried twice with its own id: the account's count after it (0 when it had none left), or
+  // null when it didn't settle.
+  const spendTrip = async (forUid: string, spendId: string): Promise<number | null> => {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        const answer = await client.entitlements!.spendTrip(spendId);
+        // A 200 that isn't the service's (a Wi-Fi sign-in page) comes back empty: not spent.
+        if (!answer) throw new Error("spendTrip gave no answer");
+        return counted(forUid, answer.paidTrips);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) return counted(forUid, 0);
+        Sentry.captureException(e);
+      }
+    }
+    return null;
+  };
+  // The spends kept for the account, settled in order with their own ids: the count after the last, undefined if none
+  // was kept, null if one still won't settle.
+  const settleKept = async (forUid: string): Promise<number | null | undefined> => {
+    let left: number | null | undefined;
+    for (const spendId of await owedSpends(forUid)) {
+      left = await spendTrip(forUid, spendId);
+      if (left === null) return null;
+      await settledSpend(forUid, spendId);
+    }
+    return left;
+  };
+  // Try Again on the can't-check line a kept spend left: settles it, and nothing more.
+  const settleAgain = async () => {
+    if (!uid) return;
+    setOwing("settling");
+    setOwing((await settleKept(uid)) === null ? "failed" : null);
+  };
+
   const finish = async (u: Unlock) => {
+    // Saved and spent as whoever is signed in: never for an account that isn't the one that tapped (F2).
+    if (auth.currentUser?.uid !== u.uid) return;
     const saving = { ...u, saving: true };
     set(saving);
     setPaywall(false);
-    // Spent once the trip is saved, never before (B3). One that isn't spent leaves the trip saved and opened: that
-    // only ever goes the buyer's way (the plan's call 3). The account is asked again either way.
+    // Spent once the trip is saved, never before (B3). One that doesn't settle leaves the trip saved and opened (the
+    // plan's call 3), and its id is kept, to be settled before the account's next paid trip is unlocked (F5).
     const spend =
       u.trip.kind === "built"
         ? async () => {
-            try {
-              await client.entitlements!.spendTrip(u.spendId);
-            } catch (e) {
-              Sentry.captureException(e);
-            }
+            if ((await spendTrip(u.uid, u.spendId)) === null) await oweSpend(u.uid, u.spendId);
             gate.recheck();
           }
         : undefined;
@@ -430,33 +483,58 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     if (!(await save(u.trip, u.state, u.over, false, spend)) && live.current === saving) set(null);
   };
 
-  const pay = (trip: QuizTrip, state: QuizState, offer: TripOffer, over: Itinerary | undefined, spendId: string) => {
-    if (live.current) return;
-    const productId = offer.kind === "buy" ? offer.productId : null;
-    const u = { trip, state, over, spendId, productId, at: Date.now() };
+  // Run when "Start a New Trip?" is answered, which can be long after the tap: the account is looked at again (F1).
+  // Nothing is bought while what it owns is loading or unknown, for another price than the one tapped, or while the
+  // product is under way; what has nothing to buy now (a paid trip has come in) goes on to the save.
+  const pay = async (trip: QuizTrip, state: QuizState, tapped: TripOffer, over: Itinerary | undefined, spendId: string, tapUid: string | null) => {
+    const now = latest.current;
+    if (live.current || !tapUid || now.uid !== tapUid || now.gate.loading || now.gate.unknown) return;
+    const offer = offerOf(trip);
+    if (!offer) return;
+    if (offer.kind === "buy" && (tapped.kind !== "buy" || tapped.productId !== offer.productId || under(offer.productId))) return;
+    const u: Unlock = { uid: tapUid, trip, state, over, spendId, productId: offer.kind === "buy" ? offer.productId : null, at: Date.now() };
     set(u);
     setWaitedOut(false);
-    if (productId) requestBuy(productId);
-    else void finish(u);
+    if (u.productId) return requestBuy(u.productId);
+    if (offer.kind === "credit") {
+      // A spend kept from before is settled first; while one can't be, no paid trip unlocks anything (F5).
+      setOwing("settling");
+      const left = await settleKept(u.uid);
+      setOwing(left === null ? "failed" : null);
+      // Not settled, or no paid trip left once it is: nothing unlocked, and its price shows (or why not).
+      if (left === null || left === 0 || live.current !== u) {
+        if (live.current === u) set(null);
+        return;
+      }
+    }
+    void finish(u);
   };
 
   // The paywall's button, or Unlock for a trip theirs already. Not while an unlock is under way, nor before what the
   // account owns is known, nor while a purchase of the product is (B1, B5, B14). The spend id is made here.
   const start = (trip: QuizTrip, state: QuizState) => {
     const offer = offerOf(trip);
-    if (!offer || live.current || gate.loading || (offer.kind === "buy" && under(offer.productId))) return;
+    const tapUid = latest.current.uid;
+    if (!offer || live.current || latest.current.gate.loading || (offer.kind === "buy" && under(offer.productId))) return;
     const spendId = randomUUID();
-    void ask(trip, state, false, (over) => pay(trip, state, offer, over, spendId));
+    void ask(trip, state, false, (over) => void pay(trip, state, offer, over, spendId, tapUid));
   };
 
   // A tap on the taste, or its button: the paywall, or "Can't check your purchases" (B1, B7).
   const open = (trip: QuizTrip, state: QuizState) => {
-    if (live.current || gate.loading) return;
+    if (live.current || latest.current.gate.loading) return;
     const offer = offerOf(trip);
     if (offer?.kind === "free" || offer?.kind === "owned") start(trip, state);
     else setPaywall(true);
   };
 
+  // An unlock is the account's that tapped: another account in, or none, drops it, with all that was shown for it (F2).
+  useEffect(() => {
+    set(null);
+    setPaywall(false);
+    setWaitedOut(false);
+    setOwing(null);
+  }, [uid]);
   // What came of the purchase asked for (B13, B14). A grant later than the tap: bought, and nothing is bought again.
   // Over with no grant (cancelled, waiting for approval, failed): the button is back, with the provider's message.
   useEffect(() => {
@@ -473,18 +551,20 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     if (!u?.granted || u.saving || gate.loading || gate.unknown) return;
     if (u.trip.kind === "built" ? gate.paidTrips > 0 : gate.premium) void finish(u);
   });
-  // Till it does: asked again at a steady pace, then the went-through message (B13).
+  // Till it does: asked again at a steady pace, then the went-through message (B13). Never over a check of the
+  // account already on its way: a recheck would throw it away and start again (F3). The limit is in time.
   const waiting = !!unlock?.granted && !unlock.saving;
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !uid) return;
     let tries = 0;
     const timer = setInterval(() => {
-      if (++tries <= RECHECK_TRIES) return gate.recheck();
-      clearInterval(timer);
-      setWaitedOut(true);
+      if (++tries > RECHECK_TRIES) {
+        clearInterval(timer);
+        setWaitedOut(true);
+      } else if (!queryClient.isFetching({ queryKey: [...QUERY_KEY_PREFIX, "entitlements", uid] })) gate.recheck();
     }, RECHECK_MS);
     return () => clearInterval(timer);
-    // recheck is the same function for one account.
+    // recheck is the same function for one account, and another account ends the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting]);
 
@@ -498,18 +578,19 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     const bought = !!mine?.granted && !mine.saving;
     // Bought, and still not shown: Try Again only checks again.
     const stuck = bought && (waitedOut || !!said);
-    const cantCheck = !mine?.granted && gate.unknown;
+    const cantCheck = owing === "failed" || (!mine?.granted && gate.unknown);
     return {
       offer,
       onUnlock: () => open(trip, state),
       busy: under(product) || (bought && !stuck),
-      held: saving || gate.loading,
-      message: said ?? (stuck ? WENT_THROUGH : cantCheck ? PURCHASE_CHECK_MESSAGE_SHORT : null),
-      onRetry: stuck || cantCheck ? gate.recheck : undefined,
+      // Also while an unlock that buys nothing goes on: a kept spend being settled, then the save.
+      held: saving || gate.loading || owing === "settling" || (!!mine && !mine.productId),
+      message: said ?? (stuck ? UNCHECKED_MESSAGE : cantCheck ? PURCHASE_CHECK_MESSAGE_SHORT : null),
+      onRetry: stuck ? gate.recheck : owing === "failed" ? () => void settleAgain() : cantCheck ? gate.recheck : undefined,
     };
   };
 
-  /** The paywall (PremiumFeatureModal, from the builder): one price and one button, for what the trip needs. */
+  /** The paywall (PremiumFeatureModal, from the builder): one button, with a price only for what is sold. */
   const paywallFor = (trip: QuizTrip, state: QuizState) => {
     const offer = offerOf(trip);
     const productId = offer?.kind === "buy" ? offer.productId : trip.kind === "built" ? TRIP_PRODUCT_ID : PREMIUM_PRODUCT_ID;
@@ -523,7 +604,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
         title={UNLOCK}
         buyLabel={UNLOCK}
         message={offer?.kind === "credit" ? PAID_UNUSED : GIVES[productId]}
-        paid={offer?.kind === "credit"}
+        paid={offer?.kind !== "buy"}
         unverified={!offer}
         onRetry={gate.recheck}
       />

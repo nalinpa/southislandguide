@@ -7,7 +7,7 @@ jest.mock("@react-native-async-storage/async-storage", () =>
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { answerQuiz, blankQuiz, type Quiz, type QuizAnswer } from "@/lib/tripBuilder/quizFlow";
-import { clearQuiz, loadQuiz, saveQuiz } from "@/lib/tripBuilder/quizStorage";
+import { clearQuiz, loadQuiz, oweSpend, owedSpends, saveQuiz, settledSpend } from "@/lib/tripBuilder/quizStorage";
 
 const KEY = "tripBuilder.quiz";
 const TODAY = new Date(2026, 10, 27);
@@ -64,5 +64,42 @@ describe("the quiz kept on the phone", () => {
     await expect(loadQuiz(TODAY)).resolves.toEqual(BLANK);
     await expect(saveQuiz(HALF)).resolves.toBeUndefined();
     await expect(clearQuiz()).resolves.toBeUndefined();
+  });
+});
+
+// 1.7: a paid trip spent for a saved trip that the payment service didn't answer for: its spend id, kept on the phone for
+// that account, to be settled with the same id before the account's next paid trip is unlocked (Task 9, fix round 1, F5).
+describe("the spends kept to settle", () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  it("are kept for their own account, once each, in order", async () => {
+    await oweSpend("uid-1", "spend-a");
+    await oweSpend("uid-1", "spend-b");
+    await oweSpend("uid-1", "spend-a");
+    await oweSpend("uid-2", "spend-c");
+
+    expect(await owedSpends("uid-1")).toEqual(["spend-a", "spend-b"]);
+    expect(await owedSpends("uid-2")).toEqual(["spend-c"]);
+    expect(await owedSpends("uid-3")).toEqual([]);
+  });
+
+  it("go once settled, one at a time", async () => {
+    await oweSpend("uid-1", "spend-a");
+    await oweSpend("uid-1", "spend-b");
+
+    await settledSpend("uid-1", "spend-a");
+
+    expect(await owedSpends("uid-1")).toEqual(["spend-b"]);
+  });
+
+  // The sign-out clean-up clears the quiz (lib/services/userService): what the account owes stays, for its next sign-in.
+  it("outlive the quiz being cleared", async () => {
+    await oweSpend("uid-1", "spend-a");
+
+    await clearQuiz();
+
+    expect(await owedSpends("uid-1")).toEqual(["spend-a"]);
   });
 });

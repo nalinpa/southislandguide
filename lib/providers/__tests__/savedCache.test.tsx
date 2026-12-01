@@ -15,7 +15,7 @@ jest.mock("@/lib/tripBuilder/quizStorage", () => ({ clearQuiz: () => Promise.res
 jest.mock("@/lib/tripBuilder/quizTrips", () => ({ tripSave: { reset: jest.fn() } }));
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { QueryObserver, dehydrate, timeoutManager, type QueryKey } from "@tanstack/react-query";
+import { QueryObserver, dehydrate, onlineManager, timeoutManager, type QueryKey } from "@tanstack/react-query";
 import { persistQueryClientRestore, persistQueryClientSave } from "@tanstack/react-query-persist-client";
 import { ApiError } from "@blacksands/client";
 
@@ -173,15 +173,84 @@ describe("everything else is saved as it was before", () => {
     expect(mutations).toHaveLength(1);
     expect(mutations).toEqual(before.mutations);
   });
+});
 
-  // The owner decides about these separately.
-  it.each([
-    ["trips", TRIPS],
-    ["saved places", ["savedSites", "uid-1"]],
-    ["a place's reviews", ["southislandguide", "publicReviews", "p1"]],
-  ])("%s, after a failed refetch, still aren't saved", async (_label, queryKey) => {
-    await heldAfterAFailure(queryKey, [{ id: "x" }]);
+// Anything that still holds data is saved after a failed refetch, so the saved copy is what the screen shows.
+describe("trips and saved places", () => {
+  const SAVED = ["savedSites", "uid-1"];
+  const trips = [{ id: "t1", title: "South Island in 7 Days" }];
+
+  it("a trip list whose refetch failed is still there after a restart, and still due a refetch", async () => {
+    await heldAfterAFailure(TRIPS, trips);
+    await save();
+    await reopen();
+
+    expect(queryClient.getQueryData(TRIPS)).toEqual(trips);
+    expect(queryClient.getQueryState(TRIPS)?.isInvalidated).toBe(true);
+    expect(asksAgain(TRIPS)).toBe(true);
+  });
+
+  it("with no signal after that restart, the trip list is there to open", async () => {
+    await heldAfterAFailure(TRIPS, trips);
+    await save();
+    await reopen();
+    onlineManager.setOnline(false);
+    try {
+      const ask = jest.fn(() => Promise.reject(refused));
+      const observer = new QueryObserver(queryClient, { queryKey: TRIPS, queryFn: ask });
+      observer.subscribe(() => {})();
+
+      expect(observer.getCurrentResult().data).toEqual(trips);
+      expect(ask).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("saved places whose refetch failed are still there after a restart", async () => {
+    await heldAfterAFailure(SAVED, ["p1"]);
+    await save();
+    await reopen();
+
+    expect(queryClient.getQueryData(SAVED)).toEqual(["p1"]);
+    expect(asksAgain(SAVED)).toBe(true);
+  });
+
+  it("a failed trip refetch saves no error details", async () => {
+    await heldAfterAFailure(TRIPS, trips);
+    const saved = await save();
+
+    expect(savedKeys(saved)).toEqual([TRIPS]);
+    expect(saved).not.toMatch(/503|ApiError|own words|own answer/);
+  });
+
+  it("a query that never had data isn't saved", async () => {
+    await refuse(TRIPS);
+    await refuse(SAVED);
 
     expect(savedKeys(await save())).toEqual([]);
+  });
+
+  // As PurchaseProvider's forgetOwned does after a grant with no fresh answer.
+  it("an account's emptied entitlements answer still isn't saved", async () => {
+    await heldAfterAFailure(ENTITLEMENTS, owned);
+    queryClient.getQueryCache().find({ queryKey: ENTITLEMENTS, exact: true })!.setState({ data: undefined, dataUpdatedAt: 0, status: "pending" });
+
+    const saved = await save();
+    expect(savedKeys(saved)).toEqual([]);
+    await reopen();
+    expect(queryClient.getQueryData(ENTITLEMENTS)).toBeUndefined();
+  });
+
+  it("after sign-out, the account's trips and saved places aren't in the saved copy", async () => {
+    await heldAfterAFailure(TRIPS, trips);
+    await heldAfterAFailure(SAVED, ["p1"]);
+    expect(savedKeys(await save())).toEqual([TRIPS, SAVED]);
+
+    await clearLocalUserData("uid-1");
+
+    const saved = await save();
+    expect(savedKeys(saved)).toEqual([]);
+    expect(saved).not.toMatch(/uid-1|South Island in 7 Days/);
   });
 });

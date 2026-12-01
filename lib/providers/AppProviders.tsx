@@ -71,13 +71,10 @@ function resumeTripWrites() {
 }
 
 // After a refetch fails, the copy that's there stays on screen, but TanStack Query only saves one whose last fetch
-// worked: one failure, and it's gone at the next launch. Places and what an account owns are saved all the same:
-// places have to open with no signal, and without its last answer an account that's paid can't be told from one that
-// hasn't. Trips have the same gap, left as it is for now (the owner's decision).
-const KEPT_KEYS = [PLACE_LIST_KEY, ["southislandguide", "location"], ["southislandguide", "entitlements"]];
-const shouldDehydrateQuery = (query: Query) =>
-  defaultShouldDehydrateQuery(query) ||
-  (query.state.data !== undefined && KEPT_KEYS.some((key) => partialMatchKey(query.queryKey, key)));
+// worked: one failure, and it's gone at the next launch, so a trip, saved places or places can't be opened with no
+// signal. Anything that still holds data is saved, so the saved copy is what the screen shows. A query with none (an
+// account's entitlements, emptied on purpose after a purchase) still isn't.
+const shouldDehydrateQuery = (query: Query) => defaultShouldDehydrateQuery(query) || query.state.data !== undefined;
 
 // The whole of a query's state is saved, so a failed one would put its error on the phone (the api's status, or its
 // answer). Save it as the good answer it still has instead; it stays invalidated, so still due a refetch.

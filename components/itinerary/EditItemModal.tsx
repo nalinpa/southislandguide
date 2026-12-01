@@ -97,12 +97,13 @@ export function EditItemModal({
     setDraftDuration((prev) => Math.max(1, Math.min(PLANNER.MAX_GRID_SLOTS, prev + amount)));
   };
 
+  // Without premium the editor only shows the stop: nothing is saved or removed (the unlock row asks).
   const handleSave = () => {
-    if (item) onSave(item.id, draftDuration, draftNote.trim());
+    if (item && !moveLocked) onSave(item.id, draftDuration, draftNote.trim());
   };
 
   const handleRemove = () => {
-    if (!item) return;
+    if (!item || moveLocked) return;
     Alert.alert("Remove from Trip", `Remove ${item.siteName} from your trip?`, [
       { text: "Cancel", style: "cancel" },
       { text: "Remove", style: "destructive", onPress: () => onRemove(item.id) },
@@ -234,6 +235,21 @@ export function EditItemModal({
                   </ScrollView>
                   )}
                 </View>
+              )}
+
+              {moveLocked && (
+                <>
+                  <TouchableOpacity style={styles.lockedMove} onPress={moveUnverified ? onRecheck : onUnlock} activeOpacity={0.7}>
+                    <Sparkles color={tokens.colors.selected} size={18} />
+                    <Text style={styles.lockedMoveText}>
+                      {moveUnverified ? PURCHASE_CHECK_MESSAGE_SHORT : "Changing a trip is a Premium feature"}
+                    </Text>
+                    <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
+                  </TouchableOpacity>
+                  {!otherDays.length && purchaseError?.productId === PREMIUM_PRODUCT_ID && (
+                    <Text style={styles.lockedMoveError}>{purchaseError.message}</Text>
+                  )}
+                </>
               )}
 
               <View style={styles.actionContainer}>

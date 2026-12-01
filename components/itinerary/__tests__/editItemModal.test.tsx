@@ -109,6 +109,48 @@ describe("a failed purchase", () => {
   });
 });
 
+// The editor shows the stop to everyone, but changing the trip is premium's (spec call 16).
+describe("without premium", () => {
+  const locked = { moveLocked: true, onUnlock: jest.fn(), onRecheck: jest.fn() };
+  const changes = async (view: any) => {
+    await fireEvent.press(view.getByText("Save Changes"));
+    await fireEvent.press(view.getByText("Remove from Trip"));
+  };
+
+  it("Save Changes and Remove from Trip change nothing, and the unlock row buys premium", async () => {
+    const view = await open({ ...locked, availableDays: [] });
+    await changes(view);
+
+    expect(handlers.onSave).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(handlers.onRemove).not.toHaveBeenCalled();
+    expect(view.getByText("Changing a trip is a Premium feature")).toBeTruthy();
+    await fireEvent.press(view.getByText("Changing a trip is a Premium feature"));
+    expect(locked.onUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("while purchases can't be checked: no purchase, nothing saved or removed, a retry instead", async () => {
+    const view = await open({ ...locked, moveUnverified: true, availableDays: [] });
+    await changes(view);
+
+    expect(handlers.onSave).not.toHaveBeenCalled();
+    expect(handlers.onRemove).not.toHaveBeenCalled();
+    expect(view.queryByText("Changing a trip is a Premium feature")).toBeNull();
+    await fireEvent.press(view.getByText("Can't check your purchases right now"));
+    expect(locked.onRecheck).toHaveBeenCalledTimes(1);
+    expect(locked.onUnlock).not.toHaveBeenCalled();
+  });
+
+  it("with premium both work as before, with no unlock row", async () => {
+    const view = await open({ availableDays: [] });
+    expect(view.queryByText("Changing a trip is a Premium feature")).toBeNull();
+    await fireEvent.press(view.getByText("Save Changes"));
+    expect(handlers.onSave).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByText("Remove from Trip"));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
 // The +/- steppers are icon-only with no accessibilityLabel, so there is no accessible
 // name to query them by. They are the two taps either side of the duration readout, so
 // that readout is what anchors the query.

@@ -11,11 +11,21 @@ jest.mock("expo-linear-gradient", () => {
 });
 
 // The date picker is a third-party calendar with its own timezone quirks; the screen's
-// own Day override is what reads a tap, and none of that is what these tests assert.
+// own Day override is what reads a tap, so the stand-in draws that override for one day,
+// 10 March 2027, as the library would.
 jest.mock("react-native-ui-datepicker", () => {
   const React = require("react");
   const { View } = require("react-native");
-  return { __esModule: true, default: () => React.createElement(View, null) };
+  const date = { year: () => 2027, month: () => 2, date: () => 10 };
+  return {
+    __esModule: true,
+    default: ({ components }: any) =>
+      React.createElement(
+        View,
+        null,
+        React.createElement(components.Day, { date, text: "Pick 10 March", isDisabled: false, isCurrentMonth: true }),
+      ),
+  };
 });
 
 jest.mock("@/lib/analytics", () => ({ logEvent: jest.fn() }));
@@ -453,10 +463,13 @@ describe("editing a trip", () => {
     expect(view.getByText("3 days")).toBeTruthy();
 
     await fireEvent.changeText(view.getByDisplayValue("Coast Trip"), "Renamed");
+    // The start date: open the calendar and tap a day (through the Day cell the sheet gives the picker).
+    await fireEvent.press(view.getByText(/1 Mar 2027/));
+    await fireEvent.press(view.getByText("Pick 10 March"));
     await fireEvent.press(view.getByText("Save Changes"));
 
     await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
-    expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", endDate: "2027-03-03" });
+    expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", startDate: "2027-03-10", endDate: "2027-03-12" });
     expect(view.queryByText("Premium — unlock to start a blank trip.")).toBeNull();
   });
 

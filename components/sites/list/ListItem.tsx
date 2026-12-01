@@ -96,7 +96,7 @@ export function ListItem({
             <AppText style={styles.area}>Premium</AppText>
           </Row>
         ) : null}
-        {description ? (
+        {description && !locked ? (
           <AppText variant="body" numberOfLines={3} style={styles.description}>
             {firstSentence(description)}
           </AppText>

@@ -75,6 +75,7 @@ jest.mock("@/components/itinerary/TripOverview", () => {
       React.useEffect(() => {
         mockMounts.overview++;
       }, []);
+      mockMounts.onDeleteDay = props.onDeleteDay;
       return React.createElement(actual.TripOverview, props);
     },
   };
@@ -92,12 +93,12 @@ jest.mock("@/components/itinerary/EditItemModal", () => {
   // Stands in for the stop editor's three ways out, and offers the same days the real
   // one does: every day but the open one that isn't marked full.
   return {
-    EditItemModal: ({ item, moveLocked, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock }: any) =>
+    EditItemModal: ({ item, moveLocked, moveUnverified, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock }: any) =>
       item
         ? React.createElement(
             View,
             null,
-            React.createElement(Text, null, moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
+            React.createElement(Text, null, moveUnverified ? "Edit Modal (can't check)" : moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
             press("Remove stop", () => onRemove(item.id)),
             moveLocked && press("Unlock moving", onUnlock),
             // Ten hours, with a note; and thirteen, more than a day after a long drive has.
@@ -123,7 +124,7 @@ const mockAreas: Record<string, string> = {
   "dun-a": "dunedin",
   "dun-b": "dunedin",
 };
-const mockMounts = { overview: 0, timeline: 0, wide: undefined as boolean | undefined, plainTime: undefined as boolean | undefined };
+const mockMounts = { onDeleteDay: undefined as unknown, overview: 0, timeline: 0, wide: undefined as boolean | undefined, plainTime: undefined as boolean | undefined };
 const mockInsets = { top: 44, bottom: 34, left: 0, right: 0 };
 const mockLookup = {
   places: (id: string) => (id in mockAreas ? { area: mockAreas[id] } : undefined),
@@ -156,8 +157,8 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const { Text } = require("react-native");
   return {
     // Pressing it is its buy button.
-    PremiumFeatureModal: ({ visible, onBuy }: any) =>
-      visible ? React.createElement(Text, { onPress: onBuy }, "Premium Modal") : null,
+    PremiumFeatureModal: ({ visible, onBuy, unverified }: any) =>
+      visible ? React.createElement(Text, { onPress: onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null,
   };
 });
 
@@ -468,6 +469,19 @@ describe("tier gating", () => {
     expect(view.queryByText("Premium Modal")).toBeNull();
   });
 
+  it("asks to check again, not to buy, when purchases can't be checked (paywall and stop editor)", async () => {
+    mockGate.unknown = true;
+    const view = await openTrip();
+
+    await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
+    await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
+    await waitFor(() => expect(view.getByText("Premium Modal (can't check)")).toBeTruthy());
+    expect(view.queryByText("Premium Modal")).toBeNull();
+
+    await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
+    expect(view.getByText("Edit Modal (can't check)")).toBeTruthy();
+  });
+
   it("passes the move lock down to the stop editor", async () => {
     const view = await openTrip();
 
@@ -521,6 +535,36 @@ describe("adding a day", () => {
 });
 
 describe("deleting a day", () => {
+  beforeEach(() => {
+    mockGate.premium = true;
+  });
+
+  // Changing a trip needs premium: the X is left out, as Add Day is, so nothing is deleted or saved.
+  it.each([
+    ["without premium", { premium: false, unknown: false }],
+    ["while purchases can't be checked", { premium: false, unknown: true }],
+  ])("has no Delete Day %s, on the day tab or in the trip view", async (_label, gate) => {
+    Object.assign(mockGate, gate);
+    const view = await openTrip({ jumpToDay: "day_2" });
+
+    await waitFor(() => expect(view.getByText("Day 2")).toBeTruthy());
+    expect(view.queryByLabelText(/^Delete Day/)).toBeNull();
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+    await view.unmount();
+
+    require("@blacksands/ui").__setWide(true, { width: 669, height: 951 });
+    await openTrip();
+    expect(mockMounts.onDeleteDay).toBeUndefined();
+    require("@blacksands/ui").__setWide(false);
+  });
+
+  it("has it with premium, in the trip view too", async () => {
+    require("@blacksands/ui").__setWide(true, { width: 669, height: 951 });
+    await openTrip();
+    expect(typeof mockMounts.onDeleteDay).toBe("function");
+    require("@blacksands/ui").__setWide(false);
+  });
+
   it("confirms first", async () => {
     const view = await openTrip({ jumpToDay: "day_2" });
 

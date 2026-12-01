@@ -123,4 +123,11 @@ describe("a locked place", () => {
     const open = await renderItem().view;
     expect(open.queryByText("Premium")).toBeNull();
   });
+
+  it("prints no description even when the cached copy still holds one", async () => {
+    const locked = await renderItem({ locked: true }).view;
+    expect(locked.queryByText("A long, open surf beach.")).toBeNull();
+    const open = await renderItem().view;
+    expect(open.getByText("A long, open surf beach.")).toBeTruthy();
+  });
 });

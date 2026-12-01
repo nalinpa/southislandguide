@@ -101,10 +101,10 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
 jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stubModal("Add To Trip Modal", "site") }));
 // Pressing it is its buy button.
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
-  PremiumFeatureModal: ({ visible, onBuy }: any) => {
+  PremiumFeatureModal: ({ visible, onBuy, unverified }: any) => {
     const React = require("react");
     const { Text } = require("react-native");
-    return visible ? React.createElement(Text, { onPress: onBuy }, "Premium Modal") : null;
+    return visible ? React.createElement(Text, { onPress: onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
   },
 }));
 
@@ -231,6 +231,7 @@ beforeEach(() => {
   mockSession.status = "authed";
   mockSession.uid = "uid-1";
   mockGate.premium = true;
+  mockGate.unknown = false;
   mockGate.loading = false;
   mockTrips.itineraries = [];
   mockTrips.addFlow = "create";
@@ -687,6 +688,18 @@ describe("adding to an itinerary", () => {
 
     mockGate.premium = true;
     await view.rerender(<MapScreen />);
+    expect(view.queryByText("Premium Modal")).toBeNull();
+  });
+
+  it("asks to check again, not to buy, when purchases can't be checked", async () => {
+    mockGate.premium = false;
+    mockGate.unknown = true;
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+
+    await fireEvent.press(view.getByText("Add to Trip"));
+
+    expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
     expect(view.queryByText("Premium Modal")).toBeNull();
   });
 

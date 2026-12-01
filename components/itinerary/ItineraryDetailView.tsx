@@ -854,7 +854,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
             // shortened under it, or a refetch hasn't caught up with a new day yet).
             // activeDayId is kept, so the screen goes back to that day once it's there.
             const isActive = day.id === activeDay?.id;
-            const canDelete = isActive && localTrip.days.length > 1;
+            const canDelete = isEntitled && isActive && localTrip.days.length > 1;
             return (
               <TouchableOpacity
                 key={day.id}
@@ -917,7 +917,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
               wide={wide}
               selectedDay={localTrip.days.findIndex((d) => d.id === activeDay?.id)}
               onSelectDay={(n) => handleSwitchDay(localTrip.days[n].id)}
-              onDeleteDay={localTrip.days.length > 1 ? handleDeleteDay : undefined}
+              onDeleteDay={isEntitled && localTrip.days.length > 1 ? handleDeleteDay : undefined}
               menu={
                 <TouchableOpacity
                   onPress={() => setShowTripMenu(true)}

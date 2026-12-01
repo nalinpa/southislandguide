@@ -16,7 +16,7 @@ import { useItineraries } from "@/lib/hooks/useItineraries";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
 import { useSession } from "@/lib/providers/SessionProvider";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
-import { PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT } from "@/lib/constants/commerce";
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import { ITINERARY_TEMPLATES, TRIP_STARTS, defaultTemplateKey, type TripStart } from "@/lib/itineraryTemplates";
 import { areaName } from "@/lib/areas";
@@ -311,14 +311,22 @@ export function CreateItineraryModal({
                   }
                 : null)}
             >
-              {locked && (
-                <View style={styles.lockBanner}>
-                  <Lock size={14} color={tokens.colors.textMuted} />
-                  <AppText style={styles.lockBannerText}>
-                    {trip ? "Premium — unlock to change the number of days" : "Premium — unlock to customize your trip"}
-                  </AppText>
-                </View>
-              )}
+              {locked &&
+                // Editing, with purchases that can't be checked: they may own it, so no "unlock", a retry.
+                (trip && unknown ? (
+                  <TouchableOpacity style={styles.lockBanner} onPress={recheck} accessibilityRole="button">
+                    <Lock size={14} color={tokens.colors.textMuted} />
+                    <AppText style={styles.lockBannerText}>{PURCHASE_CHECK_MESSAGE_SHORT}</AppText>
+                    <AppText style={styles.lockBannerText}>Retry</AppText>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.lockBanner}>
+                    <Lock size={14} color={tokens.colors.textMuted} />
+                    <AppText style={styles.lockBannerText}>
+                      {trip ? "Premium — unlock to change the number of days" : "Premium — unlock to customize your trip"}
+                    </AppText>
+                  </View>
+                ))}
 
               <AppText style={styles.label}>Trip Name</AppText>
               <TextInput
@@ -582,7 +590,7 @@ export function CreateItineraryModal({
           </CardShell>
         </View>
         <PremiumFeatureModal
-          visible={paywall}
+          visible={paywall && !gateLoading}
           from="new_trip"
           onClose={() => setPaywall(false)}
           title="That trip is a Premium feature"

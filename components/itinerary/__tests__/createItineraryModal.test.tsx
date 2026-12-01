@@ -164,6 +164,26 @@ describe("New Trip without premium", () => {
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
   });
 
+  it("never shows the paywall, or logs it, while purchases are rechecked; then shows it once settled", async () => {
+    mockGate.unknown = true;
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+    await fireEvent.press(view.getByText(locked.label));
+    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+
+    // Try Again puts the gate back to loading, with no answer held.
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
+    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.queryByText("Can't check your purchases")).toBeNull();
+    expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+
+    mockGate.loading = false;
+    await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
+    expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "new_trip", product: "kiwiguide_premium" });
+  });
+
   it("opens nothing while purchases are still loading", async () => {
     mockGate.loading = true;
     const view = await openModal({ locked: true, showTemplateOption: true });
@@ -471,6 +491,16 @@ describe("editing a trip", () => {
     await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
     expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", startDate: "2027-03-10", endDate: "2027-03-12" });
     expect(view.queryByText("Premium — unlock to start a blank trip.")).toBeNull();
+  });
+
+  it("Edit Trip can't check purchases: says so with a retry, never offers to unlock", async () => {
+    mockGate.unknown = true;
+    const view = await openModal({ trip, locked: true });
+
+    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
+    await fireEvent.press(view.getByText("Can't check your purchases right now"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+    expect(view.getByText("Retry")).toBeTruthy();
   });
 
   it("opens on the trip as it is, with no template picker", async () => {

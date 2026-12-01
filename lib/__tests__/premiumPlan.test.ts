@@ -3,10 +3,12 @@
 // (design call 17). mark-premium's run writes only isPremium, only where it changes, after
 // printing what it will change, and nothing at all when a free trip would be blocked; it runs
 // here against a stand-in database, never Firestore. upload-places keeps what it set, and says
-// when it writes new places (free until marked). isTeaser is how export-site-trips.mjs tells
-// that the api cut a premium place down, so it can refuse to write a builder file without hours.
+// when it writes new places (free until marked). isTeaser and refusal are how
+// export-site-trips.mjs tells that the api cut premium places down, so it can refuse to write a
+// builder file without hours; idToken checks its KIWI_ID_TOKEN and never repeats it.
+import { inspect } from "node:util";
 import { planPremium } from "../../scripts/lib/premiumPlan";
-import { isTeaser } from "../../scripts/lib/teaser";
+import { idToken, isTeaser, refusal } from "../../scripts/lib/teaser";
 import { run } from "../../scripts/mark-premium";
 import { summary, toDocs } from "../../scripts/upload-places";
 
@@ -208,6 +210,8 @@ describe("upload-places", () => {
     const withNew = summary(toDocs(places, new Map([["gondola", {}]])), new Set(["gondola"])).join("\n");
     expect(withNew).toContain("new:      1");
     expect(withNew).toMatch(/free.*node scripts\/mark-premium\.js --check/);
+    // The clear comes first: --check reads the api's saved list, which hasn't got the new places until then.
+    expect(withNew).toMatch(/clear the list cache.*then run node scripts\/mark-premium\.js --check.*outside the free list.*"to premium"/);
     expect(withNew).not.toMatch(/--apply/);
     const none = summary(toDocs(places, new Map()), new Set(["gondola", "new-place"])).join("\n");
     expect(none).toContain("new:      0");
@@ -228,5 +232,65 @@ describe("isTeaser", () => {
   it("a free place with an empty description isn't", () => {
     expect(isTeaser({ id: "gardens", description: "" })).toBe(false);
     expect(isTeaser({ id: "gardens", isPremium: false, description: "" })).toBe(false);
+  });
+});
+
+describe("refusal", () => {
+  const full = (id: string, extra = {}) => ({ id, isPremium: true, description: "A full write-up.", hoursNote: "Daily 9am to 5pm", ...extra });
+  const cut = (id: string) => ({ id, isPremium: true, description: "" });
+
+  it("names the first few places with no description, and says they may simply have none", () => {
+    const why = refusal([full("whole"), ...[1, 2, 3, 4, 5, 6, 7].map((n) => cut(`cut-${n}`))]);
+    expect(why).toMatch(/^7 premium places/);
+    expect(why).toContain("(cut-1, cut-2, cut-3, cut-4, cut-5 and 2 more)");
+    expect(why).not.toMatch(/cut-6|whole/);
+    expect(why).toMatch(/nothing written.*KIWI_ID_TOKEN.*If the token is right.*no description.*admin portal/);
+    expect(refusal([full("whole"), cut("only-one")])).toContain("(only-one)");
+  });
+
+  it("premium places and none with an hoursNote: refused, whatever their descriptions say", () => {
+    const places = [full("a", { hoursNote: undefined }), full("b", { hoursNote: "" }), { id: "free", description: "Free.", hoursNote: "Daily 9am to 5pm" }];
+    expect(refusal(places)).toMatch(/none of the 2 premium places has opening hours.*nothing written.*KIWI_ID_TOKEN/);
+  });
+
+  it("one premium place without hours doesn't block the export", () => {
+    expect(refusal([full("a"), full("b", { hoursNote: undefined })])).toBeNull();
+  });
+
+  it("no premium places (before switch-on day): never refused", () => {
+    expect(refusal([{ id: "free", description: "" }, { id: "also-free", isPremium: false, description: "Free." }])).toBeNull();
+  });
+});
+
+// Fake tokens only: the shape of an ID token, and FAKE in every part so a leak of any part shows.
+const FAKE_TOKEN = "eyFAKEhead.eyFAKEbody.FAKEsig";
+
+describe("idToken", () => {
+  it.each([
+    ["a line break in the middle", "eyFAKEhead.eyFAKE\nbody.FAKEsig"],
+    ["a Windows line break in the middle", "eyFAKEhead.eyFAKE\r\nbody.FAKEsig"],
+    ["quotes round it", `"${FAKE_TOKEN}"`],
+    ["a placeholder in its place", "<FAKE Firebase ID token>"],
+  ])("a value with %s is refused, and the error doesn't contain any of it", (_what, value) => {
+    let error: unknown;
+    try {
+      idToken(value);
+    } catch (e) {
+      error = e;
+    }
+    expect(inspect(error, { depth: null })).toMatch(/KIWI_ID_TOKEN isn't an ID token/);
+    expect(inspect(error, { depth: null })).not.toMatch(/FAKE/); // message, stack and cause, as Node prints them
+  });
+
+  it("spaces and line breaks round a good token are trimmed", () => {
+    expect(idToken(`  ${FAKE_TOKEN}\r\n`)).toBe(FAKE_TOKEN);
+  });
+
+  it("a good token is used as it is", () => {
+    expect(idToken(FAKE_TOKEN)).toBe(FAKE_TOKEN);
+  });
+
+  it("nothing, or only spaces, counts as no token", () => {
+    expect([undefined, "", "   ", "\r\n"].map((v) => idToken(v))).toEqual([null, null, null, null]);
   });
 });

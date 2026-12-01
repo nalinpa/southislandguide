@@ -17,8 +17,9 @@
  * leaves the old one behind — delete it by hand if you rename.
  *
  * A replaced place keeps its isPremium. A new place has none, so it's free, and the
- * summary says so: after switch-on day run node scripts/mark-premium.js --check, then
- * --apply on the owner's word, to mark it.
+ * summary says so. After switch-on day, once the list cache is clear, run
+ * node scripts/mark-premium.js --check: new places outside the free list should be under
+ * "to premium". Then --apply, on the owner's word, marks them.
  *
  * After --apply it drops the api's 14-day copy of the place list, or the app keeps
  * showing the old places (clear-places-cache.js). After an edit in the Firebase
@@ -78,8 +79,9 @@ function summary(docs, existing) {
     `  new:      ${docs.length - updates}`,
     `  replace:  ${updates}`,
     ...(rated.length ? [`  ratings kept: ${rated.join(", ")}`] : []),
-    // A new place has no isPremium to carry over. --check, not --apply: harmless on any day.
-    ...(docs.length > updates ? ["  new places have no isPremium, so they're free: after switch-on day run node scripts/mark-premium.js --check"] : []),
+    // A new place has no isPremium to carry over. --check, not --apply: harmless on any day. It
+    // reads the api's saved list, so before the clear (or for about a minute after it) it can miss them.
+    ...(docs.length > updates ? ["  new places have no isPremium, so they're free: after switch-on day, clear the list cache (this upload does, unless it says NOT cleared), wait a minute, then run node scripts/mark-premium.js --check: any outside the free list should be under \"to premium\""] : []),
   ];
 }
 

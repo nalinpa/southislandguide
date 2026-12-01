@@ -18,8 +18,10 @@
  * then drops the api's copy of the list (clear-places-cache.js). If it can't (npx isn't on Git
  * Bash's path on the owner's machine), it says so and prints the command: run that from
  * PowerShell. A place's own page locks as soon as its batch commits (the api reads a single
- * place from Firestore); only the list and the map wait for the cache clear. If a batch fails,
- * the ones before it stay written and the cache isn't cleared: re-run --apply to finish.
+ * place from Firestore); only the list and the map wait for the cache clear. Even after it, a
+ * phone can use its saved list for up to a day unless it's pulled to refresh
+ * (lib/providers/AppProviders.tsx). If a batch fails, the ones before it stay written and the
+ * cache isn't cleared: re-run --apply to finish.
  * Re-run this after uploading new places: a new place has no isPremium, so it's free.
  *
  * Credentials for --apply: GOOGLE_APPLICATION_CREDENTIALS, as in upload-places.js. --check needs none.

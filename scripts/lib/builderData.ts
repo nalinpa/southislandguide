@@ -221,7 +221,7 @@ export function builderData(templates: ItineraryTemplate[], placeList: BuilderPl
       at = b.endTown;
       return b.id;
     });
-    return { key: t.key, start: t.start, end: at, label: t.label, blockIds };
+    return { key: t.key, start: t.start, end: at, label: t.label, ...(t.free ? { free: true } : {}), blockIds };
   });
   // The website-only days, after the templates' (in no template, so no template pair)
   for (const s of SITE_DAYS) {

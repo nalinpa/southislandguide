@@ -80,6 +80,11 @@ describe("the builder's data", () => {
     expect(data.templates).toHaveLength(ITINERARY_TEMPLATES.length);
   });
 
+  it("the builder data marks the free trips: christchurch-in-a-day and two-days-in-christchurch, and no other", () => {
+    expect(data.templates.filter((t) => (t as { free?: boolean }).free === true).map((t) => t.key).sort()).toEqual(["christchurch-in-a-day", "two-days-in-christchurch"]);
+    expect(data.templates.filter((t) => "free" in t)).toHaveLength(2);
+  });
+
   it("a block's towns chain in every template", () => {
     const blocks = new Map(data.blocks.map((b) => [b.id, b]));
     for (const t of data.templates) {

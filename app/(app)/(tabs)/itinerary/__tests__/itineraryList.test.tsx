@@ -20,11 +20,15 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => {
   };
 });
 
-// Trip editing has its own tests; here it only needs to prove which trip id it was handed.
+// Trip editing has its own tests; here it only needs to prove which trip id it was handed, and what it was given
+// to show above the trip (TripOverview's header).
 jest.mock("@/components/itinerary/ItineraryDetailView", () => {
   const React = require("react");
-  const { Text } = require("react-native");
-  return { ItineraryDetailView: ({ tripId }: any) => React.createElement(Text, null, "Detail view for " + tripId) };
+  const { Text, View } = require("react-native");
+  return {
+    ItineraryDetailView: ({ tripId, header }: any) =>
+      React.createElement(View, null, header, React.createElement(Text, null, "Detail view for " + tripId)),
+  };
 });
 
 // The guest's day view draws drives with this; its own tests load the engine.
@@ -89,6 +93,12 @@ const makeTrip = (id: string, over: Record<string, unknown> = {}) => ({
   ],
   ...over,
 });
+
+// Whether the first words come before the second on the screen, top to bottom as drawn.
+const textOrder = (view: any, first: string, second: string) => {
+  const words = view.getAllByText(/./).map((n: any) => [n.props.children].flat().join(""));
+  return words.indexOf(first) >= 0 && words.indexOf(first) < words.indexOf(second);
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -268,8 +278,27 @@ describe("with trips", () => {
 
     expect(view.getByText("Detail view for t1")).toBeTruthy();
     expect(view.queryByText("Christchurch Trip t1")).toBeNull();
-    // Only while there are no trips (owner).
-    expect(view.queryByText("Build My Trip")).toBeNull();
+  });
+
+  // Decision 8 and call 5 (docs/plans/1.7-design.md, the build plan): always there, so someone with a trip can build
+  // another, which replaces it (the quiz asks first). The trip's menu keeps its Build a New Trip.
+  it("Build My Trip shows at the top of the Trips tab, above the trip", async () => {
+    mockTrips.itineraries = [makeTrip("t1")];
+    const view = await render(<ItineraryListPage />);
+
+    expect(textOrder(view, "Build My Trip", "Detail view for t1")).toBe(true);
+    await fireEvent.press(view.getByText("Build My Trip"));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/build-trip", params: { from: "trips" } });
+  });
+
+  // An account from before one trip each: at the top of its list too.
+  it("shows Build My Trip above the list of trips", async () => {
+    mockTrips.itineraries = [makeTrip("t1"), makeTrip("t2")];
+    const view = await render(<ItineraryListPage />);
+
+    expect(textOrder(view, "Build My Trip", "Christchurch Trip t1")).toBe(true);
+    await fireEvent.press(view.getByText("Build My Trip"));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/build-trip", params: { from: "trips" } });
   });
 
   it("lists trips when there's more than one", async () => {
@@ -279,7 +308,6 @@ describe("with trips", () => {
     expect(view.getByText("Trips")).toBeTruthy();
     expect(view.getByText("Christchurch Trip t1")).toBeTruthy();
     expect(view.getByText("Christchurch Trip t2")).toBeTruthy();
-    expect(view.queryByText("Build My Trip")).toBeNull();
   });
 
   it("shows each trip's dates and length", async () => {

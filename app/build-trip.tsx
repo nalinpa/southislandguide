@@ -1,6 +1,7 @@
 // The trip quiz (docs/plans/app-trip-builder.md). Stages 3 to 6: every question, the account step for someone
 // not signed in, then the trips built for the answers as cards. A trip picked is saved as their trip and opens in
-// the Trips tab (owner, 2026-11-27: "save on pick").
+// the Trips tab (owner, 2026-11-27: "save on pick"). In 1.7 that's a trip that is free or theirs already; one that is
+// paid for shows a taste of itself first, and paying saves it (useUnlock; docs/plans/1.7-design.md).
 // A screen of the root stack, as share-frame is: it opens over the tabs, which stay as they were underneath, and
 // a guest can take it ((app) is a Slot, one screen at a time, and sends a signed-out visitor to the login).
 // The answers are kept on the phone after every tap (useQuiz), so Close loses nothing. Back is the question
@@ -18,7 +19,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LoadingState, Screen } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { logEvent } from "@/lib/analytics";
+import { client } from "@/lib/api";
 import { auth } from "@/lib/firebase";
+import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { usePlaceLookup } from "@/lib/hooks/usePlaceLookup";
 import { useSession } from "@/lib/providers/SessionProvider";
@@ -26,6 +31,8 @@ import { itineraryService } from "@/lib/services/itineraryService";
 import { clearLocalUserData } from "@/lib/services/userService";
 import type { Itinerary } from "@/lib/models";
 import { AccountStep } from "@/components/tripBuilder/AccountStep";
+import { TripTaste } from "@/components/tripBuilder/TripTaste";
+import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import {
   AgeStep,
   BandStep,
@@ -51,6 +58,7 @@ import {
 import { NIGHT, QUIZ_COLUMN, QuizHeader, fetchAhead, useReduceMotion } from "@/components/tripBuilder/quizParts";
 import { accountStep, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import { builtTrips, quizTrips, tripBody, tripMeasure, tripSave, tripStart, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
+import { tripOffer, type TripOffer } from "@/lib/tripBuilder/tripOffer";
 import { holdsQuiz } from "@/lib/tripBuilder/quizStorage";
 import { markReplaced } from "@/lib/tripReplaced";
 import { useQuiz } from "@/lib/tripBuilder/useQuiz";
@@ -150,7 +158,8 @@ function useTrips(quiz: Quiz | null, today: Date) {
  * Picking a trip saves it as their trip, with the app's own save, and opens it on the Trips tab. One trip each
  * (PLANNER.MAX_ITINERARIES): a trip they have already is saved over, after asking in Start a New Trip's words. With
  * more than one (an account from before the cap), the one the Trips tab lists first, as the api lists them: the
- * newest first, or the one whose menu the quiz was opened from (replace). saving: the trip being saved, or waited on.
+ * newest first, or the one whose menu the quiz was opened from (replace). In 1.7 that's a trip that is free or theirs
+ * already; one that is paid for is saved by useUnlock, with ask and save. saving: the trip being saved, or waited on.
  * done: these answers are done with (saved, or the one trip's Replace cancelled): the screen clears the quiz.
  * signedOut: the api turned their sign-in down, and they were signed out to sign in again, with this email; keep:
  * then saves the quiz on screen back to the phone, once the sign-out's clean-up has cleared it, if the copy there was
@@ -230,8 +239,10 @@ function usePickToSave({
     return list.length ? (id: string) => fresh.has(id) : () => true;
   };
 
-  const save = async (trip: QuizTrip, state: QuizState, over?: Itinerary, auto = false) => {
-    if (inFlight.current) return;
+  // spend: once the trip is saved, and before it opens, the paid trip it took is spent (useUnlock's). Says whether the
+  // trip was saved.
+  const save = async (trip: QuizTrip, state: QuizState, over?: Itinerary, auto = false, spend?: () => Promise<void>) => {
+    if (inFlight.current) return false;
     inFlight.current = true;
     setSaving(trip.key);
     let id: string;
@@ -242,7 +253,8 @@ function usePickToSave({
     } catch (e) {
       inFlight.current = false;
       landed(null);
-      return failed(e, state, auto);
+      await failed(e, state, auto);
+      return false;
     }
     landed(id);
     // Saved over as a whole: the trip's screen drops an edit it still held of the trip replaced (lib/tripReplaced).
@@ -258,15 +270,19 @@ function usePickToSave({
       who: state.who ?? "none",
       age: state.age ?? "none",
     });
+    await spend?.();
     // The quiz is closed under the trip, so Back from it is the Trips tab's own and never comes back into the quiz.
     if (open.current) router.dismissTo({ pathname: "/(app)/(tabs)/itinerary/[itineraryId]", params: { itineraryId: id } });
+    return true;
   };
 
   // The trip a pick saves over: the one whose menu the quiz came from, or the newest.
   const theirs = (list: Itinerary[]) => list.find((i) => i.id === replace) ?? list[0];
 
+  // Before a trip is saved, or paid for: a save of these answers still out is waited for and its trip opened; their
+  // trips are fetched if they aren't in; a trip of theirs is asked about first. go: on, with the trip it replaces.
   // auto: the one trip that fits, taken as picked with no tap (the screen's), behind its waiting screen.
-  const pick = async (trip: QuizTrip, state: QuizState, auto = false) => {
+  const ask = async (trip: QuizTrip, state: QuizState, auto: boolean, go: (over?: Itinerary) => void) => {
     if (saving || inFlight.current) return;
     setSaveError(null);
     // A save of this quiz's own still out (it was closed while that save went, and opened again): waited for, the
@@ -298,9 +314,9 @@ function usePickToSave({
       setSaving(null);
     }
     const over = mine;
-    if (!over) return save(trip, state, undefined, auto);
-    // Cancel keeps their trip. From a card, the cards stay; for the one trip, which has none, the quiz is closed,
-    // back to where they came from, and done with, as after a save: opened again, it is its first question.
+    if (!over) return go();
+    // Cancel keeps their trip. From a card, or a trip's taste, they stay; for the one trip saved by itself, the quiz is
+    // closed, back to where they came from, and done with, as after a save: opened again, it is its first question.
     Alert.alert("Start a New Trip?", `It replaces ${over.title || "My Trip"} and its places.`, [
       {
         text: "Cancel",
@@ -314,11 +330,207 @@ function usePickToSave({
             }
           : null),
       },
-      { text: "Continue", onPress: () => void save(trip, state, over, auto) },
+      { text: "Continue", onPress: () => go(over) },
     ]);
   };
+  const pick = (trip: QuizTrip, state: QuizState, auto = false) => ask(trip, state, auto, (over) => void save(trip, state, over, auto));
 
-  return { saving, saveError, pick, forget: () => setSaveError(null) };
+  return { saving, saveError, pick, ask, save, forget: () => setSaveError(null) };
+}
+
+// The paywall's words (the build plan's call 10; the owner can reword): one title, and what each product gives.
+const UNLOCK = "Unlock This Trip";
+const GIVES: Record<string, string> = {
+  [TRIP_PREMIUM_PRODUCT_ID]:
+    "Your trip, saved to Trips and yours to change. Premium is included: every place in the guide, and every trip feature.",
+  [TRIP_PRODUCT_ID]: "Your trip, saved to Trips and yours to change.",
+  [PREMIUM_PRODUCT_ID]: "Every place in the guide and every trip feature, this trip included.",
+};
+const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
+// The purchase provider's own words for a purchase granted that the account doesn't show yet (its UNCHECKED_MESSAGE).
+const WENT_THROUGH = "Your purchase went through. It shows here as soon as we can check your purchases.";
+// ponytail: a steady 2 s check, 15 times (30 s), for the payment service's answer to catch up with a grant; then the
+// went-through message, whose Try Again checks once more.
+const RECHECK_MS = 2000;
+const RECHECK_TRIES = 15;
+const NOTHING = { premium: false, paidTrips: 0 };
+
+/**
+ * An unlock under way, from the tap on the paywall's button: the trip and its answers, the trip it replaces, the spend
+ * id made at that tap, and what it asked to buy and when (productId null: nothing to buy). granted: bought, so nothing
+ * is bought again; saving: from here it is the save's.
+ */
+type Unlock = {
+  trip: QuizTrip;
+  state: QuizState;
+  over?: Itinerary;
+  spendId: string;
+  productId: string | null;
+  at: number;
+  granted?: boolean;
+  saving?: boolean;
+};
+
+/**
+ * A trip that is paid for (docs/plans/1.7-design.md, "The builder in the app"; the build plan's Task 9): its taste, the
+ * paywall, and the unlock, in a fixed order: Start a New Trip? over a trip they have, then the purchase (none for a
+ * paid trip not yet used), then the save over their trip, then the paid trip spent (a built trip only). The purchase is
+ * the provider's (lib/iap/PurchaseProvider): what came of it is read from it and from what the account owns.
+ */
+function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<typeof usePickToSave>, "ask" | "save">) {
+  const gate = useEntitlementGate(uid);
+  const { requestBuy, purchasingProductId, pendingProductId, error, lastGrant } = usePurchaseContext();
+  const [unlock, setUnlock] = useState<Unlock | null>(null);
+  // The same, as of the last change: one unlock at a time (B5), whatever has been drawn.
+  const live = useRef<Unlock | null>(null);
+  const set = (u: Unlock | null) => {
+    live.current = u;
+    setUnlock(u);
+  };
+  const [paywall, setPaywall] = useState(false);
+  const [waitedOut, setWaitedOut] = useState(false);
+  // What the account owns, as last known for sure. The provider empties it in the middle of a trip's purchase (B2):
+  // the offer on screen stays as it was, and nothing is decided on the empty answer.
+  const known = useRef<typeof NOTHING | null>(null);
+  if (!gate.loading && !gate.unknown) known.current = { premium: gate.premium, paidTrips: gate.paidTrips };
+  // A purchase of the product under way, at the App Store or waiting on the server (B14: a level, not a change).
+  const under = (productId: string | null) => !!productId && (purchasingProductId === productId || pendingProductId === productId);
+
+  // What keeping the trip costs: null while that isn't known (B1). Once its purchase is granted no price shows,
+  // whatever the account's answer still says (B13): the foot shows the purchase under way, or Try Again.
+  const offerOf = (trip: QuizTrip): TripOffer | null => {
+    const owned = gate.unknown ? null : known.current;
+    const offer = tripOffer(trip, owned ?? NOTHING);
+    return owned || offer.kind === "free" ? offer : null;
+  };
+  // Whether a trip shows its taste before it's saved: one that is paid for. null while that isn't known.
+  const tastes = (trip: QuizTrip) => {
+    const offer = offerOf(trip);
+    return offer ? offer.kind === "credit" || offer.kind === "buy" : gate.unknown || null;
+  };
+
+  const finish = async (u: Unlock) => {
+    const saving = { ...u, saving: true };
+    set(saving);
+    setPaywall(false);
+    // Spent once the trip is saved, never before (B3). One that isn't spent leaves the trip saved and opened: that
+    // only ever goes the buyer's way (the plan's call 3). The account is asked again either way.
+    const spend =
+      u.trip.kind === "built"
+        ? async () => {
+            try {
+              await client.entitlements!.spendTrip(u.spendId);
+            } catch (e) {
+              Sentry.captureException(e);
+            }
+            gate.recheck();
+          }
+        : undefined;
+    // Not saved: the paid trip stays on the account, and Unlock again is at no charge.
+    if (!(await save(u.trip, u.state, u.over, false, spend)) && live.current === saving) set(null);
+  };
+
+  const pay = (trip: QuizTrip, state: QuizState, offer: TripOffer, over: Itinerary | undefined, spendId: string) => {
+    if (live.current) return;
+    const productId = offer.kind === "buy" ? offer.productId : null;
+    const u = { trip, state, over, spendId, productId, at: Date.now() };
+    set(u);
+    setWaitedOut(false);
+    if (productId) requestBuy(productId);
+    else void finish(u);
+  };
+
+  // The paywall's button, or Unlock for a trip theirs already. Not while an unlock is under way, nor before what the
+  // account owns is known, nor while a purchase of the product is (B1, B5, B14). The spend id is made here.
+  const start = (trip: QuizTrip, state: QuizState) => {
+    const offer = offerOf(trip);
+    if (!offer || live.current || gate.loading || (offer.kind === "buy" && under(offer.productId))) return;
+    const spendId = randomUUID();
+    void ask(trip, state, false, (over) => pay(trip, state, offer, over, spendId));
+  };
+
+  // A tap on the taste, or its button: the paywall, or "Can't check your purchases" (B1, B7).
+  const open = (trip: QuizTrip, state: QuizState) => {
+    if (live.current || gate.loading) return;
+    const offer = offerOf(trip);
+    if (offer?.kind === "free" || offer?.kind === "owned") start(trip, state);
+    else setPaywall(true);
+  };
+
+  // What came of the purchase asked for (B13, B14). A grant later than the tap: bought, and nothing is bought again.
+  // Over with no grant (cancelled, waiting for approval, failed): the button is back, with the provider's message.
+  useEffect(() => {
+    const u = live.current;
+    if (!u?.productId || u.granted || u.saving) return;
+    if (lastGrant?.productId === u.productId && lastGrant.at > u.at) {
+      set({ ...u, granted: true });
+      setPaywall(false);
+    } else if (!under(u.productId)) set(null);
+  });
+  // Bought, and the account shows it: saved and spent with no other tap (B4).
+  useEffect(() => {
+    const u = live.current;
+    if (!u?.granted || u.saving || gate.loading || gate.unknown) return;
+    if (u.trip.kind === "built" ? gate.paidTrips > 0 : gate.premium) void finish(u);
+  });
+  // Till it does: asked again at a steady pace, then the went-through message (B13).
+  const waiting = !!unlock?.granted && !unlock.saving;
+  useEffect(() => {
+    if (!waiting) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (++tries <= RECHECK_TRIES) return gate.recheck();
+      clearInterval(timer);
+      setWaitedOut(true);
+    }, RECHECK_MS);
+    return () => clearInterval(timer);
+    // recheck is the same function for one account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
+
+  /** The taste's button and the line over it. saving: a save of the quiz's under way. */
+  const tasteFor = (trip: QuizTrip, state: QuizState, saving: boolean) => {
+    const offer = offerOf(trip);
+    const mine = unlock?.trip.key === trip.key ? unlock : null;
+    const product = mine?.productId ?? (offer?.kind === "buy" ? offer.productId : null);
+    // The provider's message for it (B14): a purchase waiting, held for approval, or another account's.
+    const said = error?.productId === product ? error.message : null;
+    const bought = !!mine?.granted && !mine.saving;
+    // Bought, and still not shown: Try Again only checks again.
+    const stuck = bought && (waitedOut || !!said);
+    const cantCheck = !mine?.granted && gate.unknown;
+    return {
+      offer,
+      onUnlock: () => open(trip, state),
+      busy: under(product) || (bought && !stuck),
+      held: saving || gate.loading,
+      message: said ?? (stuck ? WENT_THROUGH : cantCheck ? PURCHASE_CHECK_MESSAGE_SHORT : null),
+      onRetry: stuck || cantCheck ? gate.recheck : undefined,
+    };
+  };
+
+  /** The paywall (PremiumFeatureModal, from the builder): one price and one button, for what the trip needs. */
+  const paywallFor = (trip: QuizTrip, state: QuizState) => {
+    const offer = offerOf(trip);
+    const productId = offer?.kind === "buy" ? offer.productId : trip.kind === "built" ? TRIP_PRODUCT_ID : PREMIUM_PRODUCT_ID;
+    return (
+      <PremiumFeatureModal
+        visible={paywall}
+        onClose={() => setPaywall(false)}
+        onBuy={() => start(trip, state)}
+        from="builder"
+        productId={productId}
+        title={UNLOCK}
+        buyLabel={UNLOCK}
+        message={offer?.kind === "credit" ? PAID_UNUSED : GIVES[productId]}
+        paid={offer?.kind === "credit"}
+        unverified={!offer}
+        onRetry={gate.recheck}
+      />
+    );
+  };
+
+  return { tastes, tasteFor, paywallFor, unlocking: unlock !== null };
 }
 
 export default function BuildTripScreen() {
@@ -377,7 +589,7 @@ export default function BuildTripScreen() {
   // The one trip that fits is taken once for a set of answers (below); after a sign-in the api turned down, once
   // more as they sign in again.
   const tookOnly = useRef<QuizTrip[] | null>(null);
-  const { saving, saveError, pick, forget } = usePickToSave({
+  const { saving, saveError, pick, ask, save, forget } = usePickToSave({
     today,
     done: clear,
     signedOut: (email) => {
@@ -387,6 +599,7 @@ export default function BuildTripScreen() {
     keep,
     replace,
   });
+  const { tastes, tasteFor, paywallFor, unlocking } = useUnlock({ uid: session.status === "authed" ? session.uid : null, ask, save });
   // ...and what that came to is kept, so Back and a quiz opened again start from what was on screen. Signing in
   // on the account step is a change of session, not a tap: this is what moves the quiz on from it.
   useEffect(() => {
@@ -401,26 +614,37 @@ export default function BuildTripScreen() {
   const onPhoto = step === "break2";
 
   // One trip fits: there is nothing to choose, so the cards never show (owner, 2026-11-28: "showing that screen is
-  // confusing just skip the trip picking screen if theres only one trip"). The waiting screen stays up while it is
-  // taken as picked, the way a tap on its card takes it, asking first over a trip they have (the website skips its
-  // cards for one trip too: quiz.js 731). Once for a set of answers, which build one set of trips, kept: a failed
-  // save has Try Again (the waiting screen's). Held, as a tap is, while there's no signal, and taken once it's back.
+  // confusing just skip the trip picking screen if theres only one trip"). A trip that is paid for shows its taste.
+  // One that is free or theirs: the waiting screen stays up while it is taken as picked, the way a tap on its card
+  // takes it, asking first over a trip they have (the website skips its cards for one trip too: quiz.js 731). Once
+  // for a set of answers, which build one set of trips, kept: a failed save has Try Again (the waiting screen's). Held,
+  // as a tap is, while there's no signal, and taken once it's back. Till it's known which, the waiting screen.
   const only = trips?.length === 1 ? trips[0] : null;
-  const cards = only ? null : trips;
+  const onlyTastes = only ? tastes(only) : null;
+  // The trip whose taste is on screen: the one picked from its card (kept with the answers, so the quiz opens on it
+  // again), or the one trip that fits.
+  const tasted =
+    (step === "choice" && shown?.state.pick ? trips?.find((t) => t.key === shown.state.pick) : null) ?? (onlyTastes ? only : null);
+  const cards = only || tasted ? null : trips;
   useEffect(() => {
     if (step !== "choice" || !shown || !signedIn || offline || !only || tookOnly.current === trips) return;
+    // Only one free or theirs; not while it's unlocked by the taste.
+    if (onlyTastes !== false || unlocking) return;
     tookOnly.current = trips;
     void pick(only, shown.state, true);
     // pick and shown are made anew at every draw: this goes by the trips and by what holds a tap.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, trips, signedIn, offline]);
+  }, [step, trips, signedIn, offline, onlyTastes]);
   const retry = () => only && shown && void pick(only, shown.state, true);
 
   const onAnswer = (a: QuizAnswer) => {
-    // A trip picked from its card: saved, and opened in Trips. The cards only show once signed in.
+    // A trip picked from its card: saved, and opened in Trips, if it's free or theirs already; else its taste, kept with
+    // the answers. The cards only show once signed in.
     if (a.step === "choice") {
       const trip = trips?.find((t) => t.key === a.value);
-      if (trip && shown && signedIn) void pick(trip, shown.state);
+      if (!trip || !shown || !signedIn) return;
+      if (tastes(trip) === false) void pick(trip, shown.state);
+      else answer(a);
       return;
     }
     // Another start town: its finishes begin with "Somewhere else?" shut again, as on the website.
@@ -439,9 +663,14 @@ export default function BuildTripScreen() {
     startAgain();
   };
   // Back is the question before, so not on the first. None from the waiting screen (the trips being built, the
-  // build failed, or the one trip that fits being saved), and none while one is being saved.
+  // build failed, or the one trip that fits being saved), and none while one is being saved or unlocked. From the
+  // taste of a trip picked from its card: back to the cards.
   const onBack =
-    !quiz || !shown || step === "start" || (step === "choice" && !cards) || saving ? undefined : () => back(quiz.step, signedIn === true);
+    !quiz || !shown || step === "start" || (step === "choice" && !cards && !tasted) || saving || unlocking
+      ? undefined
+      : tasted && tasted !== only
+        ? () => answer({ step: "choice", value: null })
+        : () => back(quiz.step, signedIn === true);
   const held =
     step === "start"
       ? { open: allTowns, onOpen: () => setAllTowns(true) }
@@ -456,14 +685,21 @@ export default function BuildTripScreen() {
   return (
     // The pale page with white buttons on it, as the website's quiz is drawn; the status-bar inset is Screen's.
     // On the photo: its dark fill behind, and the clock in white.
-    <Screen padded={false} background={onPhoto ? NIGHT : tokens.colors.bgBase} {...(onPhoto ? { statusBarStyle: "light-content" as const } : null)}>
+    // The taste: the white page, as the guest's sample trip is drawn.
+    <Screen
+      padded={false}
+      background={onPhoto ? NIGHT : tasted ? tokens.colors.page : tokens.colors.bgBase}
+      {...(onPhoto ? { statusBarStyle: "light-content" as const } : null)}
+    >
       {/* First, so it is under the top row: laid over the whole screen, the clock's strip too. */}
       {shown && onPhoto ? <Break2Step state={shown.state} onAnswer={onAnswer} /> : null}
       {/* There from the start, Close with it, while the saved quiz and the sign-in are read. */}
       <QuizHeader progress={step ? QUIZ_PROGRESS[step] : 0} onBack={onBack} onClose={close} onPhoto={onPhoto} />
       {!shown ? (
         <LoadingState />
-      ) : onPhoto ? null : (
+      ) : onPhoto ? null : tasted ? (
+        <TripTaste trip={tasted} {...tasteFor(tasted, shown.state, saving !== null)} />
+      ) : (
         // The account step's form clear of the keyboard, as the login screen keeps its own: the page shrinks to
         // above it and scrolls, a tap on a button with the keyboard up is the button's, and a drag down puts the
         // keyboard away.
@@ -506,6 +742,7 @@ export default function BuildTripScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       )}
+      {shown && tasted ? paywallFor(tasted, shown.state) : null}
     </Screen>
   );
 }

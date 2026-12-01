@@ -25,6 +25,8 @@ type PremiumFeatureModalProps = {
   productId?: string;
   from: "place" | "trip" | "new_trip" | "map" | "builder";
   buyLabel?: string;
+  // Paid for already (the builder's paid trip not yet used): nothing is sold, so no price and no paywall_shown.
+  paid?: boolean;
 };
 
 export function PremiumFeatureModal({
@@ -38,6 +40,7 @@ export function PremiumFeatureModal({
   productId = PREMIUM_PRODUCT_ID,
   from,
   buyLabel = "Unlock Trip Planning",
+  paid = false,
 }: PremiumFeatureModalProps) {
   // The Unlock button used to close this modal and then buy. Two things hid every outcome:
 // StoreKit shows no sheet at all when the Apple ID already owns the product — it just
@@ -49,18 +52,18 @@ export function PremiumFeatureModal({
   const { purchasingProductId, pendingProductId, error: purchaseError, prices } = usePurchaseContext();
   const wide = useWideSheet("dialog");
   const busy = purchasingProductId === productId || pendingProductId === productId;
-  // The "can't check" card is no paywall: nothing is offered.
-  const paywall = visible && !unverified;
+  // The "can't check" card is no paywall: nothing is offered. Nor is one for what's paid for.
+  const paywall = visible && !unverified && !paid;
   useEffect(() => {
     if (paywall) logEvent("paywall_shown", { from, product: productId });
   }, [paywall]); // eslint-disable-line react-hooks/exhaustive-deps
   // The store's own price, when it has answered; the button works without it.
-  const price = prices[productId];
+  const price = paid ? undefined : prices[productId];
 
   return (
     <Modal visible={visible} transparent animationType={wide?.animation ?? "fade"}>
       <SafeAreaView edges={["left", "right"]} style={[styles.overlay, wide?.overlay]}>
-        <View style={[styles.wrapper, wide && { margin: 0 }, wide?.card]}>
+        <View testID="paywall" style={[styles.wrapper, wide && { margin: 0 }, wide?.card]}>
           <CardShell status="basic" style={[styles.card, wide && WIDE_CORNERS]}>
             <TouchableOpacity style={styles.closeButton} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <X color={tokens.colors.text2} size={22} />

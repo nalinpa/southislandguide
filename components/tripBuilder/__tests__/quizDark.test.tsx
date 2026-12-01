@@ -32,6 +32,12 @@ jest.mock("lucide-react-native", () => {
 // The form is the engine's sign-in, the login screen's, checked in dark with it: here, the step's own words.
 jest.mock("@/components/auth/SignInForm", () => ({ SignInForm: () => null }));
 jest.mock("@/lib/hooks/useAuthForm", () => ({ useAuthForm: () => ({ mode: "signup" }) }));
+// The taste of a trip (1.7): the store's price, the app's places (none here), and the day's drives (the engine's).
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => ({ prices: { kiwiguide_trip_premium: "$25.00" } }) }));
+jest.mock("@/lib/hooks/usePlaceLookup", () => ({
+  usePlaceLookup: () => ({ places: () => undefined, list: [], ready: true, count: 0, err: "", refresh: () => {} }),
+}));
+jest.mock("@/components/itinerary/DriveBlock", () => ({ DriveBlock: () => null }));
 
 import React from "react";
 import { StyleSheet, View } from "react-native";
@@ -53,6 +59,7 @@ const { tokens } = require("@/lib/ui/tokens");
 const Q = require("@/components/tripBuilder/QuizSteps");
 const { QuizHeader } = require("@/components/tripBuilder/quizParts");
 const { AccountStep } = require("@/components/tripBuilder/AccountStep");
+const { TripTaste } = require("@/components/tripBuilder/TripTaste");
 const { blankQuiz } = require("@/lib/tripBuilder/quizFlow");
 const { quizTrips } = require("@/lib/tripBuilder/quizTrips");
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -173,6 +180,24 @@ describe("the quiz in dark", () => {
     );
 
     expect(lightColours(view.toJSON())).toEqual([]);
+  });
+
+  // 1.7: the taste of a trip not paid for yet, on a phone and on a wide screen: its button and a message under the
+  // trip, and a purchase under way.
+  it("draws a trip's taste in dark colours only, on a phone and on a wide screen", async () => {
+    const trips = quizTrips(ALL, TODAY);
+    expect(trips.length).toBeGreaterThan(0);
+    for (const wide of [false, true]) {
+      require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
+      for (const props of [{ message: "Couldn't start purchase. Please try again." }, { busy: true }]) {
+        const view = await render(
+          <TripTaste trip={trips[0]} offer={{ kind: "buy", productId: "kiwiguide_trip_premium" }} onUnlock={noop} {...props} />,
+        );
+        expect(view.getAllByText(/Day 1/).length).toBeGreaterThan(0);
+        expect(lightColours(view.toJSON())).toEqual([]);
+        await view.unmount();
+      }
+    }
   });
 
   // Each of the website's swipe cards for every month, in case one has a look of its own.

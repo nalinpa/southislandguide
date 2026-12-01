@@ -24,12 +24,14 @@ type Props = {
   places: PlaceLookup;
   /** A place's kind icon, as its map pin draws it. */
   iconFor: (siteId: string) => ComponentType<{ color: string; size: number }>;
+  /** A tap on a stop, in place of opening its place (the builder's taste, where any tap asks to unlock). */
+  onTap?: () => void;
 };
 
 // The open Duo's day side for a guest: one day of the suggested trip, read-only. The same
 // heading and blocks as the signed-in day (ItineraryDetailView), on the same slot scale from the
 // day's first stop (no hour grid), with nothing to drag or edit; a tap opens the place.
-export function GuestDayView({ days, index, places, iconFor }: Props) {
+export function GuestDayView({ days, index, places, iconFor, onTap }: Props) {
   const insets = useSafeAreaInsets();
   const day = days[index];
   const items = day?.items ?? [];
@@ -97,7 +99,7 @@ export function GuestDayView({ days, index, places, iconFor }: Props) {
                   onDrop={() => item.slotIndex ?? 0}
                   onDragStart={() => {}}
                   onDragEnd={() => {}}
-                  onEdit={() => router.push(`/(app)/(tabs)/sites/${item.siteId}`)}
+                  onEdit={() => (onTap ? onTap() : router.push(`/(app)/(tabs)/sites/${item.siteId}`))}
                 />
                 {legAfter.has(item.id) ? renderLeg(legAfter.get(item.id)!) : null}
               </Fragment>

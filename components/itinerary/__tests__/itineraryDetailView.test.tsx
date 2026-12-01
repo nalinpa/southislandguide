@@ -368,6 +368,16 @@ describe("the trip", () => {
     expect(view.getByText("1 Oct — 3 Oct · 3 days")).toBeTruthy();
   });
 
+  // The Trips tab's Build My Trip (1.7, decision 8): above the trip's name, in the trip view.
+  it("shows what it's given above the trip's name", async () => {
+    const { Text } = require("react-native");
+    const view = await openTripView({ header: <Text>Build My Trip</Text> });
+
+    const words = view.getAllByText(/./).map((n: any) => [n.props.children].flat().join(""));
+    expect(words.indexOf("Build My Trip")).toBeGreaterThanOrEqual(0);
+    expect(words.indexOf("Build My Trip")).toBeLessThan(words.indexOf("Hot Pools Weekend"));
+  });
+
   it("leaves the name off the day timeline", async () => {
     const view = await openTrip();
     expect(view.queryByText("Hot Pools Weekend")).toBeNull();

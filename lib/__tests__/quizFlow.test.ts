@@ -79,6 +79,11 @@ describe("an answer", () => {
     expect(PICKED).toEqual({ state: { ...ON_CARDS.state, pick: "trip-a" }, step: "choice" });
   });
 
+  // 1.7: the pick is the trip whose taste is on screen; Back from it lets the pick go, back to the cards.
+  it("lets the picked trip go, staying on the cards", () => {
+    expect(answerQuiz(PICKED.state, { step: "choice", value: null })).toEqual({ state: { ...PICKED.state, pick: null }, step: "choice" });
+  });
+
   it("is kept in the website's shape, so the copied logic reads the builder's answers from it", () => {
     const { state } = after(ANSWERS);
     expect(state).toEqual({

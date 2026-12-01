@@ -7,7 +7,7 @@
 // track of which tab it's on. See TASKS.md for the bug this fixed: the old
 // router.push/replace-based auto-redirect could leave the tab stuck showing
 // a permanent loading state after navigating away and back.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, AppState, Alert, Modal, PanResponder, type ScrollViewInstance } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
@@ -100,9 +100,11 @@ export type ItineraryDetailViewProps = {
   tripId: string;
   jumpToDay?: string;
   jumpToSlot?: string;
+  /** Above the trip's name in the trip view (the Trips tab's Build My Trip). */
+  header?: ReactNode;
 };
 
-export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: ItineraryDetailViewProps) {
+export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: ItineraryDetailViewProps) {
   const { itineraries, loading, error, refetch, saveItinerary, deleteItinerary } = useItineraries();
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
@@ -914,6 +916,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot }: Itinerary
               startFrom={startFrom}
               imageFor={imageForArea}
               onOpenDay={handleOpenDay}
+              header={header}
               wide={wide}
               selectedDay={localTrip.days.findIndex((d) => d.id === activeDay?.id)}
               onSelectDay={(n) => handleSwitchDay(localTrip.days[n].id)}

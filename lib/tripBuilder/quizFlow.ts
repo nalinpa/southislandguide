@@ -64,8 +64,8 @@ export type QuizAnswer =
   // the swipe cards, once the last one is answered (the copied deckAnswers gives the two lists)
   | { step: "into"; value: { into: string[]; activities: string[] } }
   | { step: "food"; value: boolean }
-  // the picked trip's key, once it is saved (the screen's): the trip saved last
-  | { step: "choice"; value: string };
+  // a trip picked whose taste is on screen (1.7: one that has to be paid for first); null, back to the cards
+  | { step: "choice"; value: string | null };
 /** Every step that takes an answer, and the account step (left by signing in: accountStep). */
 export type QuizStep = QuizAnswer["step"] | "account";
 /** The quiz: its answers and the step it is on. */
@@ -136,7 +136,7 @@ export function answerQuiz(st: QuizState, a: QuizAnswer): Quiz {
       // in only passes through (accountStep)
       return { state: { ...st, food: a.value, pick: null }, step: "account" };
     case "choice":
-      // the cards are the last step: the screen saves the trip and opens it in Trips
+      // the cards are the last step: the screen saves a trip picked (or shows its taste, kept here) and opens it in Trips
       return { state: { ...st, pick: a.value }, step: "choice" };
   }
 }

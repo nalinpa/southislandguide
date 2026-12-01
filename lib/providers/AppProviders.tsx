@@ -41,8 +41,8 @@ export const queryClient = new QueryClient({
 const PLACE_LIST_KEY = ["southislandguide", "locations"];
 queryClient.setQueryDefaults(PLACE_LIST_KEY, { staleTime: 1000 * 60 * 60 * 24 });
 
-// What was unlocked when those places were fetched (lib/hooks/useEntitlementGate.ts writes it). It comes from no
-// request, so nothing may fetch it: a failed query isn't saved, and the next launch would download every place again.
+// What was unlocked when those places were fetched (lib/hooks/useEntitlementGate.ts writes it). Nothing may fetch it:
+// it comes from no request.
 queryClient.setQueryDefaults(["southislandguide", "unlockKey"], { queryFn: skipToken });
 
 // Offline as the trip screens already judge it (CreateItineraryModal, AddToTripModal).

@@ -115,7 +115,8 @@ describe.each(KEPT)("%s", (_label, queryKey, data) => {
     const saved = await save();
 
     expect(savedKeys(saved)).toEqual([queryKey]);
-    expect(saved).not.toMatch(/503|ApiError|own words|own answer/);
+    // The error's own fields, not just its number: the saved times can hold "503" by chance.
+    expect(saved).not.toMatch(/"status":503|ApiError|own words|own answer/);
     const { state } = JSON.parse(saved).clientState.queries[0];
     expect(state).toMatchObject({ data, error: null, fetchFailureReason: null, isInvalidated: true });
   });
@@ -221,7 +222,8 @@ describe("trips and saved places", () => {
     const saved = await save();
 
     expect(savedKeys(saved)).toEqual([TRIPS]);
-    expect(saved).not.toMatch(/503|ApiError|own words|own answer/);
+    expect(saved).not.toMatch(/"status":503|ApiError|own words|own answer/);
+    expect(JSON.parse(saved).clientState.queries[0].state).toMatchObject({ error: null, fetchFailureReason: null });
   });
 
   it("a query that never had data isn't saved", async () => {

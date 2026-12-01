@@ -98,8 +98,7 @@ describe("the place list", () => {
 });
 
 // The gate's last unlock state, and whose places are saved (lib/hooks/useEntitlementGate.ts), are kept in the cache but
-// come from no request. A refetch would fail, and a failed query isn't saved: the next launch would download every
-// place again, or lock what this account had opened.
+// come from no request, so nothing may fetch them.
 describe.each([
   ["the saved unlock state", ["southislandguide", "unlockKey"]],
   ["whose places are saved", ["southislandguide", "unlockKey", "account"]],

@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { router } from "expo-router";
 import { useIAP, ErrorCode, getAvailablePurchases, getUserFriendlyErrorMessage, type Purchase } from "expo-iap";
-import { useQueryClient } from "@tanstack/react-query";
+import { hashKey, useIsRestoring, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@blacksands/client";
 import * as Sentry from "@sentry/react-native";
 
@@ -27,6 +27,15 @@ const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
 const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
 const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
 const UNCHECKED_MESSAGE = "Your purchase went through. It shows here as soon as we can check your purchases.";
+const TAKING_LONGER_MESSAGE =
+  "Your purchase went through but is taking longer than usual to unlock. Check back shortly, or use Restore Purchases in Account.";
+const APPROVAL_MESSAGE = "Your purchase is waiting for someone to approve it. It unlocks once they do.";
+// ponytail: 3 more tries at 2, 4 and 8 s, then one each time the app comes back with none. Prices
+// only show what a purchase costs; StoreKit's own sheet still has the price.
+const PRICE_RETRIES = 3;
+const PRICE_RETRY_MS = 2000;
+// A check for one account, answered once another is signed in: never kept, and not tried again.
+const ACCOUNT_CHANGED = new Error("Another account is signed in");
 export const UID_MISMATCH_MESSAGE = `This purchase is linked to another Kiwi Guide account, or one that's been deleted. Sign in with that account, or email ${SUPPORT_EMAIL} and we'll move it to this one.`;
 
 const transactionIdOf = (purchase: Purchase) => purchase.transactionId ?? purchase.id;
@@ -88,7 +97,11 @@ async function registerAndFinish(purchase: Purchase, finishTransaction: FinishTr
       },
     );
   try {
-    const { granted } = await registerTransaction(transactionIdOf(purchase));
+    const answer = await registerTransaction(transactionIdOf(purchase));
+    // @blacksands/client answers undefined for a 200 that isn't JSON (a hotel's Wi-Fi sign-in page,
+    // say). Nothing is known, so it's left for another go.
+    if (!answer) return { status: "failed", error: new Error("register gave no answer"), finished: false };
+    const { granted } = answer;
     return { status: granted ? "granted" : "pending", finished: (granted || !isTrip) && (await finish()) };
   } catch (error) {
     if (!isFinalRejection(error)) return { status: "failed", error, finished: false };
@@ -117,7 +130,19 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [purchasingProductId, setPurchasingProductId] = useState<string | null>(null);
   const [pendingProductId, setPendingProductId] = useState<string | null>(null);
-  const [error, setError] = useState<{ productId: string; message: string } | null>(null);
+  // forUid: the account a message is about, for one that stops being true (see the effects below).
+  const [error, setError] = useState<{ productId: string; message: string; forUid?: string } | null>(null);
+  // The saved cache comes back from the phone as the app opens (AppProviders). A purchase delivered
+  // before then waits: its count would be read from nothing, and an answer emptied before the
+  // restore would be put back by it.
+  const isRestoring = useIsRestoring();
+  const [cacheRestored] = useState(() => {
+    let restored!: () => void;
+    return { promise: new Promise<void>((resolve) => (restored = resolve)), restored };
+  });
+  useEffect(() => {
+    if (!isRestoring) cacheRestored.restored();
+  }, [isRestoring, cacheRestored]);
   // expo-iap can deliver the same transaction twice for one purchase (its own purchaseToken-based
   // dedup misses this because Apple re-signs a fresh purchaseToken per delivery path — requestPurchase's
   // return value vs its native purchaseUpdatedListener). Guard on transactionId ourselves; cleared in
@@ -145,12 +170,25 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   // wait for signal. Tried as often as a screen's own check. Says whether a fresh answer came.
   async function refreshOwned(forUid: string): Promise<boolean> {
     const queryKey = entitlementsKey(forUid);
-    // It would be the new account's answer, under this one's key. After a grant, the caller forgets
-    // the old one (forgetOwned), so it's asked for if they come back.
-    if (auth.currentUser?.uid !== forUid) return false;
+    // Dropped even if another account is in by now: landing after a grant's forgetOwned, a check
+    // from before it would put the old count back.
     void queryClient.cancelQueries({ queryKey }, { silent: true, revert: false });
+    // Another account's answer would go under this one's key. So it's checked at every try, and
+    // again when it's answered, and with another account in it's never asked. After a grant, the
+    // caller forgets the old one (forgetOwned), so it's asked for if they come back.
+    const ownAnswer = async () => {
+      if (auth.currentUser?.uid !== forUid) throw ACCOUNT_CHANGED;
+      const answer = await client.entitlements!.list();
+      if (auth.currentUser?.uid !== forUid) throw ACCOUNT_CHANGED;
+      return answer;
+    };
     return queryClient
-      .fetchQuery({ queryKey, queryFn: () => client.entitlements!.list(), staleTime: 0, retry: 3 })
+      .fetchQuery({
+        queryKey,
+        queryFn: ownAnswer,
+        staleTime: 0,
+        retry: (failures, e) => e !== ACCOUNT_CHANGED && failures < 3,
+      })
       .then(
         () => true,
         () => false,
@@ -181,13 +219,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       stopWaiting(productId);
       // Silently dropping back to the Buy card here reads as "the purchase failed". Restore
       // can't find a trip, so that one says to reopen the app.
-      setError({
-        productId,
-        message:
-          productId === TRIP_PRODUCT_ID
-            ? PENDING_MESSAGE
-            : "Your purchase went through but is taking longer than usual to unlock. Check back shortly, or use Restore Purchases in Account.",
-      });
+      setError(
+        productId === TRIP_PRODUCT_ID
+          ? { productId, message: PENDING_MESSAGE }
+          : { productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid },
+      );
       return;
     }
     const timeout = setTimeout(async () => {
@@ -222,7 +258,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       // StoreKit can deliver a purchase as the app opens, before Firebase has restored the
       // session. Register (its getToken waits too) speaks for whoever is signed in by then, so
       // it's their entitlements that change: this render's uid may still be null.
-      await auth.authStateReady();
+      await Promise.all([auth.authStateReady(), cacheRestored.promise]);
       const buyerUid = auth.currentUser?.uid;
       if (!buyerUid) {
         stopWaiting(productId);
@@ -253,8 +289,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         const answered = await refreshOwned(buyerUid);
         if (!answered) forgetOwned(buyerUid);
         stopWaiting(productId);
-        // After stopWaiting: the pending banner would hide it.
-        if (!answered) setError({ productId, message: UNCHECKED_MESSAGE });
+        // After stopWaiting: the pending banner would hide it. Not once another account is in: it's
+        // about the buyer's purchase (and taken back if the account changes later, below).
+        if (!answered && auth.currentUser?.uid === buyerUid) {
+          setError({ productId, message: UNCHECKED_MESSAGE, forUid: buyerUid });
+        }
       } else if (outcome.status === "pending") {
         setError(null);
         setPendingProductId(productId);
@@ -275,6 +314,12 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         if (e instanceof ApiError && e.status !== 401 && e.status >= 400 && e.status < 500) Sentry.captureException(e);
         setError({ productId, message: PENDING_MESSAGE });
       }
+    } catch (e) {
+      // Nothing anyone planned for (sign-in's restore failing, say). Nothing more is finished: it's
+      // left for the sign-in retry or the next launch, and it mustn't keep showing as under way.
+      Sentry.captureException(e);
+      stopWaiting(productId);
+      setError({ productId, message: PENDING_MESSAGE });
     } finally {
       inFlightTransactionIdsRef.current.delete(txId);
     }
@@ -286,8 +331,15 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     },
     onPurchaseError: (err) => {
       setPurchasingProductId(null);
-      // Not errors, and requestBuy's own rejection says what there is to say.
-      if (err.code === ErrorCode.UserCancelled || err.code === ErrorCode.DeferredPayment) return;
+      // Ask to Buy is still that tap's purchase, delivered once it's approved.
+      if (err.code !== ErrorCode.DeferredPayment) tripsAtBuyRef.current = null;
+      if (err.code === ErrorCode.UserCancelled) return;
+      // Not an error. Said here too: requestBuy's rejection may not come, and told nothing they'd
+      // ask again, and a parent could approve two trips.
+      if (err.code === ErrorCode.DeferredPayment) {
+        if (purchasingProductId) setError({ productId: purchasingProductId, message: APPROVAL_MESSAGE });
+        return;
+      }
       // A real store failure used to be stored and never reported, and (off the place page)
       // never rendered either. Report it.
       Sentry.captureMessage(`iap purchase error: ${err.code}`, "error");
@@ -299,16 +351,56 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const productsRef = useRef(products);
   productsRef.current = products;
 
+  // Asked again a few times if the store can't answer, and once more whenever the app comes back
+  // without them.
   useEffect(() => {
-    if (connected) fetchProducts({ skus: [...PREMIUM_PRODUCT_IDS, TRIP_PRODUCT_ID], type: "in-app" }).catch(() => {});
+    if (!connected) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    const ask = (tries: number) =>
+      fetchProducts({ skus: [...PREMIUM_PRODUCT_IDS, TRIP_PRODUCT_ID], type: "in-app" }).catch(() => {
+        if (!gone && tries < PRICE_RETRIES) retry = setTimeout(() => ask(tries + 1), PRICE_RETRY_MS * 2 ** tries);
+      });
+    ask(0);
+    const back = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || productsRef.current.length > 0) return;
+      clearTimeout(retry);
+      ask(PRICE_RETRIES);
+    });
+    return () => {
+      gone = true;
+      clearTimeout(retry);
+      back.remove();
+    };
   }, [connected, fetchProducts]);
 
   // StoreKit delivers an unfinished purchase again only at the next launch, but someone told to
   // sign in with another account has just done it. Register what's still unfinished for them now.
+  // A count from a Buy tap, or a message about the last account's purchase, isn't this one's.
   useEffect(() => {
+    tripsAtBuyRef.current = null;
+    setError((current) => (current?.forUid && current.forUid !== uid ? null : current));
     if (uid) unfinishedRef.current.forEach((purchase) => void completePurchase(purchase));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
+
+  // A fresh answer for the account: "went through" has shown, and "taking longer" has once the
+  // product is in it.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "success") return;
+        const owned = event.query.state.data as Entitlements | undefined;
+        setError((current) =>
+          current?.forUid &&
+          event.query.queryHash === hashKey(entitlementsKey(current.forUid)) &&
+          (current.message === UNCHECKED_MESSAGE || !!owned?.entitlements?.some((e) => e.productId === current.productId))
+            ? null
+            : current,
+        );
+      }),
+    [queryClient],
+  );
 
   const value = useMemo<PurchaseContextValue>(
     () => ({
@@ -316,7 +408,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       prices: Object.fromEntries(products.map((p) => [p.id, p.displayPrice])),
       purchasingProductId,
       pendingProductId,
-      error,
+      error: error && { productId: error.productId, message: error.message },
       requestBuy: (productId: string) => {
         // What's bought is given to an account (server-side, synced across devices), so a guest
         // has to sign in first.
@@ -339,13 +431,15 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
             // Some rejections (not connected, Android — this request only sets `apple`, etc.) never
             // reach onPurchaseError, so clear state here or the button stays disabled forever.
             setPurchasingProductId(null);
+            // Nothing was bought, so the count isn't for anything. Ask to Buy's is: it's delivered later.
+            if (e?.code !== ErrorCode.DeferredPayment) tripsAtBuyRef.current = null;
             // expo-iap rejects for every failed purchase as well as firing onPurchaseError, and a
             // dismissed StoreKit sheet counts as one. That is not an error: say nothing.
             if (e?.code === ErrorCode.UserCancelled) return;
             // Ask to Buy: it's delivered once a parent approves it. Told to try again, they'd be
             // asked to approve, and pay for, a second trip.
             if (e?.code === ErrorCode.DeferredPayment) {
-              setError({ productId, message: "Your purchase is waiting for someone to approve it. It unlocks once they do." });
+              setError({ productId, message: APPROVAL_MESSAGE });
               return;
             }
             Sentry.captureException(e, { tags: { iap_error_code: String(e?.code) } });
@@ -359,6 +453,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         let mismatch = false;
         // One bad purchase mustn't stop the rest restoring: registerAndFinish never throws.
         for (const purchase of purchases) {
+          // Being registered by a purchase or its poll right now: left to that, and not a failure.
+          if (inFlightTransactionIdsRef.current.has(transactionIdOf(purchase))) continue;
           const outcome = await registerAndFinish(purchase, finishTransaction);
           if (outcome.finished) unfinishedRef.current.delete(transactionIdOf(purchase));
           if (outcome.status === "granted") restored += 1;

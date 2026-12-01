@@ -874,8 +874,19 @@ describe("isSiteLocked", () => {
     expect((await lockedFor(owns(TRIP_PREMIUM_PRODUCT_ID)))(site())).toBe(false);
   });
 
-  it("doesn't lock a premium place the api already sent in full when purchases can't be checked", async () => {
-    expect((await lockedWhenUnknown())(site())).toBe(false);
+  // Handed the phone's own copy of the place, as the gate has left it: unmarked only when the phone's record says it was
+  // fetched for this account. With no record, the gate marks it as maybe another account's, and it locks.
+  it.each([
+    ["the phone's record says it was fetched for this account", "user-1", false],
+    ["there's no record of whose it is", undefined, true],
+  ])("a premium place the api already sent in full, when purchases can't be checked: %s", async (_label, record, locked) => {
+    mockApi.entitlements.list.mockRejectedValue(new Error("commerce is down"));
+    const client = phone();
+    if (record) client.setQueryData([...UNLOCK_KEY, "account"], record);
+    const { result } = await mountGate(client);
+    await waitFor(() => expect(result.current.unknown).toBe(true));
+
+    expect(result.current.isSiteLocked(client.getQueryData<Site>(PLACE_PAGE)!)).toBe(locked);
   });
 
   it("still locks a teaser when purchases can't be checked", async () => {

@@ -16,6 +16,10 @@
  * instead of duplicating them. A slug change therefore creates a NEW doc and
  * leaves the old one behind — delete it by hand if you rename.
  *
+ * A replaced place keeps its isPremium. A new place has none, so it's free, and the
+ * summary says so: after switch-on day run node scripts/mark-premium.js --check, then
+ * --apply on the owner's word, to mark it.
+ *
  * After --apply it drops the api's 14-day copy of the place list, or the app keeps
  * showing the old places (clear-places-cache.js). After an edit in the Firebase
  * console, drop it by hand: node scripts/clear-places-cache.js, or from enginev1/api
@@ -64,6 +68,19 @@ function toDocs(places, live) {
     }
     return d;
   });
+}
+
+// The lines printed before a write: docs against the ids that already have a doc.
+function summary(docs, existing) {
+  const updates = docs.filter((d) => existing.has(d.id)).length;
+  const rated = docs.filter((d) => d.ratingCount !== undefined).map((d) => d.id);
+  return [
+    `  new:      ${docs.length - updates}`,
+    `  replace:  ${updates}`,
+    ...(rated.length ? [`  ratings kept: ${rated.join(", ")}`] : []),
+    // A new place has no isPremium to carry over. --check, not --apply: harmless on any day.
+    ...(docs.length > updates ? ["  new places have no isPremium, so they're free: after switch-on day run node scripts/mark-premium.js --check"] : []),
+  ];
 }
 
 async function main() {
@@ -123,14 +140,10 @@ async function main() {
   const live = new Map(snaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
   const existing = new Set(live.keys());
   const docs = toDocs(places, live);
-  const rated = docs.filter((d) => d.ratingCount !== undefined).map((d) => d.id);
-  const updates = docs.filter((d) => existing.has(d.id)).length;
 
   console.log(`${apply ? "APPLY" : "DRY RUN"} → ${EXPECTED_PROJECT}/${COLLECTION}`);
   console.log(`  source:   ${path.relative(process.cwd(), file)} (${docs.length} places)`);
-  console.log(`  new:      ${docs.length - updates}`);
-  console.log(`  replace:  ${updates}`);
-  if (rated.length) console.log(`  ratings kept: ${rated.join(", ")}`);
+  for (const line of summary(docs, existing)) console.log(line);
 
   if (!apply) {
     console.log("\nNothing written. Re-run with --apply.");
@@ -150,4 +163,4 @@ if (require.main === module) {
     process.exit(1);
   });
 }
-module.exports = { toDocs };
+module.exports = { toDocs, summary };

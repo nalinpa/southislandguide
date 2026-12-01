@@ -3,6 +3,9 @@
 // Fetches the live place list once (a KV cache: no Firestore reads) for each stop's
 // area, category and thumbnail.
 // Also writes the trip builder's data (builder-data.json) and its timing code (pack.js) beside it.
+// Once places are premium the public list cuts them down (no opening hours, no durations), so it
+// refuses, writing nothing, unless KIWI_ID_TOKEN holds the Firebase ID token of an account that
+// owns Premium, or an admin's: it's sent as a bearer token and never printed.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +14,7 @@ import { build } from "esbuild";
 import { ITINERARY_TEMPLATES } from "../lib/itineraryTemplates.ts";
 import { slotIndexToTimeLabel, slotsToDurationLabel } from "../lib/utils/slotLabels.ts";
 import { areaName } from "../lib/areaNames.ts";
+import { isTeaser } from "./lib/teaser.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -29,9 +33,12 @@ try {
 const { builderData, sourceHash, sourceFiles, fallbackOf } = builderMod;
 
 const out = process.argv[2] ?? "../kiwiguide-site/public/plan/trips.json";
-const res = await fetch("https://api.blacksands.app/v1/southislandguide/locations");
-if (!res.ok) throw new Error(`places list: HTTP ${res.status}`);
+const token = process.env.KIWI_ID_TOKEN;
+const res = await fetch("https://api.blacksands.app/v1/southislandguide/locations", token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+if (!res.ok) throw new Error(`places list: HTTP ${res.status}${token ? " (an ID token lasts an hour: is KIWI_ID_TOKEN current?)" : ""}`);
 const places = new Map((await res.json()).data.locations.map((p) => [p.id, p]));
+const cut = [...places.values()].filter(isTeaser).length;
+if (cut) throw new Error(`${cut} premium places came back cut down, without opening hours or durations: nothing written. Set KIWI_ID_TOKEN to the ID token of an account that owns Premium, or an admin's, and run again.`);
 
 const missing = [];
 const trips = ITINERARY_TEMPLATES.map((t) => {

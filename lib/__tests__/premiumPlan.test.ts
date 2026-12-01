@@ -2,10 +2,13 @@
 // which places are free and which premium, and which stops of a free trip would be locked
 // (design call 17). mark-premium's run writes only isPremium, only where it changes, after
 // printing what it will change, and nothing at all when a free trip would be blocked; it runs
-// here against a stand-in database, never Firestore. upload-places keeps what it set.
+// here against a stand-in database, never Firestore. upload-places keeps what it set, and says
+// when it writes new places (free until marked). isTeaser is how export-site-trips.mjs tells
+// that the api cut a premium place down, so it can refuse to write a builder file without hours.
 import { planPremium } from "../../scripts/lib/premiumPlan";
+import { isTeaser } from "../../scripts/lib/teaser";
 import { run } from "../../scripts/mark-premium";
-import { toDocs } from "../../scripts/upload-places";
+import { summary, toDocs } from "../../scripts/upload-places";
 
 const FREE = { areas: ["christchurch"], places: [] as string[] };
 
@@ -16,6 +19,9 @@ const LIVE = [
   { id: "larnach", area: "dunedin", isPremium: true }, // premium already: no change
   { id: "tunnel-beach", area: "dunedin", isPremium: false }, // to premium
 ];
+
+// The Christchurch places and 501 Queenstown ones with no isPremium yet: 501 to write.
+const MANY = [{ id: "gardens", area: "christchurch" }, { id: "gondola", area: "christchurch" }, ...Array.from({ length: 501 }, (_, i) => ({ id: `qt-${i}`, area: "queenstown" }))];
 
 const trip = (key: string, siteIds: string[], free?: boolean) => ({ key, ...(free ? { free } : {}), days: [{ items: siteIds.map((siteId) => ({ siteId })) }] });
 const TEMPLATES = [trip("cc-day", ["gardens", "gondola"], true), trip("qt-day", ["fergburger", "gardens"])];
@@ -51,9 +57,10 @@ describe("planPremium", () => {
 });
 
 // A Firestore stand-in with only what the write may use: batch().update(). A set() (which
-// replaces the whole doc) or a write outside a batch throws.
-function standIn(events: unknown[]) {
+// replaces the whole doc) or a write outside a batch throws. failOn: the commit (1-based) that fails.
+function standIn(events: unknown[], failOn = 0) {
   const writes: [string, unknown][] = [];
+  let commits = 0;
   const db = {
     writes,
     collection: (name: string) => ({ doc: (id: string) => `${name}/${id}` }),
@@ -62,6 +69,7 @@ function standIn(events: unknown[]) {
       return {
         update: (ref: string, data: unknown) => ops.push([ref, data]),
         commit: async () => {
+          if (++commits === failOn) throw new Error("DEADLINE_EXCEEDED");
           events.push("commit");
           writes.push(...ops);
         },
@@ -71,8 +79,8 @@ function standIn(events: unknown[]) {
   return db;
 }
 
-function setup(events: unknown[] = []) {
-  const db = standIn(events);
+function setup(events: unknown[] = [], failOn = 0) {
+  const db = standIn(events, failOn);
   return {
     db,
     getDb: jest.fn(() => db),
@@ -95,6 +103,46 @@ describe("mark-premium", () => {
     expect(text).toContain("to premium (2): fergburger, tunnel-beach");
     expect(text).toContain("to free (1): gondola");
     expect(text).not.toMatch(/larnach|gardens/); // unchanged places aren't in the change list
+    expect(text).toContain("free trips: cc-day");
+  });
+
+  it("with no free trips it says none were checked", async () => {
+    const s = setup();
+    await run({ apply: false, live: LIVE, free: FREE, templates: [trip("qt-day", ["fergburger"])], db: s.getDb, clearCache: s.clearCache, log: s.log });
+    expect(s.text()).toContain("free trips: none");
+  });
+
+  it("a free trip's stop that is switched off is a warning, not a refusal", async () => {
+    const s = setup();
+    const live = LIVE.map((p) => (p.id === "gondola" ? { ...p, active: false } : p));
+    await run({ apply: true, live, free: FREE, templates: TEMPLATES, db: s.getDb, clearCache: s.clearCache, log: s.log });
+    expect(s.text()).toMatch(/warning: .*cc-day.*switched off.*gondola/);
+    expect(s.text()).not.toMatch(/warning: .*gardens/);
+    expect(s.db.writes).toHaveLength(3);
+  });
+
+  it("501 changes are written in two commits, then the list cache is cleared", async () => {
+    const events: unknown[] = [];
+    const s = setup(events);
+    await run({ apply: true, live: MANY, free: FREE, templates: TEMPLATES, db: s.getDb, clearCache: s.clearCache, log: s.log });
+    expect(s.db.writes).toHaveLength(501);
+    expect(new Set(s.db.writes.map(([ref]) => ref)).size).toBe(501);
+    expect(events.filter((e) => e === "commit")).toHaveLength(2);
+    expect(s.clearCache).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed second commit: the first 500 stay written, the run rejects without clearing the cache, and it says a re-run finishes", async () => {
+    const s = setup([], 2);
+    await expect(run({ apply: true, live: MANY, free: FREE, templates: TEMPLATES, db: s.getDb, clearCache: s.clearCache, log: s.log })).rejects.toThrow("DEADLINE_EXCEEDED");
+    expect(s.db.writes).toHaveLength(500);
+    expect(s.clearCache).not.toHaveBeenCalled();
+    expect(s.text()).toMatch(/1 of 2 batches[\s\S]*re-run --apply/);
+  });
+
+  it("a free list without both arrays is refused before any write", async () => {
+    const s = setup();
+    await expect(run({ apply: true, live: LIVE, free: { areas: ["christchurch"] }, templates: TEMPLATES, db: s.getDb, clearCache: s.clearCache, log: s.log })).rejects.toThrow(/free list must be/);
+    expect(s.getDb).not.toHaveBeenCalled();
   });
 
   it("--apply writes only isPremium, only on the places whose value changes, after printing them, then clears the list cache", async () => {
@@ -153,5 +201,32 @@ describe("upload-places", () => {
     expect(docs.map((d) => [d.id, d.isPremium])).toEqual([["gondola", true], ["fergburger", false], ["new-place", undefined]]);
     expect(docs.filter((d) => "premium" in d || ("isPremium" in d && d.isPremium === undefined))).toEqual([]);
     expect(docs[0]).toMatchObject({ ratingSum: 9, ratingCount: 2 });
+  });
+
+  it("an upload with new places says they're free and points at mark-premium.js --check; with none it doesn't", () => {
+    const places = [{ slug: "gondola", name: "Gondola" }, { slug: "new-place", name: "New Place" }];
+    const withNew = summary(toDocs(places, new Map([["gondola", {}]])), new Set(["gondola"])).join("\n");
+    expect(withNew).toContain("new:      1");
+    expect(withNew).toMatch(/free.*node scripts\/mark-premium\.js --check/);
+    expect(withNew).not.toMatch(/--apply/);
+    const none = summary(toDocs(places, new Map()), new Set(["gondola", "new-place"])).join("\n");
+    expect(none).toContain("new:      0");
+    expect(none).not.toMatch(/mark-premium/);
+  });
+});
+
+describe("isTeaser", () => {
+  it("a full premium place isn't a teaser", () => {
+    expect(isTeaser({ id: "fergburger", isPremium: true, description: "Burgers until late.", hoursNote: "Daily 8am to 4am", recommendedDurationSlots: 2 })).toBe(false);
+  });
+
+  it("a teaser is: a premium place the api cut down", () => {
+    // enginev1/api routes/locations.ts teaser(): { description: "" } plus the allowlisted fields
+    expect(isTeaser({ description: "", id: "fergburger", name: "Fergburger", area: "queenstown", isPremium: true, active: true })).toBe(true);
+  });
+
+  it("a free place with an empty description isn't", () => {
+    expect(isTeaser({ id: "gardens", description: "" })).toBe(false);
+    expect(isTeaser({ id: "gardens", isPremium: false, description: "" })).toBe(false);
   });
 });

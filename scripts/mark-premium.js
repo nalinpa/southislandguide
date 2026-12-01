@@ -12,12 +12,15 @@
  * Both read the live list once through the api, switched-off places too (its KV copy: no
  * Firestore reads), print free and premium per town and what --apply changes, and refuse
  * (exit 1, nothing written) when a free suggested trip has a stop that wouldn't be free, or the
- * free list names a town or place the live list hasn't got. --apply writes only `isPremium`
- * (update(): an update mask of that one field), only on the places whose value changes (no
- * isPremium counts as free), then drops the api's copy of the list (clear-places-cache.js).
- * If it can't (npx isn't on Git Bash's path on the owner's machine), it says so and prints the
- * command: run that from PowerShell. Until then the app keeps the old list. Re-run this after
- * uploading new places: a new place has no isPremium, so it's free.
+ * free list names a town or place the live list hasn't got. A free trip's switched-off stop is
+ * only a warning. --apply writes only `isPremium` (update(): an update mask of that one field),
+ * only on the places whose value changes (no isPremium counts as free), in batches of 500,
+ * then drops the api's copy of the list (clear-places-cache.js). If it can't (npx isn't on Git
+ * Bash's path on the owner's machine), it says so and prints the command: run that from
+ * PowerShell. A place's own page locks as soon as its batch commits (the api reads a single
+ * place from Firestore); only the list and the map wait for the cache clear. If a batch fails,
+ * the ones before it stay written and the cache isn't cleared: re-run --apply to finish.
+ * Re-run this after uploading new places: a new place has no isPremium, so it's free.
  *
  * Credentials for --apply: GOOGLE_APPLICATION_CREDENTIALS, as in upload-places.js. --check needs none.
  * Node warns that lib/itineraryTemplates.ts is reparsed as an ES module: harmless.
@@ -38,8 +41,8 @@ async function run({ apply, live, free, templates, db, clearCache, log = console
   const plan = planPremium(live, free, templates);
   const isFree = new Set(plan.free);
 
-  const off = live.filter((p) => p.active === false).length;
-  log(`${apply ? "APPLY" : "CHECK"} -> ${EXPECTED_PROJECT}/${COLLECTION}: ${live.length} places in the live list, ${off} of them switched off`);
+  const off = new Set(live.filter((p) => p.active === false).map((p) => p.id));
+  log(`${apply ? "APPLY" : "CHECK"} -> ${EXPECTED_PROJECT}/${COLLECTION}: ${live.length} places in the live list, ${off.size} of them switched off`);
   const towns = new Map();
   for (const p of live) {
     const t = towns.get(p.area) ?? { free: 0, premium: 0 };
@@ -47,6 +50,12 @@ async function run({ apply, live, free, templates, db, clearCache, log = console
     towns.set(p.area, t);
   }
   for (const [area, t] of [...towns].sort(([a], [b]) => String(a).localeCompare(String(b)))) log(`  ${area}: ${t.free} free, ${t.premium} premium`);
+
+  const freeTrips = templates.filter((t) => t.free);
+  log(`  free trips: ${freeTrips.map((t) => t.key).join(", ") || "none"}`);
+  for (const t of freeTrips) {
+    for (const d of t.days) for (const i of d.items) if (off.has(i.siteId)) log(`  warning: free trip ${t.key} has a stop that is switched off: ${i.siteId}`);
+  }
 
   const ids = new Set(live.map((p) => p.id));
   const problems = [
@@ -69,10 +78,14 @@ async function run({ apply, live, free, templates, db, clearCache, log = console
 
   const firestore = db();
   const col = firestore.collection(COLLECTION);
+  const batches = Math.ceil(changes.length / 500);
   for (let i = 0; i < changes.length; i += 500) {
     const batch = firestore.batch(); // Firestore allows up to 500 writes a batch
     for (const c of changes.slice(i, i + 500)) batch.update(col.doc(c.id), { isPremium: c.isPremium });
-    await batch.commit();
+    await batch.commit().catch((e) => {
+      log(`\n${i / 500} of ${batches} batches (${i} of ${changes.length} places) were written before this one failed; the list cache wasn't cleared: re-run --apply to write the rest.`);
+      throw e;
+    });
   }
   log(`\nWrote isPremium on ${changes.length} places.`);
   clearCache();

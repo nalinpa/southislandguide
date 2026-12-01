@@ -94,6 +94,21 @@ describe("the spends kept to settle", () => {
     expect(await owedSpends("uid-1")).toEqual(["spend-b"]);
   });
 
+  // Fix round 2 (N6): a read that fails writes nothing over what is kept.
+  it("are left as they are when they can't be read", async () => {
+    await oweSpend("uid-1", "spend-a");
+    // The library's stand-in store: its read is a mock, and a once-only failure leaves it as it was.
+    const read = AsyncStorage.getItem as jest.Mock;
+
+    read.mockRejectedValueOnce(new Error("unreadable"));
+    await oweSpend("uid-2", "spend-b");
+    read.mockRejectedValueOnce(new Error("unreadable"));
+    await settledSpend("uid-1", "spend-a");
+
+    expect(await owedSpends("uid-1")).toEqual(["spend-a"]);
+    expect(await owedSpends("uid-2")).toEqual([]);
+  });
+
   // The sign-out clean-up clears the quiz (lib/services/userService): what the account owes stays, for its next sign-in.
   it("outlive the quiz being cleared", async () => {
     await oweSpend("uid-1", "spend-a");

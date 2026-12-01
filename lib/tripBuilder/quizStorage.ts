@@ -63,12 +63,12 @@ export async function clearSavedQuiz(state: QuizState): Promise<void> {
 // key of its own: the sign-out clean-up clears the quiz, and this stays for the account's next sign-in on the phone.
 const OWED = "tripBuilder.owedSpends";
 
-async function readOwed(): Promise<Record<string, string[]>> {
+// null: it can't be read, and nothing is written over it (N6).
+async function readOwed(): Promise<Record<string, string[]> | null> {
   try {
     return JSON.parse((await AsyncStorage.getItem(OWED)) ?? "{}") ?? {};
   } catch {
-    // ponytail: unreadable storage reads as owing nothing; the next paid trip then unlocks unsettled (the buyer's way).
-    return {};
+    return null;
   }
 }
 
@@ -82,16 +82,17 @@ async function writeOwed(owed: Record<string, string[]>): Promise<void> {
 
 /** The spend ids this account still owes, oldest first. */
 export async function owedSpends(uid: string): Promise<string[]> {
-  return (await readOwed())[uid] ?? [];
+  // ponytail: unreadable storage reads as owing nothing; the next paid trip then unlocks unsettled (the buyer's way).
+  return (await readOwed())?.[uid] ?? [];
 }
 
 export async function oweSpend(uid: string, spendId: string): Promise<void> {
   const owed = await readOwed();
-  const ids = owed[uid] ?? [];
-  if (!ids.includes(spendId)) await writeOwed({ ...owed, [uid]: [...ids, spendId] });
+  const ids = owed?.[uid] ?? [];
+  if (owed && !ids.includes(spendId)) await writeOwed({ ...owed, [uid]: [...ids, spendId] });
 }
 
 export async function settledSpend(uid: string, spendId: string): Promise<void> {
   const owed = await readOwed();
-  await writeOwed({ ...owed, [uid]: (owed[uid] ?? []).filter((id) => id !== spendId) });
+  if (owed) await writeOwed({ ...owed, [uid]: (owed[uid] ?? []).filter((id) => id !== spendId) });
 }

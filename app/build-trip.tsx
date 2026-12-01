@@ -430,38 +430,46 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     queryClient.setQueryData<Owned>([...QUERY_KEY_PREFIX, "entitlements", forUid], (old) => old && { ...old, paidTrips });
     return paidTrips;
   };
-  // One paid trip spent, tried twice with its own id: the account's count after it (0 when it had none left), or
-  // null when it didn't settle.
+  // One paid trip spent with its own id, sent once: the account's count after it (0 when it had none left), or null
+  // when it didn't settle. The request goes out as whoever is signed in, so only as the account it's for: checked
+  // before the send, and again before its answer is used (N3).
   const spendTrip = async (forUid: string, spendId: string): Promise<number | null> => {
-    for (let tries = 0; tries < 2; tries++) {
-      try {
-        const answer = await client.entitlements!.spendTrip(spendId);
-        // A 200 that isn't the service's (a Wi-Fi sign-in page) comes back empty: not spent.
-        if (!answer) throw new Error("spendTrip gave no answer");
-        return counted(forUid, answer.paidTrips);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 409) return counted(forUid, 0);
-        Sentry.captureException(e);
-      }
+    const ours = () => auth.currentUser?.uid === forUid;
+    if (!ours()) return null;
+    try {
+      const answer = await client.entitlements!.spendTrip(spendId);
+      // A 200 that isn't the service's (a Wi-Fi sign-in page) comes back empty: not spent.
+      if (!answer) throw new Error("spendTrip gave no answer");
+      return ours() ? counted(forUid, answer.paidTrips) : null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) return ours() ? counted(forUid, 0) : null;
+      Sentry.captureException(e);
+      return null;
     }
-    return null;
   };
   // The spends kept for the account, settled in order with their own ids: the count after the last, undefined if none
   // was kept, null if one still won't settle.
   const settleKept = async (forUid: string): Promise<number | null | undefined> => {
     let left: number | null | undefined;
+    let settled = false;
     for (const spendId of await owedSpends(forUid)) {
       left = await spendTrip(forUid, spendId);
-      if (left === null) return null;
+      if (left === null) break;
+      settled = true;
       await settledSpend(forUid, spendId);
     }
+    // A read of the account already on its way could put the old count back: asked again, as after a spend (N4).
+    if (settled) gate.recheck();
     return left;
   };
-  // Try Again on the can't-check line a kept spend left: settles it, and nothing more.
+  // Try Again on the can't-check line a kept spend left: settles it, and nothing more. Its end says nothing to an
+  // account signed in since (N5).
   const settleAgain = async () => {
-    if (!uid) return;
+    const forUid = uid;
+    if (!forUid) return;
     setOwing("settling");
-    setOwing((await settleKept(uid)) === null ? "failed" : null);
+    const left = await settleKept(forUid);
+    if (latest.current.uid === forUid) setOwing(left === null ? "failed" : null);
   };
 
   const finish = async (u: Unlock) => {
@@ -470,12 +478,14 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     const saving = { ...u, saving: true };
     set(saving);
     setPaywall(false);
-    // Spent once the trip is saved, never before (B3). One that doesn't settle leaves the trip saved and opened (the
-    // plan's call 3), and its id is kept, to be settled before the account's next paid trip is unlocked (F5).
+    // Spent once the trip is saved, never before (B3). Its id is kept first, and forgotten only on the service's
+    // answer: one that doesn't come (the app killed, no signal, another account) leaves the trip saved and opened (the
+    // plan's call 3), and the id is settled before the account's next paid trip is unlocked (F5, N1).
     const spend =
       u.trip.kind === "built"
         ? async () => {
-            if ((await spendTrip(u.uid, u.spendId)) === null) await oweSpend(u.uid, u.spendId);
+            await oweSpend(u.uid, u.spendId);
+            if ((await spendTrip(u.uid, u.spendId)) !== null) await settledSpend(u.uid, u.spendId);
             gate.recheck();
           }
         : undefined;
@@ -500,12 +510,13 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
       // A spend kept from before is settled first; while one can't be, no paid trip unlocks anything (F5).
       setOwing("settling");
       const left = await settleKept(u.uid);
+      // Dropped meanwhile (another account): nothing said to whoever is in now (N5).
+      if (live.current !== u) return;
       setOwing(left === null ? "failed" : null);
-      // Not settled, or no paid trip left once it is: nothing unlocked, and its price shows (or why not).
-      if (left === null || left === 0 || live.current !== u) {
-        if (live.current === u) set(null);
-        return;
-      }
+      // Not settled: no unlock, and the sheet shut so the line saying why isn't under it (N2). No paid trip left once
+      // it is: nothing unlocked, and its price shows.
+      if (left === null) setPaywall(false);
+      if (left === null || left === 0) return set(null);
     }
     void finish(u);
   };

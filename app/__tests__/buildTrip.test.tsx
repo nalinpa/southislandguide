@@ -88,7 +88,8 @@ jest.mock("expo-crypto", () => ({ randomUUID: () => mockUUID() }));
 // hand-checked trip saves on pick, as every trip did in 1.6. A test changes it and redraws, as a fresh answer would.
 const mockRecheck = jest.fn();
 const mockGate = { premium: true, paidTrips: 0, loading: false, unknown: false, recheck: () => mockRecheck() };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+// A copy at every draw, as the hook's own answer is a new object: what a tap kept from its draw is that draw's.
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => ({ ...mockGate }) }));
 // The purchase provider as a screen reads it (lib/iap/PurchaseProvider, its own tests). A Buy tap puts the purchase
 // under way in the same tap, as the provider does; a test moves it on (granted, cancelled, ...) and redraws.
 const buyGoesUnderWay = (productId: string) => {
@@ -2303,8 +2304,9 @@ describe("a trip that is paid for (1.7)", () => {
 
     await opened();
     expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
-    // tried once more with its id (fix round 1, F5)
-    expect(mockSpend).toHaveBeenCalledTimes(2);
+    // sent once; its id is kept, to be settled before the next paid-trip unlock (fix round 2: N1, F5(b) withdrawn)
+    expect(mockSpend).toHaveBeenCalledTimes(1);
+    expect(await owedSpends("uid-1")).toEqual([mockSpend.mock.calls[0][0]]);
     expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(ApiError));
     expect(alertSpy).not.toHaveBeenCalled();
     await waitFor(async () => expect(await saved()).toBeNull());
@@ -2987,24 +2989,24 @@ describe("a trip that is paid for (1.7)", () => {
       expect(cachedTrips()).toBe(1);
     });
 
-    it("counts a spend with no answer as not spent: tried again with the same id, and reported", async () => {
+    // Fix round 2 (F5(b) withdrawn): sent once, its id kept.
+    it("counts a spend with no answer as not spent: its id kept, nothing written, and reported", async () => {
       Object.assign(mockGate, { premium: false, paidTrips: 1 });
       mockQueryClient.setQueryData(ENT(), OWNS(1));
-      mockSpend
-        .mockImplementationOnce(() => Promise.resolve(undefined))
-        .mockImplementationOnce(() => Promise.resolve({ spent: true, paidTrips: 0 }));
+      mockSpend.mockImplementationOnce(() => Promise.resolve(undefined));
       const view = await tasteOf();
 
       const spendId = await unlock(view, NO_CHARGE);
 
       await opened();
-      expect(mockSpend.mock.calls).toEqual([[spendId], [spendId]]);
+      expect(mockSpend.mock.calls).toEqual([[spendId]]);
       expect(Sentry.captureException).toHaveBeenCalledTimes(1);
-      expect(cachedTrips()).toBe(0);
-      expect(await owedSpends("uid-1")).toEqual([]);
+      expect(cachedTrips()).toBe(1);
+      expect(await owedSpends("uid-1")).toEqual([spendId]);
     });
 
-    it("opens the trip when the spend fails twice, the same id both times, and keeps that id for the account", async () => {
+    // Fix round 2 (F5(b) withdrawn): sent once, its id kept.
+    it("opens the trip when the spend fails, and keeps its id for the account", async () => {
       Object.assign(mockGate, { premium: false, paidTrips: 1 });
       mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
       const view = await tasteOf();
@@ -3013,7 +3015,7 @@ describe("a trip that is paid for (1.7)", () => {
 
       await opened();
       expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
-      expect(mockSpend.mock.calls).toEqual([[spendId], [spendId]]);
+      expect(mockSpend.mock.calls).toEqual([[spendId]]);
       expect(await owedSpends("uid-1")).toEqual([spendId]);
     });
 
@@ -3031,6 +3033,8 @@ describe("a trip that is paid for (1.7)", () => {
       expect(mockSpend.mock.calls).toEqual([["spend-kept"]]);
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       expect(cachedTrips()).toBe(0);
+      // the account is asked again after the settle, so a read already on its way can't put the old count back (N4)
+      expect(mockRecheck.mock.invocationCallOrder.some((n) => n > first(mockSpend))).toBe(true);
       mockGate.paidTrips = cachedTrips()!;
       await redraw(view);
       expect(foot(view).getByText(BUNDLE)).toBeTruthy();
@@ -3047,7 +3051,9 @@ describe("a trip that is paid for (1.7)", () => {
       await unlock(view, NO_CHARGE);
 
       await waitFor(() => expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy());
-      expect(mockSpend.mock.calls).toEqual([["spend-kept"], ["spend-kept"]]);
+      // the sheet shut, so the line isn't under it (N2); sent once (F5(b) withdrawn)
+      noSheet(view);
+      expect(mockSpend.mock.calls).toEqual([["spend-kept"]]);
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       expect(await owedSpends("uid-1")).toEqual(["spend-kept"]);
 
@@ -3062,7 +3068,7 @@ describe("a trip that is paid for (1.7)", () => {
       // the paid trip left unlocks this one, with a new tap and a new id
       const fresh = await unlock(view, NO_CHARGE);
       await opened();
-      expect(mockSpend.mock.calls[3]).toEqual([fresh]);
+      expect(mockSpend.mock.calls[2]).toEqual([fresh]);
     });
 
     it("leaves another account's kept spend alone", async () => {
@@ -3093,8 +3099,169 @@ describe("a trip that is paid for (1.7)", () => {
       const fresh = await unlock(again, NO_CHARGE);
 
       await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledTimes(2));
-      expect(mockSpend.mock.calls.slice(2)).toEqual([[kept], [fresh]]);
+      expect(mockSpend.mock.calls.slice(1)).toEqual([[kept], [fresh]]);
       expect(await owedSpends("uid-1")).toEqual([]);
+    });
+
+    // Fix round 2 (task-9-rulings.md "Fix round 2"; re-review 1 of 931becc, N1 to N7).
+    describe("fix round 2", () => {
+      const held = <T,>() => {
+        let settle!: { resolve: (v: T) => void; reject: (e: unknown) => void };
+        const promise = new Promise<T>((resolve, reject) => (settle = { resolve, reject }));
+        return { promise, ...settle };
+      };
+
+      // N1: kept once the trip is saved and before the spend is sent, so an app killed during the spend loses nothing.
+      it("keeps the spend's id before it's sent: a spend that never answers, and the quiz opened again settles it first", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        mockSpend.mockImplementation(() => new Promise(() => {}));
+        const view = await tasteOf();
+
+        const kept = await unlock(view, NO_CHARGE);
+
+        await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(1));
+        expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
+        expect(await owedSpends("uid-1")).toEqual([kept]);
+        // the app is killed with the spend still out; opened again, the kept id goes first
+        await view.unmount();
+        jest.useRealTimers();
+        mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 1 }));
+        await AsyncStorage.setItem(KEY, JSON.stringify(picked(short(15), BUILT.key)));
+        const again = await open(BUILT.label);
+        const fresh = await unlock(again, NO_CHARGE);
+
+        await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledTimes(1));
+        expect(mockSpend.mock.calls).toEqual([[kept], [kept], [fresh]]);
+        expect(await owedSpends("uid-1")).toEqual([]);
+      });
+
+      // ...and never before the save: a trip that wasn't saved keeps nothing to spend.
+      it("keeps nothing when the save after paying fails", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        mockTrips.saveItinerary = jest.fn().mockRejectedValue(new Error("no signal"));
+        const view = await tasteOf();
+
+        await unlock(view, NO_CHARGE);
+
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+        expect(mockSpend).not.toHaveBeenCalled();
+        expect(await owedSpends("uid-1")).toEqual([]);
+      });
+
+      // N3: the spend is checked against the account it's for, before the send and before its answer is used.
+      it("sends no spend once another account is signed in, and keeps the id for its own account", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        const save = held<string>();
+        mockTrips.saveItinerary = jest.fn(() => save.promise);
+        const view = await tasteOf();
+        const spendId = await unlock(view, NO_CHARGE);
+        expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
+
+        // Firebase has another account by the time the save answers
+        mockAuth.currentUser = { uid: "uid-2", email: "uid-2@ora.nz" };
+        await act(async () => save.resolve("trip-new"));
+
+        await opened();
+        expect(mockSpend).not.toHaveBeenCalled();
+        expect(await owedSpends("uid-1")).toEqual([spendId]);
+        expect(await owedSpends("uid-2")).toEqual([]);
+      });
+
+      it.each([
+        ["a count", () => Promise.resolve({ spent: true, paidTrips: 0 })],
+        ["a 409", () => Promise.reject(new ApiError(409, "no_paid_trip"))],
+      ])("uses no answer that comes back after the account changed (%s): nothing written, the id kept", async (_what, answer) => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        mockQueryClient.setQueryData(ENT(), OWNS(1));
+        mockSpend.mockImplementation(() => {
+          mockAuth.currentUser = { uid: "uid-2", email: "uid-2@ora.nz" };
+          return answer();
+        });
+        const view = await tasteOf();
+
+        const spendId = await unlock(view, NO_CHARGE);
+
+        await opened();
+        expect(mockSpend.mock.calls).toEqual([[spendId]]);
+        expect(cachedTrips()).toBe(1);
+        expect(await owedSpends("uid-1")).toEqual([spendId]);
+      });
+
+      it("settles no kept spend on an answer that comes back after the account changed", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        mockQueryClient.setQueryData(ENT(), OWNS(1));
+        await oweSpend("uid-1", "spend-kept");
+        mockSpend.mockImplementation(() => {
+          mockAuth.currentUser = { uid: "uid-2", email: "uid-2@ora.nz" };
+          return Promise.resolve({ spent: true, paidTrips: 0 });
+        });
+        const view = await tasteOf();
+
+        await unlock(view, NO_CHARGE);
+
+        await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(1));
+        await act(async () => {});
+        expect(mockSpend.mock.calls).toEqual([["spend-kept"]]);
+        expect(await owedSpends("uid-1")).toEqual(["spend-kept"]);
+        expect(cachedTrips()).toBe(1);
+        expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      });
+
+      // N5: a settle that ends after the account changed says nothing to the next account.
+      it("says nothing to the next account when the settle Unlock started ends after the account changed", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        await oweSpend("uid-1", "spend-kept");
+        const spend = held<unknown>();
+        mockSpend.mockImplementation(() => spend.promise);
+        const view = await tasteOf();
+        await unlock(view, NO_CHARGE);
+        await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(1));
+
+        signedInAs("uid-2");
+        await redraw(view);
+        await act(async () => spend.reject(new ApiError(0, "network_error")));
+        await redraw(view);
+
+        expect(view.queryByText("Can't check your purchases right now")).toBeNull();
+        expect(foot(view).getByText(NO_CHARGE)).toBeTruthy();
+      });
+
+      it("says nothing to the next account when a Try Again settle ends after the account changed", async () => {
+        Object.assign(mockGate, { premium: false, paidTrips: 1 });
+        await oweSpend("uid-1", "spend-kept");
+        mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
+        const view = await tasteOf();
+        await unlock(view, NO_CHARGE);
+        await waitFor(() => expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy());
+        const spend = held<unknown>();
+        mockSpend.mockImplementation(() => spend.promise);
+        await fireEvent.press(foot(view).getByText("Try Again"));
+        await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(2));
+
+        signedInAs("uid-2");
+        await redraw(view);
+        await act(async () => spend.reject(new ApiError(0, "network_error")));
+        await redraw(view);
+
+        expect(view.queryByText("Can't check your purchases right now")).toBeNull();
+      });
+
+      // N7(a): a tick that asks for nothing still counts: the limit comes when something is fetching at every tick.
+      it("still says it went through at the wait's limit when the account's check is on its way at every tick", async () => {
+        const view = await tasteOf();
+        await unlock(view, ALONE);
+        mockPurchase.lastGrant = { productId: TRIP_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
+        mockPurchase.purchasingProductId = null;
+        await redraw(view);
+        void mockQueryClient.fetchQuery({ queryKey: ENT(), queryFn: () => new Promise(() => {}) }).catch(() => {});
+
+        await act(async () => void jest.advanceTimersByTime(30000));
+        expect(view.queryByText(WENT)).toBeNull();
+        await act(async () => void jest.advanceTimersByTime(2000));
+
+        expect(foot(view).getByText(WENT)).toBeTruthy();
+        expect(mockRecheck).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -13,7 +13,7 @@ import { BAND_SIDES, tokens } from "@/lib/ui/tokens";
 import { wideTop } from "@/lib/ui/wideTop";
 import { hooksBag, useRefreshLocations } from "@/lib/hooksBag";
 import { useSession } from "@/lib/providers/SessionProvider";
-import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useSiteLocks } from "@/lib/hooks/useSiteLocks";
 import { ListView } from "@/components/sites/list/ListView";
 import { AreaSheet, type AreaOption } from "@/components/sites/AreaSheet";
 import { CategorySheet } from "@/components/sites/CategorySheet";
@@ -52,7 +52,6 @@ export default function SiteListPage() {
   const insets = useSafeAreaInsets();
   const { session } = useSession();
   const isGuest = session.status === "guest";
-  const { loading: entitlementsLoading, isSiteLocked } = useEntitlementGate(session.status === "authed" ? session.uid : null);
 
   const { locations, loading: entitiesLoading, err: entitiesErr } = hooksBag.useLocations();
 
@@ -189,11 +188,9 @@ export default function SiteListPage() {
   }, [rows, closestTo]);
 
   // The premium places this person can't open stay in the list as teasers, marked, and are never
-  // the featured card. While the purchases load nothing is marked: not yet known to be locked.
-  const lockedIds = useMemo(
-    () => new Set(entitlementsLoading ? [] : rows.filter((r) => isSiteLocked(r.location)).map((r) => r.location.id)),
-    [rows, entitlementsLoading, isSiteLocked],
-  );
+  // the featured card. While the purchases load they print no description and are not marked
+  // (not yet known to be locked), and are not featured either.
+  const locks = useSiteLocks(activeLocations);
   // The card at the top, as in rotorua-guide and aklguide: the place with the highest
   // `featured` value (higher is more featured; none set counts as 0) among those shown, so
   // the chosen category's own when a tab is picked, and not again in the rows under it. A
@@ -202,13 +199,13 @@ export default function SiteListPage() {
   // stock default (owner, 2026-10-30). Off while searching, when the matches are all that's
   // wanted.
   const featured = useMemo(() => {
-    const open = rows.filter((r) => !lockedIds.has(r.location.id));
+    const open = rows.filter((r) => !locks.has(r.location.id));
     if (searchQuery.trim() || !open.length) return null;
     const withPhoto = open.filter((r) => r.location.imageUrl);
     return (withPhoto.length ? withPhoto : open).reduce((best, r) =>
       (r.location.featured ?? 0) > (best.location.featured ?? 0) ? r : best,
     );
-  }, [rows, lockedIds, searchQuery]);
+  }, [rows, locks, searchQuery]);
   // On the Duo the featured place is an ordinary card, but still first (as on the phone),
   // so the row the tour points at is the place it opens.
   const listRows = useMemo(() => {
@@ -489,7 +486,7 @@ export default function SiteListPage() {
             compact={wide}
             selectedId={shownId}
             tripIds={tripIds}
-            lockedIds={lockedIds}
+            locks={locks}
             firstRowTarget={wide || !featured ? placeTarget : undefined}
             atTop={touring}
             jumpKey={jumpKey}

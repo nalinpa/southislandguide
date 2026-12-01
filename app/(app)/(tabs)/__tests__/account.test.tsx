@@ -89,6 +89,8 @@ const mockSavedSites = { savedSiteIds: new Set<string>(), toggleSavedSite: jest.
 jest.mock("@/lib/hooks/useSavedSites", () => ({ useSavedSites: () => mockSavedSites }));
 // The trip's places, for the Saved Places pane: no trips here.
 jest.mock("@/lib/hooks/useItineraries", () => ({ useItineraries: () => ({ itineraries: [] }) }));
+// The saved list asks which places are locked; the account screen is not about that (savedSites.test is).
+jest.mock("@/lib/hooks/useSiteLocks", () => ({ useSiteLocks: () => new Map() }));
 const mockBag = { locations: [] as any[], loading: false, err: null as string | null };
 jest.mock("@/lib/hooksBag", () => ({
   useAllLocations: () => mockBag,

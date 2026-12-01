@@ -27,7 +27,7 @@ jest.mock("@/components/sites/list/ListView", () => {
   const React = require("react");
   const { Text, TouchableOpacity, View } = require("react-native");
   return {
-    ListView: ({ rows, header, onPressItem, ListEmptyComponent, firstRowTarget, compact, selectedId, tripIds, jumpKey, lockedIds }: any) => {
+    ListView: ({ rows, header, onPressItem, ListEmptyComponent, firstRowTarget, compact, selectedId, tripIds, jumpKey, locks }: any) => {
       mockListProps = { compact, selectedId, jumpKey };
       React.useEffect(() => {
         mockListMounts += 1;
@@ -53,7 +53,7 @@ jest.mock("@/components/sites/list/ListView", () => {
                   },
                   React.createElement(Text, null, "Row " + r.location.name),
                   tripIds?.has(r.location.id) ? React.createElement(Text, null, "Row in trip " + r.location.name) : null,
-                  lockedIds?.has(r.location.id) ? React.createElement(Text, null, "Row locked " + r.location.name) : null,
+                  locks?.get(r.location.id) ? React.createElement(Text, null, `Row ${locks.get(r.location.id)} ` + r.location.name) : null,
                 ),
               ),
             ),
@@ -178,7 +178,7 @@ const makeSite = (id: string, name: string, category: string[], over: Record<str
 
 // The places shown, in order: the featured card's at the top, then the rows under it.
 const rowsOnly = (view: any): string[] =>
-  view.queryAllByText(/^Row (?!locked|in trip)/).map((n: any) => n.props.children.replace(/^Row /, ""));
+  view.queryAllByText(/^Row (?!locked|checking|in trip)/).map((n: any) => n.props.children.replace(/^Row /, ""));
 const rowNames = (view: any): string[] => {
   const card = view.queryByTestId("featured-card");
   return [...(card ? [card.props.accessibilityLabel] : []), ...rowsOnly(view)];
@@ -822,11 +822,30 @@ describe("premium places", () => {
     expect(rowsOnly(view)).toContain("Riccarton Bush");
   });
 
-  it("marks nothing while purchases are still loading", async () => {
+  it("while purchases load: no Premium mark, no premium place featured or described, free places unaffected", async () => {
     withLocked();
+    mockBag.locations[1].description = "Premium words that must not print.";
+    mockBag.locations[3].description = "Free words that print.";
+    mockBag.locations[3].featured = 2; // Port Hills Walk
     mockGate.loading = true;
     const view = await render(<SiteListPage />);
+
     expect(view.queryAllByText(/^Row locked /)).toHaveLength(0);
+    expect(view.getAllByText("Row checking Riccarton Bush")).toHaveLength(1);
+    expect(view.getByTestId("featured-card").props.accessibilityLabel).toBe("Port Hills Walk");
+    expect(view.queryByText(/Premium words/)).toBeNull();
+    expect(view.getByText("Free words that print.")).toBeTruthy();
+  });
+
+  it("settled with premium: a premium place is open and can be featured, description and all", async () => {
+    withLocked();
+    mockBag.locations[1].description = "Premium words that print for an owner.";
+    mockGate.premium = true;
+    const view = await render(<SiteListPage />);
+
+    expect(view.queryAllByText(/^Row (locked|checking) /)).toHaveLength(0);
+    expect(view.getByTestId("featured-card").props.accessibilityLabel).toBe("Riccarton Bush");
+    expect(view.getByText("Premium words that print for an owner.")).toBeTruthy();
   });
 });
 

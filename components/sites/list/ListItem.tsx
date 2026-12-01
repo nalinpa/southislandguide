@@ -11,6 +11,7 @@ import { tokens } from "@/lib/ui/tokens";
 import { siteImage } from "@/lib/categoryImages";
 import { firstSentence } from "@/lib/utils/firstSentence";
 import type { SiteCategory } from "@/lib/models";
+import type { SiteLock } from "@/lib/hooks/useSiteLocks";
 
 type ListItemProps = {
   id: string;
@@ -30,8 +31,8 @@ type ListItemProps = {
   wide?: boolean;
   /** The place is in the person's trip: a small badge on the photo's corner. */
   inTrip?: boolean;
-  /** A premium place the person can't open: a teaser, so the card says so where the description would be. */
-  locked?: boolean;
+  /** A premium place the person may not open (useSiteLocks): no description either way, and "locked" says Premium. */
+  lock?: SiteLock;
   onPress: (id: string) => void;
   index: number;
 };
@@ -49,7 +50,7 @@ export function ListItem({
   featured,
   wide,
   inTrip,
-  locked,
+  lock,
   onPress,
   index,
 }: ListItemProps) {
@@ -90,13 +91,13 @@ export function ListItem({
         <AppText variant="h3" numberOfLines={2} style={[styles.name, wide && styles.nameWide]}>
           {name}
         </AppText>
-        {locked ? (
+        {lock === "locked" ? (
           <Row gap="xxs" align="center" style={styles.lockedLine}>
             <Lock size={13} color={tokens.colors.text2} />
             <AppText style={styles.area}>Premium</AppText>
           </Row>
         ) : null}
-        {description && !locked ? (
+        {description && !lock ? (
           <AppText variant="body" numberOfLines={3} style={styles.description}>
             {firstSentence(description)}
           </AppText>

@@ -14,10 +14,12 @@ import { hooksBag, useAllLocations } from "@/lib/hooksBag";
 import { useTripPlaces } from "@/lib/hooks/useTripPlaces";
 import { useSavedSites } from "@/lib/hooks/useSavedSites";
 import { useSession } from "@/lib/providers/SessionProvider";
+import { useSiteLocks } from "@/lib/hooks/useSiteLocks";
 import { SITE_CATEGORIES, SITE_CATEGORY_LABELS, type SiteCategory } from "@/lib/models";
 import { ListItem } from "@/components/sites/list/ListItem";
 import type { SortedRow } from "@blacksands/hooks";
 import type { Site } from "@/lib/models";
+import type { SiteLock } from "@/lib/hooks/useSiteLocks";
 
 type SiteRow = SortedRow<Site>;
 
@@ -27,6 +29,7 @@ function SwipeableRow({
   showArea,
   pane,
   inTrip,
+  lock,
   onUnsave,
 }: {
   item: SiteRow;
@@ -34,6 +37,7 @@ function SwipeableRow({
   showArea: boolean;
   pane?: boolean;
   inTrip: boolean;
+  lock?: SiteLock;
   onUnsave: () => void;
 }) {
   const swipeRef = useRef<SwipeableMethods>(null);
@@ -69,6 +73,7 @@ function SwipeableRow({
         index={index}
         wide={pane}
         inTrip={inTrip}
+        lock={lock}
       />
     </ReanimatedSwipeable>
   );
@@ -105,6 +110,8 @@ export function SavedPlacesList({
     () => locations.filter((l) => savedSiteIds.has(l.id)),
     [locations, savedSiteIds],
   );
+
+  const locks = useSiteLocks(savedLocations);
 
   // Saved places come from every town, so a row names its town, but only when there is
   // more than one town to tell apart.
@@ -171,6 +178,7 @@ export function SavedPlacesList({
               showArea={showArea}
               pane={pane}
               inTrip={tripIds.has(item.location.id)}
+              lock={locks.get(item.location.id)}
               onUnsave={() => toggleSavedSite({ siteId: item.location.id, isSaving: false })}
             />
           </View>

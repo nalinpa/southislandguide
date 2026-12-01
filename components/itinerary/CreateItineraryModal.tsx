@@ -590,7 +590,7 @@ export function CreateItineraryModal({
           </CardShell>
         </View>
         <PremiumFeatureModal
-          visible={paywall && !gateLoading}
+          visible={paywall && !gateLoading && !premium}
           from="new_trip"
           onClose={() => setPaywall(false)}
           title="That trip is a Premium feature"

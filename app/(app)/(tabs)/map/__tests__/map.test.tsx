@@ -101,10 +101,10 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
 jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stubModal("Add To Trip Modal", "site") }));
 // Pressing it is its buy button.
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
-  PremiumFeatureModal: ({ visible, onBuy, unverified }: any) => {
+  PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) => {
     const React = require("react");
     const { Text } = require("react-native");
-    return visible ? React.createElement(Text, { onPress: onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
+    return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
   },
 }));
 
@@ -701,6 +701,9 @@ describe("adding to an itinerary", () => {
 
     expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
     expect(view.queryByText("Premium Modal")).toBeNull();
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
   it("asks existing-or-new under the trip limit", async () => {

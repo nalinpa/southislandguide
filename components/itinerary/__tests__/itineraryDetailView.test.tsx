@@ -93,12 +93,15 @@ jest.mock("@/components/itinerary/EditItemModal", () => {
   // Stands in for the stop editor's three ways out, and offers the same days the real
   // one does: every day but the open one that isn't marked full.
   return {
-    EditItemModal: ({ item, moveLocked, moveUnverified, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock }: any) =>
+    EditItemModal: ({ item, moveLocked, moveUnverified, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock, onRecheck }: any) =>
       item
         ? React.createElement(
             View,
             null,
-            React.createElement(Text, null, moveUnverified ? "Edit Modal (can't check)" : moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
+            // Its "can't check" row retries, as the real one's Retry does; it never buys.
+            moveUnverified
+              ? press("Edit Modal (can't check)", onRecheck)
+              : React.createElement(Text, null, moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
             press("Remove stop", () => onRemove(item.id)),
             moveLocked && press("Unlock moving", onUnlock),
             // Ten hours, with a note; and thirteen, more than a day after a long drive has.
@@ -157,8 +160,8 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const { Text } = require("react-native");
   return {
     // Pressing it is its buy button.
-    PremiumFeatureModal: ({ visible, onBuy, unverified }: any) =>
-      visible ? React.createElement(Text, { onPress: onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null,
+    PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) =>
+      visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null,
   };
 });
 
@@ -477,9 +480,13 @@ describe("tier gating", () => {
     await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
     await waitFor(() => expect(view.getByText("Premium Modal (can't check)")).toBeTruthy());
     expect(view.queryByText("Premium Modal")).toBeNull();
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
-    expect(view.getByText("Edit Modal (can't check)")).toBeTruthy();
+    await fireEvent.press(view.getByText("Edit Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(2);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
   it("passes the move lock down to the stop editor", async () => {

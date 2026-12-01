@@ -184,6 +184,21 @@ describe("New Trip without premium", () => {
     expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "new_trip", product: "kiwiguide_premium" });
   });
 
+  it("when a recheck settles to premium, no paywall shows and none is logged", async () => {
+    mockGate.unknown = true;
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+    await fireEvent.press(view.getByText(locked.label));
+    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+
+    // The answer arrives: premium. The caller's `locked` still holds for this render.
+    Object.assign(mockGate, { unknown: false, loading: false, premium: true });
+    await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
+
+    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+  });
+
   it("opens nothing while purchases are still loading", async () => {
     mockGate.loading = true;
     const view = await openModal({ locked: true, showTemplateOption: true });

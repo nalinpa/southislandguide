@@ -47,13 +47,14 @@ jest.mock("@/components/sites/list/ListItem", () => {
   const React = require("react");
   const { Text, TouchableOpacity } = require("react-native");
   return {
-    ListItem: ({ id, name, area, inTrip, onPress }: any) =>
+    ListItem: ({ id, name, area, inTrip, lock, onPress }: any) =>
       React.createElement(
         TouchableOpacity,
         { onPress: () => onPress(id), accessibilityRole: "button" },
         React.createElement(Text, null, name),
         area ? React.createElement(Text, null, "in " + area) : null,
         inTrip ? React.createElement(Text, null, "In trip") : null,
+        lock ? React.createElement(Text, null, `Lock ${lock} ${name}`) : null,
       ),
   };
 });
@@ -73,6 +74,9 @@ jest.mock("@/lib/hooksBag", () => ({
     useSortedRows: (locations: any[]) => locations.map((l) => ({ location: l, distanceMeters: null })),
   },
 }));
+
+const mockGate = { loading: false, isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium, premium: false };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 
 const mockSession = { status: "authed" } as { status: string };
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
@@ -112,6 +116,37 @@ beforeEach(() => {
   mockSavedSites.savedSiteIds = new Set(["s1", "s3"]);
   mockSession.status = "authed";
   mockTrips.itineraries = [];
+  Object.assign(mockGate, { loading: false, premium: false });
+});
+
+// A premium place's description is the list card's to withhold (ListItem's `lock`): this screen has to say so.
+describe("premium places", () => {
+  const premium = () => mockBag.locations.map((l) => ({ ...l, isPremium: l.id === "s1" }));
+
+  it("hands a locked saved place to its card as locked, and a free one nothing", async () => {
+    mockBag.locations = premium();
+    const view = await render(<SavedSitesPage />);
+
+    expect(view.getByText("Lock locked Sumner Beach")).toBeTruthy();
+    expect(view.queryByText(/^Lock .* Riverside Market/)).toBeNull();
+  });
+
+  it("while purchases load, hands it as checking (no mark, no description), not as locked", async () => {
+    mockBag.locations = premium();
+    mockGate.loading = true;
+    const view = await render(<SavedSitesPage />);
+
+    expect(view.getByText("Lock checking Sumner Beach")).toBeTruthy();
+    expect(view.queryByText(/^Lock locked /)).toBeNull();
+  });
+
+  it("with premium, settled, hands nothing", async () => {
+    mockBag.locations = premium();
+    mockGate.premium = true;
+    const view = await render(<SavedSitesPage />);
+
+    expect(view.queryByText(/^Lock /)).toBeNull();
+  });
 });
 
 describe("the trip", () => {

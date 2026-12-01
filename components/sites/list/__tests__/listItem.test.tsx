@@ -116,18 +116,19 @@ describe("ListItem", () => {
   });
 });
 
-describe("a locked place", () => {
-  it("says Premium on its card, and only then", async () => {
-    const locked = await renderItem({ description: "", locked: true }).view;
+describe("a premium place the person may not open", () => {
+  it("locked: says Premium and prints no description, even when the cached copy holds one", async () => {
+    const locked = await renderItem({ lock: "locked" }).view;
     expect(locked.getByText("Premium")).toBeTruthy();
-    const open = await renderItem().view;
-    expect(open.queryByText("Premium")).toBeNull();
-  });
-
-  it("prints no description even when the cached copy still holds one", async () => {
-    const locked = await renderItem({ locked: true }).view;
     expect(locked.queryByText("A long, open surf beach.")).toBeNull();
     const open = await renderItem().view;
+    expect(open.queryByText("Premium")).toBeNull();
     expect(open.getByText("A long, open surf beach.")).toBeTruthy();
+  });
+
+  it("checking (purchases not yet known): no description and no Premium mark", async () => {
+    const view = await renderItem({ lock: "checking" }).view;
+    expect(view.queryByText("A long, open surf beach.")).toBeNull();
+    expect(view.queryByText("Premium")).toBeNull();
   });
 });

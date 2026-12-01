@@ -80,12 +80,6 @@ const mockAuth = auth as unknown as {
 };
 
 const GRANTED = { granted: true };
-// A server that grants it, and answers with it from then on: after a grant, only an answer that shows it is believed
-// (item 14).
-const grantsThen = (answer: object) => async () => {
-  mockList.mockResolvedValue(answer);
-  return GRANTED;
-};
 const PENDING = { granted: false, pending: true };
 const NON_CONSUMABLES = [PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID];
 const ALL = [...NON_CONSUMABLES, TRIP_PRODUCT_ID];
@@ -189,9 +183,8 @@ afterEach(() => {
 
 describe("completing a purchase", () => {
   it("the trip is finished as a consumable; premium and the bundle are not", async () => {
+    mockRegister.mockResolvedValue(GRANTED);
     const { result } = await mount();
-    // Each answer shows what's been granted so far: the trip is the last (tx-2).
-    mockRegister.mockImplementation(async (txId: string) => grantsThen(owns(NON_CONSUMABLES, txId === "tx-2" ? 1 : 0))());
 
     for (const [i, productId] of ALL.entries()) {
       const p = purchase(`tx-${i}`, productId);
@@ -285,7 +278,7 @@ describe("completing a purchase", () => {
   // The server has granted it, so it has to show: told it failed, they'd pay again. StoreKit delivers it again at
   // the next launch, and it's finished then.
   it("unlocks what was granted even if finishing fails", async () => {
-    mockRegister.mockImplementation(grantsThen(owns([], 1)));
+    mockRegister.mockResolvedValue(GRANTED);
     finishTransaction.mockRejectedValue(new Error("StoreKit unavailable"));
     const { result } = await mount();
     const reads = mockList.mock.calls.length;
@@ -426,6 +419,39 @@ describe("M1: a trip is finished only when the server says granted", () => {
     expect(result.current.error?.message).not.toMatch(/Restore/);
   });
 
+  // The count rises for something else (another trip landed) and the server still says pending: the poll asks about
+  // this transaction once for that rise, then waits for another, and still gives up at its limit.
+  it("gives up at its limit even when the count rises for something else, with a bounded number of registers", async () => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await deliver(trip);
+
+    mockList.mockResolvedValue(owns([], 1));
+    for (let i = 0; i < 60; i++) await pollOnce();
+
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+    expect(finishTransaction).not.toHaveBeenCalled();
+    expect(result.current.pendingProductId).toBeNull();
+    expect(result.current.error?.message).toMatch(/Reopen the app/);
+  });
+
+  // The last check's answer comes back once another account is in: "reopen the app" is about the last account's trip.
+  it("doesn't say a trip is pending to an account that signed in during the last check", async () => {
+    mockRegister.mockResolvedValue(PENDING);
+    const { result } = await mount();
+    await deliver(trip);
+    for (let i = 0; i < 44; i++) await pollOnce();
+    mockList.mockImplementation(async () => {
+      mockAuth.currentUser = account("user-2");
+      return owns([], 0);
+    });
+
+    await pollOnce();
+
+    expect(result.current.pendingProductId).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
   it("polls once for a purchase that's delivered again while it's pending", async () => {
     mockRegister.mockResolvedValue(PENDING);
     await mount();
@@ -556,7 +582,7 @@ describe("M2: a purchase the server turns down", () => {
     await deliver(trip);
     expect(finishTransaction).not.toHaveBeenCalled();
 
-    mockRegister.mockImplementation(grantsThen(owns([], 1)));
+    mockRegister.mockResolvedValue(GRANTED);
     signedInAs(null);
     await rerender({});
     expect(mockRegister).toHaveBeenCalledTimes(1);
@@ -761,7 +787,7 @@ describe("M4: a purchase delivered when the app opens waits for sign-in", () => 
 
   it("with nobody signed in, nothing is registered or finished until someone signs in", async () => {
     signedInAs(null);
-    mockRegister.mockImplementation(grantsThen(owns([], 1)));
+    mockRegister.mockResolvedValue(GRANTED);
     const { result, rerender } = await mount();
 
     await deliver(trip);
@@ -878,26 +904,36 @@ describe("a purchase shows even if a check was already on its way", () => {
     await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
     await deliver(purchase("tx-1"));
     expect(answers).toHaveLength(2);
+    // Every answer put under the buyer's key, even for a moment: the phone's saver could keep it.
+    const written: unknown[] = [];
+    const stopWatching = queryClient.getQueryCache().subscribe((event) => {
+      const buyers = JSON.stringify(event.query.queryKey) === JSON.stringify(entitlementsKey("user-1"));
+      if (buyers && event.type === "updated" && event.action.type === "success") written.push(event.query.state.data);
+    });
 
     mockAuth.currentUser = account("user-2");
-    // The other account owns premium too, so its answer would pass for one that shows the buyer's grant (item 14).
-    await answer(1, owns([PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID], 3));
+    await answer(1, owns([TRIP_PREMIUM_PRODUCT_ID], 3));
+    stopWatching();
 
+    expect(written).toEqual([]);
     expect(known()).toBeUndefined();
     expect(known("user-2")).toBeUndefined();
     expect(result.current.purchasingProductId).toBeNull();
   });
 
   // Tried again after a failure: by then the next try would be another account's.
+  // A screen that reads the gate puts its own query function back on the query when it re-renders: a retry must still
+  // be the refresh's own, which checks the account (G5).
   it("doesn't ask again for the buyer once another account is in, between tries", async () => {
     jest.useFakeTimers();
     mockRegister.mockResolvedValue(GRANTED);
-    const { result } = await mount();
+    const { result, rerender } = await mount();
     const reads = mockList.mock.calls.length;
     mockList.mockRejectedValueOnce(new Error("commerce is down")).mockResolvedValue(owns([TRIP_PREMIUM_PRODUCT_ID], 3));
     await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
     await deliver(purchase("tx-1"));
     expect(mockList.mock.calls.length).toBe(reads + 1);
+    await rerender({});
 
     mockAuth.currentUser = account("user-2");
     await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
@@ -905,6 +941,106 @@ describe("a purchase shows even if a check was already on its way", () => {
     expect(mockList.mock.calls.length).toBe(reads + 1);
     expect(known()).toBeUndefined();
     expect(result.current.purchasingProductId).toBeNull();
+  });
+
+  // The app's own client keeps React Query's default of 3 retries: a retry inside one fetch would be the screen's.
+  it("doesn't ask again for the buyer once another account is in, with the app's own retry setting", async () => {
+    jest.useFakeTimers();
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, gcTime: Infinity } } });
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result, rerender } = await mount();
+    const reads = mockList.mock.calls.length;
+    mockList.mockRejectedValueOnce(new Error("commerce is down")).mockResolvedValue(owns([TRIP_PREMIUM_PRODUCT_ID], 3));
+    await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+    await deliver(purchase("tx-1"));
+    await rerender({});
+
+    mockAuth.currentUser = account("user-2");
+    await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+
+    expect(mockList.mock.calls.length).toBe(reads + 1);
+    expect(known()).toBeUndefined();
+  });
+
+  // With no signal the refresh waits before its first try, and a screen re-rendering meanwhile puts its own function on
+  // the query: once signal is back that one runs, with whoever is signed in by then. Whatever ran, the buyer's key is
+  // left empty if the account changed, and the new account's own answer isn't touched (G5).
+  it("a refresh held up by no signal, with another account in when it's back, leaves the buyer's key empty", async () => {
+    mockRegister.mockImplementation(async () => {
+      onlineManager.setOnline(false);
+      return GRANTED;
+    });
+    const view = await mount();
+    await act(async () => view.result.current.requestBuy(PREMIUM_PRODUCT_ID));
+    await deliver(purchase("tx-1"));
+    expect(view.result.current.purchasingProductId).toBe(PREMIUM_PRODUCT_ID);
+    await view.rerender({});
+
+    const theirs = owns([TRIP_PREMIUM_PRODUCT_ID], 3);
+    await act(async () => void queryClient.setQueryData(entitlementsKey("user-2"), theirs));
+    mockList.mockResolvedValue(theirs);
+    signedInAs("user-2");
+    await view.rerender({});
+    await act(async () => onlineManager.setOnline(true));
+    await waitFor(() => expect(view.result.current.purchasingProductId).toBeNull());
+
+    expect(known()).toBeUndefined();
+    expect(known("user-2")).toEqual(theirs);
+  });
+
+  // The poll's own check doesn't empty anything after a no-answer, as a grant's caller does: the refresh has to.
+  it("the poll's check, held up by no signal, with another account in when it's back, leaves the buyer's key empty", async () => {
+    jest.useFakeTimers();
+    mockRegister.mockResolvedValue(PENDING);
+    const view = await mount();
+    await deliver(purchase("tx-1"));
+    await act(async () => onlineManager.setOnline(false));
+    await pollOnce();
+    await view.rerender({});
+
+    const theirs = owns([TRIP_PREMIUM_PRODUCT_ID], 3);
+    await act(async () => void queryClient.setQueryData(entitlementsKey("user-2"), theirs));
+    mockList.mockResolvedValue(theirs);
+    signedInAs("user-2");
+    await view.rerender({});
+    await act(async () => onlineManager.setOnline(true));
+    await act(async () => {});
+
+    expect(known()).toBeUndefined();
+    expect(known("user-2")).toEqual(theirs);
+  });
+
+  // The same account, nothing changed: as many tries as before, with the same waits, and the answer kept.
+  it("tries four times in all, waiting 1, 2 and 4 seconds, and keeps the answer that comes", async () => {
+    jest.useFakeTimers();
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result } = await mount();
+    const reads = mockList.mock.calls.length;
+    const down = new Error("commerce is down");
+    mockList.mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValue(owns([PREMIUM_PRODUCT_ID], 0));
+    await act(async () => result.current.requestBuy(PREMIUM_PRODUCT_ID));
+    await deliver(purchase("tx-1"));
+    const asked = () => mockList.mock.calls.length - reads;
+    const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+    expect(asked()).toBe(1);
+
+    await wait(999);
+    expect(asked()).toBe(1);
+    await wait(1);
+    expect(asked()).toBe(2);
+    await wait(1_999);
+    expect(asked()).toBe(2);
+    await wait(1);
+    expect(asked()).toBe(3);
+    expect(result.current.purchasingProductId).toBe(PREMIUM_PRODUCT_ID);
+    await wait(3_999);
+    expect(asked()).toBe(3);
+    await wait(1);
+
+    expect(asked()).toBe(4);
+    expect(known()).toEqual(owns([PREMIUM_PRODUCT_ID], 0));
+    expect(result.current.purchasingProductId).toBeNull();
+    expect(result.current.error).toBeNull();
   });
 
   // A screen's check for the buyer, asked before the grant, lands after another account is in: dropped all the same,
@@ -1197,6 +1333,22 @@ describe("R14: after a grant, the answer from before it never shows as known", (
       expect(result.current.purchasingProductId).toBeNull();
     });
 
+    // Tried again after a failure, it's still the same check running: loading, not "can't check", while it waits.
+    it("a trip granted, its fresh check failing and tried again: loading between tries too", async () => {
+      mockRegister.mockResolvedValue(GRANTED);
+      const { result } = await mountWithGate();
+      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+      checksFail();
+
+      await deliver(trip);
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      await act(async () => void (await jest.advanceTimersByTimeAsync(500)));
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      await act(async () => void (await jest.advanceTimersByTimeAsync(2_000)));
+      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
+      expect(result.current.purchasingProductId).toBe(TRIP_PRODUCT_ID);
+    });
+
     it("a trip granted, its fresh check failing: loading, then unknown with the message, as R14", async () => {
       mockRegister.mockResolvedValue(GRANTED);
       const { result } = await mountWithGate();
@@ -1302,163 +1454,6 @@ describe("R14: after a grant, the answer from before it never shows as known", (
       expect(answers).toHaveLength(1);
       expect(known()).toEqual(nothing);
       expect(result.current.gate).toMatchObject({ loading: false, unknown: false, premium: false });
-    });
-  });
-
-  // The payment service can answer from a copy older than a grant for a while. Believed, that copy shows a trip just
-  // paid for as not bought. So after a grant an answer counts only if it shows it.
-  describe("item 14: after a grant, an answer that doesn't show it isn't believed", () => {
-    const showing = (productId: string) => (productId === TRIP_PRODUCT_ID ? owns([], 1) : owns([productId], 0));
-    const shownBy = (productId: string) => (productId === TRIP_PRODUCT_ID ? { paidTrips: 1 } : { premium: true });
-
-    async function grantedWithAnOldAnswer(productId: string) {
-      mockRegister.mockResolvedValue(GRANTED);
-      const view = await mountWithGate();
-      expect(known()).toEqual(nothing);
-      await act(async () => view.result.current.requestBuy(productId));
-      // The service's copy from before the grant.
-      mockList.mockResolvedValue(nothing);
-      await deliver(purchase("tx-1", productId));
-      return view;
-    }
-
-    it.each(ALL)("%s: the answer from before isn't shown as known; a later one that shows it is, and the message goes", async (productId) => {
-      const { result } = await grantedWithAnOldAnswer(productId);
-
-      expect(known()).toBeUndefined();
-      expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
-      expect(result.current.purchasingProductId).toBeNull();
-      expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/went through/) });
-
-      mockList.mockResolvedValue(showing(productId));
-      await pollOnce();
-
-      expect(known()).toEqual(showing(productId));
-      expect(result.current.gate).toMatchObject({ unknown: false, loading: false, ...shownBy(productId) });
-      expect(result.current.error).toBeNull();
-    });
-
-    it("asks again on the poll's rhythm: loading while it asks, unknown in between", async () => {
-      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
-      const reads = mockList.mock.calls.length;
-      let answer!: (value: object) => void;
-      mockList.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-
-      await act(async () => void (await jest.advanceTimersByTimeAsync(1_999)));
-      expect(mockList.mock.calls.length).toBe(reads);
-      await act(async () => void (await jest.advanceTimersByTimeAsync(1)));
-      expect(mockList.mock.calls.length).toBe(reads + 1);
-      expect(result.current.gate).toMatchObject({ loading: true, unknown: false });
-
-      await act(async () => answer(nothing));
-      expect(known()).toBeUndefined();
-      expect(result.current.gate).toMatchObject({ loading: false, unknown: true });
-    });
-
-    it.each(ALL)("%s: an answer that shows it at once is kept, as before, and nothing more is asked", async (productId) => {
-      mockRegister.mockResolvedValue(GRANTED);
-      const { result } = await mountWithGate();
-      await act(async () => result.current.requestBuy(productId));
-      mockList.mockResolvedValue(showing(productId));
-
-      await deliver(purchase("tx-1", productId));
-      const reads = mockList.mock.calls.length;
-
-      expect(known()).toEqual(showing(productId));
-      expect(result.current.gate).toMatchObject({ unknown: false, loading: false, ...shownBy(productId) });
-      expect(result.current.error).toBeNull();
-      expect(result.current.purchasingProductId).toBeNull();
-      await act(async () => void (await jest.advanceTimersByTimeAsync(10 * 60_000)));
-      expect(mockList.mock.calls.length).toBe(reads);
-    });
-
-    // Asked for anywhere else, the screens' Try Again say: the same rule.
-    it("Try Again that brings the answer from before shows nothing as known either", async () => {
-      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
-
-      await act(async () => result.current.gate.recheck());
-
-      expect(known()).toBeUndefined();
-      expect(result.current.gate.unknown).toBe(true);
-      expect(result.current.error?.message).toMatch(/went through/);
-    });
-
-    it("stops asking after the poll's limit, leaving unknown and the message", async () => {
-      const { result } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
-      for (let i = 0; i < 45; i++) await pollOnce();
-      const reads = mockList.mock.calls.length;
-
-      for (let i = 0; i < 5; i++) await pollOnce();
-
-      expect(mockList.mock.calls.length).toBe(reads);
-      expect(known()).toBeUndefined();
-      expect(result.current.gate).toMatchObject({ unknown: true, loading: false });
-      expect(result.current.error?.message).toMatch(/went through/);
-    });
-
-    // Stopped, not paused: back on the buyer's account, what its own screens ask is believed again.
-    it("stops asking once another account signs in, and doesn't start again when the buyer is back", async () => {
-      const { rerender } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
-      signedInAs("user-2");
-      await rerender({});
-      await act(async () => {});
-      let reads = mockList.mock.calls.length;
-
-      for (let i = 0; i < 3; i++) await pollOnce();
-      expect(mockList.mock.calls.length).toBe(reads);
-
-      signedInAs("user-1");
-      await rerender({});
-      await act(async () => {});
-      reads = mockList.mock.calls.length;
-      for (let i = 0; i < 3; i++) await pollOnce();
-      expect(mockList.mock.calls.length).toBe(reads);
-    });
-
-    it("asks nothing more once the provider is gone", async () => {
-      const { unmount } = await grantedWithAnOldAnswer(TRIP_PRODUCT_ID);
-      const reads = mockList.mock.calls.length;
-      await unmount();
-
-      for (let i = 0; i < 3; i++) await pollOnce();
-
-      expect(mockList.mock.calls.length).toBe(reads);
-    });
-
-    // No answer at all is R14's, and adds no checks. An answer from before the grant still isn't believed for a while;
-    // after that it is, so one that can never show it (a grant already counted) doesn't lock the account away for good.
-    it("after no answer at all, Try Again's answer from before isn't believed for a while, then is", async () => {
-      mockRegister.mockResolvedValue(GRANTED);
-      const { result } = await mountWithGate();
-      await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
-      checksFail();
-      await deliver(trip);
-      await outlast();
-      const reads = mockList.mock.calls.length;
-      await act(async () => void (await jest.advanceTimersByTimeAsync(60_000)));
-      expect(mockList.mock.calls.length).toBe(reads);
-
-      mockList.mockResolvedValue(nothing);
-      await act(async () => result.current.gate.recheck());
-      expect(known()).toBeUndefined();
-
-      await act(async () => void (await jest.advanceTimersByTimeAsync(3 * 60_000)));
-      await act(async () => result.current.gate.recheck());
-      expect(known()).toEqual(nothing);
-    });
-
-    it("Restore that brought something back: an answer that doesn't show it isn't kept either", async () => {
-      mockRegister.mockResolvedValue(GRANTED);
-      mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1")]);
-      const { result } = await mountWithGate();
-
-      await act(async () => void (await result.current.restore()));
-      expect(known()).toBeUndefined();
-      expect(result.current.gate.unknown).toBe(true);
-
-      mockList.mockResolvedValue(showing(PREMIUM_PRODUCT_ID));
-      await pollOnce();
-      expect(result.current.gate).toMatchObject({ unknown: false, premium: true });
     });
   });
 
@@ -1663,6 +1658,137 @@ describe("a trip delivered at launch waits for the saved cache", () => {
     await pollOnce();
 
     expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+});
+
+// For a screen that has just asked for a purchase: "granted, but the account's answer doesn't show it yet" is not
+// "cancelled". Memory only, and nothing in the provider reads it.
+describe("lastGrant: the last purchase the server granted in this session", () => {
+  const NOW = 1_800_000_000_000;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+  const grantOf = (productId: string, transactionId: string) => ({ productId, transactionId, at: NOW });
+
+  it("is null until something is granted", async () => {
+    const { result } = await mount();
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
+  it.each(ALL)("names a new purchase of %s once the server grants it, with when", async (productId) => {
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(productId));
+    expect(result.current.lastGrant).toBeNull();
+
+    await deliver(purchase("tx-1", productId));
+
+    expect(result.current.lastGrant).toEqual(grantOf(productId, "tx-1"));
+  });
+
+  it("names one delivered as the app opens, and keeps it once sign-in is back for the same account", async () => {
+    let restored!: () => void;
+    mockAuth.authStateReady.mockReturnValue(new Promise<void>((resolve) => (restored = resolve)));
+    mockAuth.currentUser = null;
+    mockUseSession.mockReturnValue({ session: { status: "loading" } });
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result, rerender } = await mount();
+    await deliver(trip);
+
+    mockAuth.currentUser = account("user-1");
+    await act(async () => restored());
+    expect(result.current.lastGrant).toEqual(grantOf(TRIP_PRODUCT_ID, "tx-trip"));
+
+    signedInAs("user-1");
+    await rerender({});
+    expect(result.current.lastGrant).toEqual(grantOf(TRIP_PRODUCT_ID, "tx-trip"));
+  });
+
+  it("names a pending trip once the poll's second register is granted, not before", async () => {
+    mockRegister.mockResolvedValueOnce(PENDING).mockResolvedValue(GRANTED);
+    const { result } = await mount();
+    await deliver(trip);
+    expect(result.current.lastGrant).toBeNull();
+
+    mockList.mockResolvedValue(owns([], 1));
+    await pollOnce();
+
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+    // Granted at the poll's first tick, 2 s on.
+    expect(result.current.lastGrant).toEqual({ ...grantOf(TRIP_PRODUCT_ID, "tx-trip"), at: NOW + 2_000 });
+  });
+
+  it("names one granted by the retry at sign-in", async () => {
+    signedInAs(null);
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result, rerender } = await mount();
+    await deliver(trip);
+    expect(result.current.lastGrant).toBeNull();
+
+    signedInAs("user-1");
+    await rerender({});
+    await waitFor(() => expect(finishTransaction).toHaveBeenCalled());
+
+    expect(result.current.lastGrant).toEqual(grantOf(TRIP_PRODUCT_ID, "tx-trip"));
+  });
+
+  it("is set by Restore for each purchase it restores: the last one restored", async () => {
+    mockRegister.mockImplementation(async (txId: string) => {
+      if (txId === "tx-3") throw new ApiError(503, "unavailable");
+      return GRANTED;
+    });
+    mockGetAvailablePurchases.mockResolvedValue([purchase("tx-1"), trip, purchase("tx-3", TRIP_PREMIUM_PRODUCT_ID)]);
+    const { result } = await mount();
+
+    await act(async () => void (await result.current.restore()));
+
+    expect(result.current.lastGrant).toEqual(grantOf(TRIP_PRODUCT_ID, "tx-trip"));
+  });
+
+  // Whether StoreKit delivers a purchase afterwards: not for a dismissed sheet or one that couldn't start.
+  it.each([
+    ["the purchase sheet is dismissed", false, () => requestPurchase.mockRejectedValue(Object.assign(new Error("x"), { code: "user-cancelled" }))],
+    ["the purchase can't start", false, () => requestPurchase.mockRejectedValue(Object.assign(new Error("x"), { code: "sku-not-found" }))],
+    ["the server says pending", true, () => mockRegister.mockResolvedValue(PENDING)],
+    ["the server turns it down (403)", true, () => mockRegister.mockRejectedValue(new ApiError(403, "uid_mismatch"))],
+    ["the server turns it down (409)", true, () => mockRegister.mockRejectedValue(new ApiError(409, "refunded"))],
+  ])("stays null when %s", async (_label, delivered, setUp) => {
+    setUp();
+    const { result } = await mount();
+    await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
+    if (delivered) await deliver(trip);
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
+  it.each([
+    ["another account signs in", "user-2"],
+    ["the account signs out", null],
+  ])("goes when %s", async (_label, next) => {
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result, rerender } = await mount();
+    await deliver(trip);
+    expect(result.current.lastGrant).not.toBeNull();
+
+    signedInAs(next);
+    await rerender({});
+
+    expect(result.current.lastGrant).toBeNull();
+  });
+
+  // A screen that doesn't read it sees the context as it was.
+  it("is the only field added: the others are as they were", async () => {
+    mockRegister.mockResolvedValue(GRANTED);
+    const { result } = await mount();
+    await deliver(trip);
+
+    const { lastGrant: _added, ...rest } = result.current as typeof result.current & { lastGrant?: unknown };
+    expect(Object.keys(rest).sort()).toEqual(
+      ["connected", "error", "pendingProductId", "prices", "purchasingProductId", "requestBuy", "restore"].sort(),
+    );
+    expect(rest).toMatchObject({ connected: true, prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
   });
 });
 

@@ -17,24 +17,12 @@ import { deriveAppAccountToken } from "./deriveAppAccountToken";
 // Where @blacksands/hooks' useEntitlements keeps an account's answer.
 const entitlementsKey = (uid: string | null) => [...QUERY_KEY_PREFIX, "entitlements", uid];
 type Entitlements = Awaited<ReturnType<NonNullable<typeof client.entitlements>["list"]>>;
-// A grant an answer has to show before it's believed: a trip as a count above the one from
-// before it (M5's), premium or the bundle as itself in the list. Until `until`: the service's old
-// copy lasts a short while, and a transaction registered again after its grant was already seen
-// (a finish that failed) can never show a rise.
-type Grant = { productId: string; tripsBefore: number; until: number };
-const shows = (answer: Entitlements | undefined, grant: Grant) =>
-  grant.productId === TRIP_PRODUCT_ID
-    ? (answer?.paidTrips ?? 0) > grant.tripsBefore
-    : !!answer?.entitlements?.some((e) => e.productId === grant.productId);
 
 // ponytail: fixed 2s x 45 poll (90s) for the webhook-lag window, not a backoff/websocket.
 // Rotorua's was 30s; its first TestFlight sandbox purchase (2026-09-13) took ~40s for Apple's
 // notification to land, so the poll gave up and the paywall reappeared mid-purchase.
 const POLL_INTERVAL_MS = 2000;
 const POLL_MAX_ATTEMPTS = 45;
-// ponytail: twice the poll's 90 s, then an answer is believed again. Raise it if the payment
-// service's old copies turn out to last longer.
-const GRANT_SHOWN_WITHIN_MS = 2 * POLL_INTERVAL_MS * POLL_MAX_ATTEMPTS;
 const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
 const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
 const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
@@ -132,6 +120,10 @@ type PurchaseContextValue = {
   // mismatch: at least one purchase belongs to another account (show UID_MISMATCH_MESSAGE).
   // failed: purchases left unfinished for a retry (network, 5xx, 401, a pending trip, ...).
   restore: () => Promise<{ restored: number; mismatch: boolean; failed: number }>;
+  // The last purchase the server granted in this session, for the signed-in account. A screen that
+  // has just asked for one can tell "granted, but the account's answer doesn't show it yet" from
+  // "cancelled", and not offer it again. Memory only; nothing in the provider reads it.
+  lastGrant: { productId: string; transactionId: string; at: number } | null;
 };
 
 const PurchaseContext = createContext<PurchaseContextValue | null>(null);
@@ -165,15 +157,13 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const pollTimeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   // The account's paid trips when Buy was last tapped for one, until the next trip is delivered.
   const tripsAtBuyRef = useRef<number | null>(null);
-  // Grants no answer has shown yet, by account. The payment service can answer from a copy older
-  // than a grant for a while, and believed, that copy shows a trip just paid for as not bought. So
-  // until one shows them, an answer that doesn't is emptied as it lands (the listener below).
-  const unshownRef = useRef(new Map<string, Grant[]>());
-  const expectGrant = (forUid: string, grant: Omit<Grant, "until">) =>
-    unshownRef.current.set(forUid, [...(unshownRef.current.get(forUid) ?? []), { ...grant, until: Date.now() + GRANT_SHOWN_WITHIN_MS }]);
-  const unshown = (forUid: string, answer?: Entitlements) =>
-    !!unshownRef.current.get(forUid)?.some((grant) => Date.now() < grant.until && !shows(answer, grant));
-  const grantsShown = (forUid: string) => !unshown(forUid);
+  const [lastGrant, setLastGrant] = useState<PurchaseContextValue["lastGrant"]>(null);
+  // Whose it is, so another account's sign-in (or a sign-out) takes it back.
+  const lastGrantUidRef = useRef<string | null>(null);
+  const noteGrant = (purchase: Purchase, forUid: string | null) => {
+    lastGrantUidRef.current = forUid;
+    setLastGrant({ productId: purchase.productId, transactionId: transactionIdOf(purchase), at: Date.now() });
+  };
 
   useEffect(() => {
     const timeouts = pollTimeoutsRef.current;
@@ -201,23 +191,34 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     // signal a fetch is paused and never runs its function, so the checks in it would wait for
     // signal. Then again at every try and answer.
     if (!sameAccount) return false;
-    const ownAnswer = async () => {
+    // Each try is its own fetch, given this function: a screen reading the gate puts its own query
+    // function back on the query when it re-renders, and React Query's own retry would run that one,
+    // which checks no account. As many tries, with the same waits (1, 2, 4 s), as its retry: 3; the
+    // wait is at the start of the next try, so the check shows as running throughout (R15).
+    const ownTry = (wait: number) => async () => {
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       if (auth.currentUser?.uid !== forUid) throw ACCOUNT_CHANGED;
       const answer = await client.entitlements!.list();
       if (auth.currentUser?.uid !== forUid) throw ACCOUNT_CHANGED;
       return answer;
     };
-    return queryClient
-      .fetchQuery({
-        queryKey,
-        queryFn: ownAnswer,
-        staleTime: 0,
-        retry: (failures, e) => e !== ACCOUNT_CHANGED && failures < 3,
-      })
-      .then(
-        () => true,
-        () => false,
-      );
+    for (let failures = 0; ; failures += 1) {
+      const wait = failures === 0 ? 0 : Math.min(1000 * 2 ** (failures - 1), 30_000);
+      const failure = await queryClient
+        .fetchQuery({ queryKey, queryFn: ownTry(wait), staleTime: 0, retry: false })
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+      // Whatever function ran (a fetch held up by no signal runs the one on the query when signal is
+      // back), another account in by now means the answer may be theirs: emptied, and no answer.
+      if (auth.currentUser?.uid !== forUid) {
+        forgetOwned(forUid);
+        return false;
+      }
+      if (failure === null) return true;
+      if (failures >= 3) return false;
+    }
   }
 
   // After a grant the answer from before it is known to be wrong: a trip just paid for, shown as
@@ -244,9 +245,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       stopWaiting(productId);
       // Silently dropping back to the Buy card here reads as "the purchase failed". Restore
       // can't find a trip, so that one says to reopen the app.
+      // Not once another account is in: either message is about this account's purchase.
+      if (auth.currentUser?.uid !== pollUid) return;
       if (productId === TRIP_PRODUCT_ID) setError({ productId, message: PENDING_MESSAGE });
-      // Not once another account is in: it's about this account's purchase.
-      else if (auth.currentUser?.uid === pollUid) setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
+      else setError({ productId, message: TAKING_LONGER_MESSAGE, forUid: pollUid });
       return;
     }
     const timeout = setTimeout(async () => {
@@ -256,7 +258,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       if (productId === TRIP_PRODUCT_ID) {
         // Only a hint that it's been granted, never a reason to finish: ask the server about
         // this transaction again.
-        if (cachedTrips(pollUid) > tripsBefore) return void completePurchase(purchase, tripsBefore);
+        if (cachedTrips(pollUid) > tripsBefore) return void completePurchase(purchase);
       } else if (
         queryClient.getQueryData<Entitlements>(entitlementsKey(pollUid))?.entitlements.some((e) => e.productId === productId)
       ) {
@@ -267,28 +269,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     pollTimeoutsRef.current.set(transactionIdOf(purchase), timeout);
   }
 
-  // Until an answer shows the account's grants, asked again on the poll's rhythm and limit. Given up,
-  // or another account in, the account is left with no answer, and the next one is believed.
-  function checkUntilShown(forUid: string, attempt = 0) {
-    const key = `shown:${forUid}`;
-    clearTimeout(pollTimeoutsRef.current.get(key));
-    const stop = () => {
-      unshownRef.current.delete(forUid);
-      pollTimeoutsRef.current.delete(key);
-    };
-    if (grantsShown(forUid)) return;
-    if (attempt >= POLL_MAX_ATTEMPTS) return stop();
-    const timeout = setTimeout(async () => {
-      if (auth.currentUser?.uid !== forUid) return stop();
-      await refreshOwned(forUid);
-      checkUntilShown(forUid, attempt + 1);
-    }, POLL_INTERVAL_MS);
-    pollTimeoutsRef.current.set(key, timeout);
-  }
-
-  // knownBefore: the poll's count from before the purchase. By its second register the cached
-  // count has already risen.
-  async function completePurchase(purchase: Purchase, knownBefore?: number) {
+  async function completePurchase(purchase: Purchase) {
     const { productId } = purchase;
     const txId = transactionIdOf(purchase);
     if (inFlightTransactionIdsRef.current.has(txId)) {
@@ -309,8 +290,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         setError({ productId, message: SIGN_IN_MESSAGE });
         return;
       }
-      let tripsBefore = knownBefore ?? cachedTrips(buyerUid);
-      if (productId === TRIP_PRODUCT_ID && knownBefore === undefined) {
+      let tripsBefore = cachedTrips(buyerUid);
+      if (productId === TRIP_PRODUCT_ID) {
         tripsBefore = tripsAtBuyRef.current ?? tripsBefore;
         tripsAtBuyRef.current = null;
       }
@@ -324,16 +305,14 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
       if (outcome.status === "granted") {
         setError(null);
-        expectGrant(buyerUid, { productId, tripsBefore });
+        noteGrant(purchase, buyerUid);
         // A trip is a consumable: its count from before the grant is a second charge waiting, on
         // screen and in the copy saved to the phone. So it goes now, and the gate says loading while
         // the fresh check runs. Premium and the bundle keep theirs till then: StoreKit won't sell them twice.
         if (productId === TRIP_PRODUCT_ID) forgetOwned(buyerUid);
         // Await the answer before clearing purchasing: screens show the pending banner while
         // it's set, and clearing it first flashed the locked paywall back until the answer landed.
-        // Only an answer that shows the grant is one (item 14).
-        const refreshed = await refreshOwned(buyerUid);
-        const answered = refreshed && grantsShown(buyerUid);
+        const answered = await refreshOwned(buyerUid);
         if (!answered) forgetOwned(buyerUid);
         stopWaiting(productId);
         // After stopWaiting: the pending banner would hide it. Not once another account is in: it's
@@ -341,8 +320,6 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         if (!answered && auth.currentUser?.uid === buyerUid) {
           setError({ productId, message: UNCHECKED_MESSAGE, forUid: buyerUid });
         }
-        // An answer from before the grant: asked again. No answer at all is R14's, as before.
-        if (refreshed && !answered) checkUntilShown(buyerUid);
       } else if (outcome.status === "pending") {
         setError(null);
         setPendingProductId(productId);
@@ -434,23 +411,21 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     tripsAtBuyRef.current = null;
     setError((current) => (current?.forUid && current.forUid !== uid ? null : current));
+    if (lastGrantUidRef.current !== null && lastGrantUidRef.current !== uid) {
+      lastGrantUidRef.current = null;
+      setLastGrant(null);
+    }
     if (uid) unfinishedRef.current.forEach((purchase) => void completePurchase(purchase));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
 
   // A fresh answer for the account: "went through" has shown, and "taking longer" has once the
-  // product is in it. Unless the account has grants it doesn't show (item 14): then it's from before
-  // them, and it's emptied as it lands, so no screen shows it and the phone doesn't save it.
+  // product is in it.
   useEffect(
     () =>
       queryClient.getQueryCache().subscribe((event) => {
         if (event.type !== "updated" || event.action.type !== "success") return;
         const owned = event.query.state.data as Entitlements | undefined;
-        for (const forUid of unshownRef.current.keys()) {
-          if (event.query.queryHash !== hashKey(entitlementsKey(forUid))) continue;
-          if (unshown(forUid, owned)) return void forgetOwned(forUid);
-          unshownRef.current.delete(forUid);
-        }
         setError((current) =>
           current?.forUid &&
           event.query.queryHash === hashKey(entitlementsKey(current.forUid)) &&
@@ -469,6 +444,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       purchasingProductId,
       pendingProductId,
       error: error && { productId: error.productId, message: error.message },
+      lastGrant,
       requestBuy: (productId: string) => {
         // What's bought is given to an account (server-side, synced across devices), so a guest
         // has to sign in first.
@@ -515,20 +491,20 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         for (const purchase of purchases) {
           // Being registered by a purchase or its poll right now: left to that, and not a failure.
           if (inFlightTransactionIdsRef.current.has(transactionIdOf(purchase))) continue;
-          const tripsBefore = auth.currentUser ? cachedTrips(auth.currentUser.uid) : 0;
           const outcome = await registerAndFinish(purchase, finishTransaction);
           if (outcome.finished) unfinishedRef.current.delete(transactionIdOf(purchase));
-          if (outcome.status === "granted") restored += 1;
-          else if (outcome.status === "rejected") mismatch ||= outcome.error.status === 403;
+          if (outcome.status === "granted") {
+            restored += 1;
+            noteGrant(purchase, auth.currentUser?.uid ?? null);
+          } else if (outcome.status === "rejected") mismatch ||= outcome.error.status === 403;
           else if (!outcome.finished) failed += 1;
           if (outcome.status === "failed") Sentry.captureException(outcome.error);
           // A trip's old count goes now, as at a purchase, with a check so the gate says loading
           // till the one below replaces it.
-          const grantUid = outcome.status === "granted" && auth.currentUser?.uid;
-          if (grantUid) expectGrant(grantUid, { productId: purchase.productId, tripsBefore });
-          if (grantUid && purchase.productId === TRIP_PRODUCT_ID) {
-            forgetOwned(grantUid);
-            void refreshOwned(grantUid);
+          const tripUid = outcome.status === "granted" && purchase.productId === TRIP_PRODUCT_ID && auth.currentUser?.uid;
+          if (tripUid) {
+            forgetOwned(tripUid);
+            void refreshOwned(tripUid);
           }
         }
         // Only waited for if something came back: with no signal, that wait lasts until there's some.
@@ -536,17 +512,12 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         const ownerUid = auth.currentUser?.uid;
         if (ownerUid) {
           const refreshed = refreshOwned(ownerUid);
-          // Only an answer that shows what came back is one (item 14), and one from before it is
-          // asked again. No answer at all is R14's, as before.
-          if (restored > 0 && !((await refreshed) && grantsShown(ownerUid))) {
-            forgetOwned(ownerUid);
-            if (await refreshed) checkUntilShown(ownerUid);
-          }
+          if (restored > 0 && !(await refreshed)) forgetOwned(ownerUid);
         }
         return { restored, mismatch, failed };
       },
     }),
-    [connected, products, purchasingProductId, pendingProductId, error, uid, requestPurchase, finishTransaction, queryClient],
+    [connected, products, purchasingProductId, pendingProductId, error, lastGrant, uid, requestPurchase, finishTransaction, queryClient],
   );
 
   return <PurchaseContext.Provider value={value}>{children}</PurchaseContext.Provider>;

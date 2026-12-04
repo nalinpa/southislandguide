@@ -62,6 +62,9 @@ const site = require("./quizLogic") as {
     (n: 2, st: QuizState): { line: string; head: string; body: string; next: string; img: string; credit: string };
   };
   // The calendar: days "YYYY-MM-DD", months "YYYY-MM".
+  dateOk: (d: unknown) => boolean;
+  monthAdd: (ym: string, n: number) => string;
+  monthName: (ym: string) => string;
   firstPick: (today: Date) => string;
   calOpens: (st: QuizState, today: Date) => string;
   monthGrid: (ym: string) => string[][];
@@ -84,6 +87,8 @@ export type QuizAnswer =
   | { step: "break1" | "break2" }
   | { step: "season"; value: string }
   | { step: "month"; value: { month: number; year: number } | null }
+  // the trip's first day ("2027-02-14"), or "unsure" (I don't know my dates yet)
+  | { step: "dates"; value: string }
   | { step: "pace"; value: BuilderAnswers["pace"] }
   | { step: "drive"; value: BuilderAnswers["drive"] }
   | { step: "who"; value: string }
@@ -102,9 +107,8 @@ export type Quiz = { state: QuizState; step: QuizStep };
 
 // "heard": not asked in the app. "reveal": the trip, read-only until saved; in the app a picked trip is saved
 // and opens in Trips (owner, 2026-11-27: "save on pick"). "done": the website's "now get the app" screen.
-// ponytail: the calendar's stand-in; Task 8 takes it out ("dates": not drawn yet, so never a step here)
-const WEB_ONLY = ["heard", "reveal", "done", "dates"];
-/** The website's steps in its order, less the three the app doesn't show and the calendar. */
+const WEB_ONLY = ["heard", "reveal", "done"];
+/** The website's steps in its order, less the three the app doesn't show. */
 export const QUIZ_STEPS = site.STEPS.filter((s) => !WEB_ONLY.includes(s)) as QuizStep[];
 
 export function blankQuiz(): QuizState {
@@ -142,11 +146,13 @@ export function answerQuiz(st: QuizState, a: QuizAnswer): Quiz {
       return { state, step: a.value === "unsure" ? "pace" : "month" };
     }
     case "month": {
-      // another month clears the date, the same one keeps it
+      // another month clears the date, the same one keeps it; the calendar comes next, whatever the answer
       const same = a.value?.month === st.month?.month && a.value?.year === st.month?.year;
-      // ponytail: the calendar's stand-in; Task 8 takes it out (no date picked: "I don't know my dates yet", on to pace)
-      return { state: { ...st, month: a.value, date: (same ? st.date : null) ?? "unsure", pick: null }, step: "pace" };
+      return { state: { ...st, month: a.value, date: same ? st.date : null, pick: null }, step: "dates" };
     }
+    case "dates":
+      // a new date clears the trip picked (its days move), the same one keeps it
+      return { state: { ...st, date: a.value, pick: a.value === st.date ? st.pick : null }, step: "pace" };
     case "pace": {
       // A long way in few days: the driving isn't asked, it is Happy to drive (owner, 2026-11-24).
       const far = site.longDrive(st.start, st.end, st.days);
@@ -222,9 +228,17 @@ export function resumeQuiz(saved: unknown, today: Date): Quiz {
   const left = was.step === "reveal" ? "choice" : was.step;
   // A step that isn't one of the app's: the first question, as the website does with an address it can't read.
   const step = QUIZ_STEPS.includes(left as QuizStep) ? (left as QuizStep) : "start";
-  const at = () => site.STEPS[site.firstOpenStep(state, site.STEPS.indexOf(step))];
-  // ponytail: the calendar's stand-in; Task 8 takes it out (a season with no date, as saved before the calendar, would open
-  // on it: "I don't know my dates yet")
-  if (at() === "dates") state.date = "unsure";
-  return { state, step: at() as QuizStep };
+  // No date (saved before the calendar, a bad one, or one that has passed): the calendar, whatever was after it.
+  return { state, step: site.STEPS[site.firstOpenStep(state, site.STEPS.indexOf(step))] as QuizStep };
+}
+
+/**
+ * A date picked that has passed while the quiz stayed open (the website's render, before it draws each step): asked
+ * again, and the trip picked goes with it, as when the quiz is opened again (cleanState). The quiz comes back as it
+ * was, the very one, until the date's day is over where they are (today).
+ */
+export function datePassed(q: Quiz, today: Date): Quiz {
+  if (!site.dateOk(q.state.date) || site.pickedDate(q.state, today)) return q;
+  const state = { ...q.state, date: null, pick: null };
+  return { state, step: site.STEPS[site.firstOpenStep(state, site.STEPS.indexOf(q.step))] as QuizStep };
 }

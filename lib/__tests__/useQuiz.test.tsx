@@ -232,6 +232,35 @@ describe("useQuiz", () => {
     });
   });
 
+  // C-2 (the website's render): the quiz left open past its date's day asks the calendar again at the next step, and
+  // the trip picked goes with it (quizFlow's datePassed, its cases there). The phone's clock moves; the timers run.
+  it("asks the calendar again at the next step once its date has passed while it was open", async () => {
+    // every question answered, 14 January 2027 picked and a trip with it, back on Who's travelling? (which keeps the trip)
+    const dated = {
+      ...blankQuiz(),
+      start: "queenstown", band: "week", days: 7, end: "queenstown", season: "summer", month: null, date: "2027-01-14", pace: "some" as const,
+      drive: 240 as const, who: "couple", age: "skip", vibes: [], into: ["Scenic"], activities: [], food: true, pick: "trip-a",
+    };
+    await AsyncStorage.setItem(KEY, JSON.stringify({ state: dated, step: "who" }));
+    jest.useFakeTimers({ now: new Date(2027, 0, 14, 23, 0), advanceTimers: true });
+    try {
+      const result = await open();
+      expect(result.current.quiz).toEqual({ state: dated, step: "who" });
+
+      // still its day: on as ever
+      await act(async () => result.current.answer({ step: "who", value: "solo" }));
+      expect(result.current.quiz).toEqual({ state: { ...dated, who: "solo" }, step: "age" });
+
+      jest.setSystemTime(new Date(2027, 0, 15, 0, 30));
+      await act(async () => result.current.back("age"));
+
+      expect(result.current.quiz).toEqual({ state: { ...dated, who: "solo", date: null, pick: null }, step: "dates" });
+      await waitFor(async () => expect(await saved()).toEqual(result.current.quiz));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("starts again from a blank quiz, with nothing left on the phone", async () => {
     await AsyncStorage.setItem(KEY, JSON.stringify(HALF));
     const result = await open();

@@ -103,13 +103,15 @@ function ProgressBar({ now }: { now: number }) {
   );
 }
 
-type RoundButtonProps = { icon: LucideIcon; label: string; onPress: () => void };
+type RoundButtonProps = { icon: LucideIcon; label: string; onPress: () => void; disabled?: boolean };
 
-function RoundButton({ icon: Icon, label, onPress }: RoundButtonProps) {
+/** The quiz's round button (.q-back): Back and Close, and the calendar's months (.q-cal-go), faded while it is off. */
+export function RoundButton({ icon: Icon, label, onPress, disabled }: RoundButtonProps) {
   return (
     <TouchableOpacity
-      style={styles.round}
+      style={[styles.round, disabled && styles.roundOff]}
       onPress={onPress}
+      disabled={disabled}
       activeOpacity={0.6}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -353,13 +355,21 @@ export function TripCard({ img, badge, checked, title, line, foot, selected = fa
 }
 
 /**
- * The website's quiet way past a question (.q-skip): its words underlined, in the words' colour, no box, a full finger
- * tall across its row. How old's Skip, at the foot.
+ * The website's quiet way past a question (.q-skip, .q-unsure): its words underlined, in the words' colour, no box, a full
+ * finger tall across its row; a line under them, smaller and quieter, not underlined. How old's Skip, and the calendar's I
+ * don't know my dates yet, at the foot.
  */
-export function QuietButton({ label, onPress }: { label: string; onPress: () => void }) {
+export function QuietButton({ label, line, onPress }: { label: string; line?: string; onPress: () => void }) {
   return (
-    <TouchableOpacity style={styles.quiet} activeOpacity={0.6} onPress={onPress} accessibilityRole="button">
+    <TouchableOpacity
+      style={styles.quiet}
+      activeOpacity={0.6}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={line ? `${label}. ${line}` : undefined}
+    >
       <Text style={styles.quietWords}>{label}</Text>
+      {line ? <Text style={styles.quietLine}>{line}</Text> : null}
     </TouchableOpacity>
   );
 }
@@ -566,6 +576,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  roundOff: { opacity: 0.4 },
   // .q-bar: 8 tall and rounded, filling the row.
   bar: { flex: 1, height: 8, borderRadius: 4, backgroundColor: tokens.colors.line, overflow: "hidden" },
   barFill: { height: "100%", borderRadius: 4, backgroundColor: tokens.colors.selected },
@@ -680,7 +691,9 @@ const styles = StyleSheet.create({
   tripFoot: { marginTop: 6, fontSize: 13, fontWeight: "800", color: tokens.colors.selected },
   // .q-skip: 44 tall, 6 and 12 round its words, which are the answers' (17, semibold), underlined.
   quiet: { minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-  quietWords: { fontSize: 17, lineHeight: 23, fontWeight: "600", color: tokens.colors.text, textDecorationLine: "underline" },
+  quietWords: { fontSize: 17, lineHeight: 23, fontWeight: "600", color: tokens.colors.text, textDecorationLine: "underline", textAlign: "center" },
+  // .q-unsure small: 14, regular, the quiet words' colour.
+  quietLine: { fontSize: 14, lineHeight: 20, color: tokens.colors.text2, textAlign: "center" },
   // .q-sofar: a row on the pale surface (the website's warm panel), the photo at its left, dark until it loads. Across
   // its own row where the answers go two to a row.
   soFar: {

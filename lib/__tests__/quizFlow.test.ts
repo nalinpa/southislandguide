@@ -1,12 +1,17 @@
 // The quiz's memory in the app: the steps, where each answer leads, what it clears, where Back goes, and where
 // a saved quiz opens again. The rules are the website's (kiwiguide-site public/plan/quiz.js, the page half),
 // run over the copied quiz logic.
+import { execFileSync } from "child_process";
+import path from "path";
+
+import * as flow from "@/lib/tripBuilder/quizFlow";
 import {
   QUIZ_STEPS,
   accountStep,
   answerQuiz,
   backQuiz,
   blankQuiz,
+  datePassed,
   resumeQuiz,
   type Quiz,
   type QuizAnswer,
@@ -16,7 +21,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("@/lib/tripBuilder/quizLogic");
 
-// Every question answered, as someone taps through it: a week's loop from Queenstown in January.
+// Every question answered, as someone taps through it: a week's loop from Queenstown in January, the dates not known yet.
 const ANSWERS: QuizAnswer[] = [
   { step: "start", value: "queenstown" },
   { step: "band", value: "week" },
@@ -25,6 +30,7 @@ const ANSWERS: QuizAnswer[] = [
   { step: "break1" },
   { step: "season", value: "summer" },
   { step: "month", value: { month: 0, year: 2027 } },
+  { step: "dates", value: "unsure" },
   { step: "pace", value: "some" },
   { step: "drive", value: 240 },
   { step: "who", value: "couple" },
@@ -50,13 +56,13 @@ const PICKED = after(ANSWERS);
 
 describe("the app's steps", () => {
   // A step added on the website fails here, so its rule gets written before it reaches a phone.
-  it("are the website's in its order, less the three the app doesn't show and the calendar (Task 8 draws it)", () => {
+  it("are the website's in its order, less the three the app doesn't show", () => {
     expect(QUIZ_STEPS).toEqual([
-      "start", "band", "days", "finish", "break1", "season", "month", "pace", "drive",
+      "start", "band", "days", "finish", "break1", "season", "month", "dates", "pace", "drive",
       "who", "age", "vibe", "break2", "into", "food", "account", "choice",
     ]);
     // the trip, read-only before it is saved: in the app a picked trip is saved and opens in Trips
-    expect(site.STEPS.filter((s: string) => !(QUIZ_STEPS as string[]).includes(s))).toEqual(["dates", "heard", "reveal", "done"]);
+    expect(site.STEPS.filter((s: string) => !(QUIZ_STEPS as string[]).includes(s))).toEqual(["heard", "reveal", "done"]);
   });
 });
 
@@ -132,9 +138,18 @@ describe("an answer changed", () => {
   it("another month clears the date; the same one keeps it", () => {
     const dated = { ...after(ANSWERS).state, date: "2027-01-10" };
     expect(answerQuiz(dated, { step: "month", value: { month: 0, year: 2027 } }).state.date).toBe("2027-01-10");
-    // cleared, then the calendar's stand-in
-    expect(answerQuiz(dated, { step: "month", value: { month: 1, year: 2027 } }).state.date).toBe("unsure");
-    expect(answerQuiz(dated, { step: "month", value: null }).state.date).toBe("unsure");
+    // cleared: the calendar asks again
+    expect(answerQuiz(dated, { step: "month", value: { month: 1, year: 2027 } }).state.date).toBeNull();
+    expect(answerQuiz(dated, { step: "month", value: null }).state.date).toBeNull();
+  });
+
+  // C-2: every change of the date clears the trip picked; the same date (or the same I don't know) keeps it.
+  it("a new date clears the picked trip; the same one keeps it", () => {
+    const dated = { ...after(ANSWERS).state, date: "2027-01-10" };
+    expect(answerQuiz(dated, { step: "dates", value: "2027-01-10" })).toEqual({ state: dated, step: "pace" });
+    expect(answerQuiz(dated, { step: "dates", value: "2027-01-20" })).toEqual({ state: { ...dated, date: "2027-01-20", pick: null }, step: "pace" });
+    expect(answerQuiz(dated, { step: "dates", value: "unsure" })).toEqual({ state: { ...dated, date: "unsure", pick: null }, step: "pace" });
+    expect(done({ step: "dates", value: "unsure" }).state.pick).toBe("trip-a");
   });
 
   // The trips are built from these, so the trip picked before may be gone.
@@ -145,6 +160,7 @@ describe("an answer changed", () => {
     { step: "finish", value: "queenstown" },
     { step: "season", value: "summer" },
     { step: "month", value: null },
+    { step: "dates", value: "2027-01-10" },
     { step: "pace", value: "some" },
     { step: "drive", value: 240 },
     { step: "vibe", value: ["nature"] },
@@ -168,11 +184,13 @@ describe("a step skipped", () => {
     expect(done({ step: "season", value: "unsure" })).toMatchObject({ step: "pace", state: { season: "unsure", month: null } });
   });
 
-  // Until the app draws the calendar (Task 8): a month answered, or Not sure which month, is "I don't know my dates yet".
-  it("the calendar, not drawn yet: a month answered takes no date and goes on to How active?", () => {
+  // C-1: the calendar comes straight after the month, whatever its answer, and How active? after it.
+  it("the calendar comes after the month, Not sure which month too, and How active? after a date or I don't know", () => {
     const st = after(ANSWERS.slice(0, 6)).state;
-    expect(answerQuiz(st, { step: "month", value: { month: 0, year: 2027 } })).toMatchObject({ step: "pace", state: { date: "unsure" } });
-    expect(answerQuiz(st, { step: "month", value: null })).toMatchObject({ step: "pace", state: { month: null, date: "unsure" } });
+    expect(answerQuiz(st, { step: "month", value: { month: 0, year: 2027 } })).toEqual({ step: "dates", state: { ...st, month: { month: 0, year: 2027 } } });
+    expect(answerQuiz(st, { step: "month", value: null })).toEqual({ step: "dates", state: { ...st, month: null } });
+    expect(answerQuiz(st, { step: "dates", value: "2027-01-14" })).toMatchObject({ step: "pace", state: { date: "2027-01-14" } });
+    expect(answerQuiz(st, { step: "dates", value: "unsure" })).toMatchObject({ step: "pace", state: { date: "unsure" } });
   });
 
   // Christchurch to Picton in 2 days is over 2 hours' driving a day (the copied LONG_DRIVES); in 3 it isn't.
@@ -197,7 +215,8 @@ describe("Back", () => {
       ["break1", "finish"],
       ["season", "finish"],
       ["month", "season"],
-      ["pace", "month"],
+      ["dates", "month"],
+      ["pace", "dates"],
       ["drive", "pace"],
       ["who", "drive"],
       ["age", "who"],
@@ -211,7 +230,9 @@ describe("Back", () => {
     ]);
   });
 
-  it("from How active? goes past the month when the season was Not sure yet", () => {
+  // C-1: to the calendar after any month answer (Not sure which month too), or past it and the month for Not sure yet.
+  it("from How active? goes to the calendar, or past it and the month when the season was Not sure yet", () => {
+    expect(backQuiz(done({ step: "month", value: null }, { step: "dates", value: "unsure" }).state, "pace")).toBe("dates");
     expect(backQuiz(done({ step: "season", value: "unsure" }).state, "pace")).toBe("season");
   });
 
@@ -229,7 +250,7 @@ describe("Back", () => {
     const far = done({ step: "start", value: "christchurch" }, { step: "days", value: 2 }, { step: "finish", value: "picton" }, { step: "pace", value: "easy" });
     expect(far.step).toBe("who");
     expect(backQuiz(far.state, "who")).toBe("pace");
-    expect(backQuiz(after(ANSWERS.slice(0, 9)).state, "who")).toBe("drive");
+    expect(backQuiz(after(ANSWERS.slice(0, 10)).state, "who")).toBe("drive");
   });
 });
 
@@ -253,7 +274,7 @@ describe("the account step, settled against the sign-in", () => {
   it("leaves the trip cards to someone signed in, and the questions to anyone", () => {
     expect(accountStep(ON_CARDS, true)).toBe(ON_CARDS);
     expect(accountStep(PICKED, true)).toBe(PICKED);
-    const food = after(ANSWERS.slice(0, 14));
+    const food = after(ANSWERS.slice(0, 15));
     expect(food.step).toBe("food");
     expect(accountStep(food, true)).toBe(food);
     expect(accountStep(food, false)).toBe(food);
@@ -263,7 +284,7 @@ describe("the account step, settled against the sign-in", () => {
   it("decides nothing while the sign-in is still being read: no account step and no trips, the questions as they are", () => {
     expect(accountStep(ON_ACCOUNT, null)).toBeNull();
     expect(accountStep(ON_CARDS, null)).toBeNull();
-    const food = after(ANSWERS.slice(0, 14));
+    const food = after(ANSWERS.slice(0, 15));
     expect(accountStep(food, null)).toBe(food);
   });
 
@@ -276,7 +297,7 @@ describe("the account step, settled against the sign-in", () => {
 
 describe("a saved quiz opened again", () => {
   it("comes back on the step it was left on, with its answers", () => {
-    const half = after(ANSWERS.slice(0, 8));
+    const half = after(ANSWERS.slice(0, 9));
     expect(half.step).toBe("drive");
     expect(resumeQuiz(half, TODAY)).toEqual(half);
   });
@@ -321,41 +342,49 @@ describe("a saved quiz opened again", () => {
     });
   });
 
-  // A month already gone by the time the quiz is opened again.
-  it("drops a month that has passed, and asks from How active? on", () => {
+  // A month already gone by the time the quiz is opened again, with I don't know my dates yet: nothing would ask the
+  // month again, so it and the answers after it go (the copied cleanState), and the calendar is asked (C-2).
+  it("drops a month that has passed, and asks from the calendar on", () => {
     const at = resumeQuiz(after(ANSWERS), new Date(2027, 2, 1));
-    expect(at.step).toBe("pace");
-    expect(at.state).toMatchObject({ season: "summer", month: null, pace: null });
+    expect(at.step).toBe("dates");
+    expect(at.state).toMatchObject({ season: "summer", month: null, date: null, pace: null });
   });
 
-  // Saved before the calendar came in: no date at all.
-  it("from before the calendar opens where it was left, the date not known yet", () => {
-    const { date, ...old } = after(ANSWERS.slice(0, 8)).state;
-    expect(date).toBe("unsure");
-    expect(resumeQuiz({ state: old, step: "drive" }, TODAY)).toEqual(after(ANSWERS.slice(0, 8)));
-    const { date: _d, ...oldPicked } = PICKED.state;
-    expect(resumeQuiz({ state: oldPicked, step: "choice" }, TODAY)).toEqual(PICKED);
-    // left on the month: opens on it, as before (its answer brings the date)
+  // C-2: saved before the calendar came in (no date at all), it is asked first, from every later step, every other
+  // answer kept: the trip picked too, as no date changed.
+  it("from before the calendar opens on the calendar, every other answer kept", () => {
+    const { date: _d, ...old } = PICKED.state;
+    for (const step of QUIZ_STEPS.slice(QUIZ_STEPS.indexOf("dates")))
+      expect([step, resumeQuiz({ state: old, step }, TODAY)]).toEqual([step, { state: { ...PICKED.state, date: null }, step: "dates" }]);
+    // an earlier step opens where it was left: the month, on its way to the calendar
     const { date: _m, ...onMonth } = after(ANSWERS.slice(0, 6)).state;
     expect(resumeQuiz({ state: onMonth, step: "month" }, TODAY)).toEqual(after(ANSWERS.slice(0, 6)));
-    // Not sure yet has no date
+    // Not sure yet asks no date
     const unsure = done({ step: "season", value: "unsure" }, { step: "pace", value: "some" });
     const { date: _u, ...oldUnsure } = unsure.state;
     expect(resumeQuiz({ state: oldUnsure, step: unsure.step }, TODAY)).toEqual(unsure);
   });
 
-  // ...and its month gone by: the month goes, the answers after it stay (the copied cleanState).
-  it("from before the calendar, with a month that has passed, keeps the answers after it", () => {
-    const { date: _d, ...old } = after(ANSWERS.slice(0, 8)).state;
+  // ...and its month gone by (fix round 1 of the website's C-2): the month and the date are cleared, the answers after
+  // them stay, and the calendar is asked.
+  it("from before the calendar, with a month that has passed, keeps the answers after it and asks the calendar", () => {
+    const { date: _d, ...old } = after(ANSWERS.slice(0, 9)).state;
     expect(resumeQuiz({ state: old, step: "drive" }, new Date(2027, 2, 1))).toEqual({
-      state: { ...after(ANSWERS.slice(0, 8)).state, month: null },
-      step: "drive",
+      state: { ...after(ANSWERS.slice(0, 9)).state, month: null, date: null },
+      step: "dates",
     });
   });
 
-  it("never opens on the calendar, which the app doesn't draw yet", () => {
-    const { date: _d, ...old } = PICKED.state;
-    for (const step of QUIZ_STEPS) expect(resumeQuiz({ state: old, step }, TODAY).step).toBe(step);
+  // C-2: a bad date, or one that has passed, is asked again; only a date that has passed takes the trip picked with it.
+  it("with a bad date, or one that has passed, opens on the calendar", () => {
+    expect(resumeQuiz({ state: { ...PICKED.state, date: "2027-02-30" }, step: "choice" }, TODAY)).toEqual({ state: { ...PICKED.state, date: null }, step: "dates" });
+    expect(resumeQuiz({ state: { ...PICKED.state, date: "2026-11-26" }, step: "choice" }, TODAY)).toEqual({
+      state: { ...PICKED.state, date: null, pick: null },
+      step: "dates",
+    });
+    // today's date is still to come until today is over, and a date over a year away is kept
+    for (const date of ["2026-11-27", "2028-03-10"])
+      expect(resumeQuiz({ state: { ...PICKED.state, date }, step: "choice" }, TODAY)).toEqual({ state: { ...PICKED.state, date }, step: "choice" });
   });
 
   it("no month step for a season of Not sure yet", () => {
@@ -423,6 +452,8 @@ describe("anywhere the quiz can get to", () => {
       finish: st.start && st.days ? site.endsFor(st.start, st.days) : [],
       season: ["summer", "autumn", "winter", "spring", "unsure"],
       month: [null, ...site.monthsOf(st.season, TODAY)],
+      // tomorrow, one in the month after, and I don't know my dates yet
+      dates: ["2026-11-28", "2027-02-27", "unsure"],
       pace: ids(site.PACES),
       drive: [120, 240, 360],
       who: ids(site.WHO),
@@ -470,5 +501,113 @@ describe("anywhere the quiz can get to", () => {
     }
     // the walk got everywhere
     expect([...seen].sort()).toEqual([...QUIZ_STEPS].sort());
+  });
+});
+
+// C-2 (the website's render, fix round 1): a date that passes while the quiz stays open is asked again at the next step,
+// and the trip picked goes with it. Until its day is over it stays, and so do a later date and I don't know my dates yet.
+describe("a date that passes while the quiz is open", () => {
+  const ON_WHO: Quiz = { state: { ...PICKED.state, date: "2027-01-14" }, step: "who" };
+
+  it("is asked again, the trip picked going with it, the rest kept", () => {
+    expect(datePassed(ON_WHO, new Date(2027, 0, 15, 0, 30))).toEqual({ state: { ...ON_WHO.state, date: null, pick: null }, step: "dates" });
+    // from the trip cards too, so no trip is saved with a day nobody picked
+    expect(datePassed({ ...ON_WHO, step: "choice" }, new Date(2027, 0, 16)).step).toBe("dates");
+    // on a step before the calendar, that step stays: the calendar is asked when it comes
+    expect(datePassed({ ...ON_WHO, step: "season" }, new Date(2027, 0, 16))).toEqual({ state: { ...ON_WHO.state, date: null, pick: null }, step: "season" });
+  });
+
+  it("stays until its day is over, and leaves a later date and I don't know my dates yet alone", () => {
+    expect(datePassed(ON_WHO, new Date(2027, 0, 14, 23, 59))).toBe(ON_WHO);
+    for (const date of ["2028-01-14", "unsure"]) {
+      const q = { ...ON_WHO, state: { ...ON_WHO.state, date } };
+      expect(datePassed(q, new Date(2027, 0, 16))).toBe(q);
+    }
+    const unsure = done({ step: "season", value: "unsure" });
+    expect(datePassed(unsure, new Date(2030, 0, 1))).toBe(unsure);
+  });
+});
+
+// The date cases in three time zones (the website runs its own in Pacific/Auckland, America/Los_Angeles and UTC). A
+// test can't move its own clock to another zone (jest's process.env is a copy, so TZ set here never reaches Node), so
+// each zone runs the same calls in a node of its own: quizFlow.ts as it is (Node strips its types), its copied rules
+// (quizLogic.*) and the moment each is given, a time on the visitor's own clock. Each zone must give what is written
+// here: only "today" is the visitor's own, and every date is counted in whole days.
+describe("the dates, in three time zones", () => {
+  // A time on the visitor's clock, made in the zone the case runs in: [year, month from 0, day, hour, minute].
+  type At = { at: number[] };
+  const at = (...t: number[]): At => ({ at: t });
+  // A whole quiz, a date picked: 14 January 2027, in January's summer.
+  const FULL = { ...PICKED.state, date: "2027-01-14" };
+  // [what, the call ("quizLogic.x" for a copied rule), its arguments, what it gives]
+  const CASES: [string, string, unknown[], unknown][] = [
+    ["tomorrow, late at night", "quizLogic.firstPick", [at(2027, 0, 13, 23, 59)], "2027-01-14"],
+    ["tomorrow, just after midnight", "quizLogic.firstPick", [at(2027, 0, 14, 0, 30)], "2027-01-15"],
+    ["tomorrow, across New Year", "quizLogic.firstPick", [at(2026, 11, 31, 23, 59)], "2027-01-01"],
+    ["tomorrow, 29 February", "quizLogic.firstPick", [at(2028, 1, 28, 23, 30)], "2028-02-29"],
+    ["tomorrow, as New Zealand's clocks go forward", "quizLogic.firstPick", [at(2027, 8, 26, 2, 30)], "2027-09-27"],
+    ["tomorrow, as America's clocks go forward", "quizLogic.firstPick", [at(2027, 2, 14, 2, 30)], "2027-03-15"],
+    ["the date picked, the last minute of its day", "quizLogic.pickedDate", [FULL, at(2027, 0, 14, 23, 59)], "2027-01-14"],
+    ["the date picked, the next day", "quizLogic.pickedDate", [FULL, at(2027, 0, 15, 0, 1)], null],
+    ["the saved trip's first day: the date picked", "quizLogic.startDateFor", [FULL, at(2026, 10, 20, 9, 30)], "2027-01-14"],
+    ["the saved trip's first day: I don't know, the month's 1st", "quizLogic.startDateFor", [{ ...FULL, date: "unsure" }, at(2026, 10, 20, 23, 59)], "2027-01-01"],
+    ["the calendar opens on the date picked's month", "quizLogic.calOpens", [{ ...FULL, date: "2028-03-10" }, at(2026, 10, 20, 0, 30)], "2028-03"],
+    ["the calendar opens on tomorrow's month, across New Year", "quizLogic.calOpens", [{ ...FULL, month: { month: 11, year: 2026 }, date: null }, at(2026, 11, 31, 23, 59)], "2027-01"],
+    ["February 2027 starts on a Monday", "quizLogic.monthGrid", ["2027-02"], [["2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07"], ["2027-02-08", "2027-02-09", "2027-02-10", "2027-02-11", "2027-02-12", "2027-02-13", "2027-02-14"], ["2027-02-15", "2027-02-16", "2027-02-17", "2027-02-18", "2027-02-19", "2027-02-20", "2027-02-21"], ["2027-02-22", "2027-02-23", "2027-02-24", "2027-02-25", "2027-02-26", "2027-02-27", "2027-02-28"]]],
+    ["August 2027 starts on a Sunday", "quizLogic.monthGrid", ["2027-08"], [["", "", "", "", "", "", "2027-08-01"], ["2027-08-02", "2027-08-03", "2027-08-04", "2027-08-05", "2027-08-06", "2027-08-07", "2027-08-08"], ["2027-08-09", "2027-08-10", "2027-08-11", "2027-08-12", "2027-08-13", "2027-08-14", "2027-08-15"], ["2027-08-16", "2027-08-17", "2027-08-18", "2027-08-19", "2027-08-20", "2027-08-21", "2027-08-22"], ["2027-08-23", "2027-08-24", "2027-08-25", "2027-08-26", "2027-08-27", "2027-08-28", "2027-08-29"], ["2027-08-30", "2027-08-31", "", "", "", "", ""]]],
+    ["a day's name", "quizLogic.dayName", ["2027-02-14"], "Sunday 14 February 2027"],
+    ["29 February's name", "quizLogic.dayName", ["2028-02-29"], "Tuesday 29 February 2028"],
+    ["21 days across New Year", "quizLogic.tripRange", ["2027-12-22", 21], { first: "2027-12-22", last: "2028-01-11" }],
+    ["the last day of 4 across 29 February", "quizLogic.dayIn", ["2028-03-02", "2028-02-28", 4], "last"],
+    ["a trip into the next month shows it", "quizLogic.calMonths", ["2027-01", "2027-01-30", 4], ["2027-01", "2027-02"]],
+    ["a trip past the month below brings its own month up", "quizLogic.viewFor", ["2027-01", "2027-02-27", 4], "2027-02"],
+    ["a saved quiz, its date the last minute of its day", "resumeQuiz", [{ state: FULL, step: "who" }, at(2027, 0, 14, 23, 59)], { state: FULL, step: "who" }],
+    ["a saved quiz, its date the day after", "resumeQuiz", [{ state: FULL, step: "who" }, at(2027, 0, 15, 0, 1)], { state: { ...FULL, date: null, pick: null }, step: "dates" }],
+    ["a quiz left open, its date the last minute of its day", "datePassed", [{ state: FULL, step: "who" }, at(2027, 0, 14, 23, 59)], { state: FULL, step: "who" }],
+    ["a quiz left open, its date the day after", "datePassed", [{ state: FULL, step: "who" }, at(2027, 0, 15, 0, 1)], { state: { ...FULL, date: null, pick: null }, step: "dates" }],
+  ];
+  const named = (out: unknown[]) => CASES.map(([what], i) => [what, out[i]]);
+  const WANT = named(CASES.map((c) => c[3]));
+  // The same call wherever it runs: the moments made on that clock, then quizFlow's function, or one of its rules.
+  const revive = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(revive) : v && typeof v === "object" ? ("at" in v ? new Date(...((v as At).at as [number, number])) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)]))) : v;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const call = (from: any, name: string, args: unknown[]) => name.split(".").reduce((o, k) => o[k], from)(...(revive(args) as unknown[]));
+  // A node of its own in the zone: quizFlow.ts loaded as Node runs it (an ES module, its types stripped; its require
+  // given it), the calls read from stdin and the answers written out.
+  const CHILD = `
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+const file = process.argv[1];
+globalThis.require = createRequire(file);
+const from = await import(pathToFileURL(file).href);
+const revive = (v) => Array.isArray(v) ? v.map(revive) : v && typeof v === "object" ? ("at" in v ? new Date(...v.at) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)]))) : v;
+const call = (name, args) => name.split(".").reduce((o, k) => o[k], from)(...revive(args));
+const out = JSON.parse(readFileSync(0, "utf8")).map(([, name, args]) => call(name, args));
+process.stdout.write(JSON.stringify([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(2027, 0, 14, 12).getTimezoneOffset(), out]));
+`;
+  const inZone = (tz: string) =>
+    JSON.parse(
+      execFileSync(process.execPath, ["--input-type=module", "--no-warnings", "-e", CHILD, path.join(__dirname, "../tripBuilder/quizFlow.ts")], {
+        env: { ...process.env, TZ: tz },
+        input: JSON.stringify(CASES),
+        encoding: "utf8",
+      }),
+    );
+
+  it("give the same here", () => {
+    expect(named(CASES.map(([, name, args]) => call(flow, name, args)))).toEqual(WANT);
+  });
+
+  // The zone's own offset in January, so a run that didn't take the zone fails here and not quietly.
+  it.each([
+    ["Pacific/Auckland", -780],
+    ["America/Los_Angeles", 480],
+    ["UTC", 0],
+  ])("give the same in %s", (tz, offset) => {
+    const [zone, minutes, out] = inZone(tz);
+    expect([zone, minutes]).toEqual([tz, offset]);
+    expect(named(out)).toEqual(WANT);
   });
 });

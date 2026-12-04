@@ -33,6 +33,7 @@ import {
   Break2Step,
   BreakStep,
   ChoiceStep,
+  DatesStep,
   DaysStep,
   DriveStep,
   FinishStep,
@@ -339,6 +340,32 @@ quiz-page > quiz-body > so-far "Your trip so far. Christchurch loop, 7 days, Sum
 `);
   });
 
+  // The calendar (Task 8): the question alone in the band, no trip so far; the calendar, its line, Continue and I don't
+  // know my dates yet under it. Sideways the band is the left page and all the rest the right. February 2027 starts on a
+  // Monday: four rows of seven.
+  it("When does your trip start?", async () => {
+    const o = await outlines(<DatesStep state={{ ...LOOP, season: "summer", month: { month: 1, year: 2027 } }} onAnswer={onAnswer} today={TODAY} />);
+    sameWithinKind(o, false);
+    const feb = Array.from({ length: 28 }, (_, i) => {
+      const d = new Date(Date.UTC(2027, 1, i + 1));
+      return `quiz-page > quiz-body > calendar > cal-week > button "${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getUTCDay()]} ${i + 1} February 2027"`;
+    });
+    expect(o.phone).toBe(
+      [
+        'quiz-page > quiz-band > header "When does your trip start?"',
+        'quiz-page > quiz-body > calendar > button "Previous month"',
+        'quiz-page > quiz-body > calendar > header "February 2027"',
+        'quiz-page > quiz-body > calendar > button "Next month"',
+        ...feb,
+        'quiz-page > quiz-body > cal-sum "7 days, Christchurch"',
+        'quiz-page > quiz-body > quiz-foot > button "Continue" disabled',
+        'quiz-page > quiz-body > quiz-foot > button "I don’t know my dates yet. Set your dates later in the app."',
+      ].join("\n"),
+    );
+    const [band, ...rest] = o.phone.split("\n");
+    expect(o.duoSideways).toBe([band.replace("quiz-page", "quiz-left"), ...rest.map((l) => l.replace("quiz-page", "quiz-right"))].join("\n"));
+  });
+
   it("How active?", async () => {
     const o = await outlines(<PaceStep state={JANUARY} onAnswer={onAnswer} />);
     sameWithinKind(o);
@@ -627,6 +654,20 @@ describe("the column", () => {
     for (const a of within(view.getByTestId("quiz-body")).getAllByRole("button")) expect(style(a).width).toBeUndefined();
   });
 
+  // The calendar isn't a list of answers either: the website's, 26rem (416) at most in the middle of the column.
+  it.each([
+    ["phone", 520],
+    ["iPadUpright", 760],
+  ] as [Size, number][])("keeps the calendar 416 at most, in the middle of the column, on %s", async (size, column) => {
+    at(size);
+    const view = await render(<DatesStep state={JANUARY} onAnswer={onAnswer} today={TODAY} />);
+    const body = view.getByTestId("quiz-body");
+
+    expect(style(body)).toMatchObject({ maxWidth: column });
+    expect(style(body).flexDirection).toBeUndefined();
+    expect(style(view.getByTestId("calendar"))).toMatchObject({ width: "100%", maxWidth: 416, alignSelf: "center" });
+  });
+
   // The days picker isn't a list of answers: it stays across the column.
   it("keeps the days picker across the column on an iPad upright", async () => {
     at("iPadUpright");
@@ -716,6 +757,26 @@ describe("folding and turning", () => {
     expect(focus).toHaveBeenCalledTimes(5);
     await fireEvent.press(view.getByText("Next"));
     expect(onAnswer).toHaveBeenCalledWith({ step: "days", value: 8 });
+  });
+});
+
+// The calendar's month and the day picked are the step's, above the page: kept when the open Duo folds and turns.
+describe("folding and turning the calendar", () => {
+  const step = () => <DatesStep state={JANUARY} onAnswer={onAnswer} today={TODAY} />;
+
+  it("keeps the month in view and the trip picked", async () => {
+    at("duoUpright");
+    const view = await render(step());
+    await fireEvent.press(view.getByLabelText("Next month"));
+    await fireEvent.press(view.getByLabelText("Sunday 14 February 2027"));
+
+    for (const size of ["duoSideways", "phone", "duoUpright", "iPadSideways", "iPadUpright"] as Size[]) {
+      at(size);
+      await view.rerender(step());
+      expect([size, view.getByRole("header", { name: "February 2027" }) && !!view.getByLabelText("Sunday 14 February 2027, first day of your trip")]).toEqual([size, true]);
+    }
+    await fireEvent.press(view.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({ step: "dates", value: "2027-02-14" });
   });
 });
 

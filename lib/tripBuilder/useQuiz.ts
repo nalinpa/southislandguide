@@ -2,7 +2,7 @@
 // closing the quiz (or the app) keeps the answers. The rules are quizFlow's; nothing is decided here.
 import { useEffect, useRef, useState } from "react";
 
-import { accountStep, answerQuiz, backQuiz, blankQuiz, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "./quizFlow";
+import { accountStep, answerQuiz, backQuiz, blankQuiz, datePassed, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "./quizFlow";
 import { clearQuiz, clearSavedQuiz, loadQuiz, saveQuiz } from "./quizStorage";
 
 export function useQuiz() {
@@ -16,7 +16,9 @@ export function useQuiz() {
     now.current = next;
     setQuiz(next);
   };
-  const move = (next: Quiz) => {
+  // Every move, as the website's render before each step: a date that has passed since is asked again (datePassed).
+  const move = (to: Quiz) => {
+    const next = datePassed(to, new Date());
     show(next);
     void saveQuiz(next);
   };

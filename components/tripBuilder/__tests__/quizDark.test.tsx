@@ -131,6 +131,8 @@ const STEPS: [string, React.ReactElement][] = [
   ["the first photo break", <Q.BreakStep state={ALL} onAnswer={noop} />],
   ["the season", <Q.SeasonStep state={ALL} onAnswer={noop} />],
   ["the month", <Q.MonthStep state={ALL} onAnswer={noop} today={TODAY} />],
+  // tomorrow's month (the days before it off), a trip picked that runs into the month below
+  ["the calendar", <Q.DatesStep state={{ ...ALL, season: "spring", month: { month: 10, year: 2026 }, date: "2026-11-29" }} onAnswer={noop} today={TODAY} />],
   ["how active", <Q.PaceStep state={ALL} onAnswer={noop} />],
   ["the driving", <Q.DriveStep state={ALL} onAnswer={noop} />],
   ["who", <Q.WhoStep state={ALL} onAnswer={noop} />],
@@ -202,6 +204,21 @@ describe("the quiz in dark", () => {
     expect(lightColours(view.getByTestId("quiz-right"))).toEqual([]);
     for (const card of view.getAllByTestId("band-card")) expect(card).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
     for (const p of view.getAllByTestId("band-photo")) expect(p).toHaveStyle({ backgroundColor: tokens.colors.scrim });
+  });
+
+  // The trip on the calendar: its ends the teal fill made for white words, the days between the picked answer's pale teal,
+  // the whole band edged in the picked answer's teal (light in dark, where the fill's teal on the pale teal was 1.6:1);
+  // and I don't know my dates yet's line in the quiet words.
+  it("draws the calendar's trip in pairs made for dark, its ends white on the teal, the band edged in the picked teal", async () => {
+    const view = await render(<Q.DatesStep state={{ ...ALL, date: "2027-01-14" }} onAnswer={noop} today={TODAY} />);
+    const dayOf = (label: string) => view.getByLabelText(new RegExp(`^${label}`));
+
+    expect(tokens.colors.selected).not.toBe(tokens.colors.accent);
+    expect(dayOf("Thursday 14 January 2027")).toHaveStyle({ backgroundColor: tokens.colors.accent, borderColor: tokens.colors.selected });
+    expect(view.getByText("14")).toHaveStyle({ color: "#FFFFFF" });
+    expect(dayOf("Friday 15 January 2027")).toHaveStyle({ backgroundColor: tokens.colors.selFill, borderColor: tokens.colors.selected });
+    expect(view.getByText("Set your dates later in the app.")).toHaveStyle({ color: tokens.colors.text2 });
+    expect([tokens.colors.accent, tokens.colors.selected, tokens.colors.selFill, tokens.colors.text2].every((c) => darks.has(c))).toBe(true);
   });
 
   // How old's Skip: the quiet link, in the words' colour.

@@ -40,6 +40,7 @@ import {
   Break2Step,
   BreakStep,
   ChoiceStep,
+  DatesStep,
   DaysStep,
   DriveStep,
   FinishStep,
@@ -67,7 +68,7 @@ import { useQuiz } from "@/lib/tripBuilder/useQuiz";
 
 // How far along each step is, out of 100: the website's own numbers (PROGRESS in its quiz.js) for the app's steps.
 const QUIZ_PROGRESS: Record<QuizStep, number> = {
-  start: 5, band: 10, days: 15, finish: 20, break1: 25, season: 30, month: 36, pace: 42, drive: 48,
+  start: 5, band: 10, days: 15, finish: 20, break1: 25, season: 30, month: 36, dates: 39, pace: 42, drive: 48,
   who: 53, age: 58, vibe: 63, break2: 67, into: 74, food: 86, account: 93, choice: 95,
 };
 
@@ -81,6 +82,7 @@ const STEPS: Partial<Record<QuizStep, (props: StepProps) => ReactNode>> = {
   break1: BreakStep,
   season: SeasonStep,
   month: MonthStep,
+  dates: DatesStep,
   pace: PaceStep,
   drive: DriveStep,
   who: WhoStep,

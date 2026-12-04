@@ -11,8 +11,8 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import { breakPhotos, days, routeName, soFarParts } from "@/lib/tripBuilder/flowWords";
-import type { QuizAnswer, QuizState, QuizStep, quizLogic } from "@/lib/tripBuilder/quizFlow";
+import { breakPhotos, days, routeName, soFarParts, tripDates } from "@/lib/tripBuilder/flowWords";
+import { quizLogic, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import {
   BandCard,
@@ -30,6 +30,7 @@ import {
 } from "./quizParts";
 import { QuizLayout, useBook } from "./QuizLayout";
 import { SwipeDeck } from "./SwipeDeck";
+import { Calendar, calendarOpens } from "./Calendar";
 
 type Town = { id: string; name: string; sub: string; out: string; img: string; more?: boolean };
 type Season = { id: string; label: string; hint: string; feel: string };
@@ -388,6 +389,50 @@ export function MonthStep({ state, onAnswer, today = new Date() }: StepProps & {
   );
 }
 
+/**
+ * When the trip starts (the website's screens.dates): the calendar, then the trip's dates and days and where it goes
+ * (the town alone for a loop), said as they change; Continue, off until a day is picked; and I don't know my dates yet.
+ * No trip so far: its own line says it all. today: tomorrow is the first day that can be picked.
+ */
+export function DatesStep({ state, onAnswer, today = new Date() }: StepProps & { today?: Date }) {
+  const [cal, setCal] = useState(() => calendarOpens(state, today));
+  const n = state.days ?? 0;
+  const towns = state.end === state.start ? (town(state.start)?.name ?? "") : `${town(state.start)?.name} → ${town(state.end)?.name}`;
+  const datesOf = (d: string | null) => (d ? tripDates(d, quizLogic.tripRange(d, n).last) : "");
+  const said = (d: string | null) => [datesOf(d), days(n), towns].filter(Boolean).join(", ");
+  return (
+    <QuizLayout
+      band={<QuizHead title="When does your trip start?" />}
+      body={
+        <>
+          <Calendar
+            value={cal}
+            days={n}
+            today={today}
+            onChange={(next) => {
+              // the website's line is role="status": said when a day is picked
+              if (next.date !== cal.date) AccessibilityInfo.announceForAccessibilityWithOptions(said(next.date), { queue: true });
+              setCal(next);
+            }}
+          />
+          <View testID="cal-sum" accessible accessibilityLabel={said(cal.date)}>
+            <Text style={styles.calDates}>{cal.date ? `${datesOf(cal.date)} · ${days(n)}` : days(n)}</Text>
+            <Text style={styles.calTowns}>{towns}</Text>
+          </View>
+        </>
+      }
+      foot={
+        <>
+          <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} disabled={!cal.date} onPress={() => cal.date && onAnswer({ step: "dates", value: cal.date })}>
+            Continue
+          </AppButton>
+          <QuietButton label="I don’t know my dates yet" line="Set your dates later in the app." onPress={() => onAnswer({ step: "dates", value: "unsure" })} />
+        </>
+      }
+    />
+  );
+}
+
 export function PaceStep({ state, onAnswer }: StepProps) {
   return (
     <QuizLayout
@@ -706,6 +751,9 @@ const styles = StyleSheet.create({
   unseenWords: { width: QUIZ_COLUMN },
   // The swipe cards' count, in bold in the line under the question.
   deckCount: { fontWeight: "800" },
+  // .q-cal-sum: the trip's dates and days in bold, where it goes under them in the quiet words, both centred.
+  calDates: { fontSize: 17, lineHeight: 24, fontWeight: "800", textAlign: "center", color: tokens.colors.text },
+  calTowns: { fontSize: 17, lineHeight: 24, textAlign: "center", color: tokens.colors.text2 },
   // No signal: Add to Trip's quiet line for the same, over the cards (its nearby list's), or on the waiting screen.
   offline: { fontSize: 14, color: tokens.colors.textMuted },
   // .q-next: the button at the foot of the screen, on the steps QuizLayout doesn't lay out (the waiting screen's Try

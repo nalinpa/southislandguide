@@ -198,8 +198,24 @@ const ANSWERS: QuizAnswer[] = [
   { step: "into", value: site.deckAnswers(CARDS, LIKED) },
   { step: "food", value: true },
 ];
-// Signed in: from the account step on to the trips (quizFlow's accountStep).
-const through = (answers: QuizAnswer[]) => accountStep(answers.reduce<Quiz>((quiz, a) => answerQuiz(quiz.state, a), { state: blankQuiz(), step: "start" }), true)!;
+// Signed in: from the account step on to the trips (quizFlow's accountStep). The calendar after the month is answered
+// I don't know my dates yet (Task 8), as the month's answer was before there was one, so after(n) is on the question it
+// always was; the calendar's own walks are under "the calendar".
+const through = (answers: QuizAnswer[]) =>
+  accountStep(
+    answers.reduce<Quiz>(
+      (quiz, a) => {
+        const next = answerQuiz(quiz.state, a);
+        return next.step === "dates" ? answerQuiz(next.state, { step: "dates", value: "unsure" }) : next;
+      },
+      { state: blankQuiz(), step: "start" },
+    ),
+    true,
+  )!;
+// On the calendar, the month just answered: these answers' first seven.
+const onCalendar = (answers: QuizAnswer[] = ANSWERS): Quiz => answerQuiz(through(answers.slice(0, 6)).state, answers[6]);
+const UNSURE = "I don’t know my dates yet";
+const CALENDAR = "When does your trip start?";
 // The quiz after the first n answers: after(7) is on "How active?", after(15) on the trips.
 const after = (n: number) => through(ANSWERS.slice(0, n));
 // Every question answered by someone not signed in: the account step.
@@ -292,7 +308,7 @@ const swipeAll = async (view: any) => {
 const progress = (view: any) => view.getByLabelText("Quiz progress").props.accessibilityValue.now;
 // The website's bar, step by step (PROGRESS in its quiz.js).
 const SITE_PROGRESS = {
-  start: 5, band: 10, days: 15, finish: 20, break1: 25, season: 30, month: 36, pace: 42, drive: 48,
+  start: 5, band: 10, days: 15, finish: 20, break1: 25, season: 30, month: 36, dates: 39, pace: 42, drive: 48,
   who: 53, age: 58, vibe: 63, break2: 67, into: 74, food: 86, account: 93, choice: 95,
 };
 const focus = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
@@ -400,7 +416,7 @@ describe("while the saved quiz loads", () => {
   });
 });
 
-it("walks start, length, days, finish, the photo break, season and month in the website's order, the bar moving with it", async () => {
+it("walks start, length, days, finish, the photo break, season, month and the calendar in the website's order, the bar moving with it", async () => {
   const view = await open();
   expect(progress(view)).toBe(SITE_PROGRESS.start);
 
@@ -430,6 +446,11 @@ it("walks start, length, days, finish, the photo break, season and month in the 
   expect(progress(view)).toBe(SITE_PROGRESS.month);
 
   await tap(view, MONTH);
+  expect(view.getByText(CALENDAR)).toBeTruthy();
+  expect(progress(view)).toBe(SITE_PROGRESS.dates);
+  await waitFor(async () => expect(await saved()).toEqual(onCalendar()));
+
+  await tap(view, UNSURE);
   expect(view.getByText("How active?")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.pace);
 
@@ -503,7 +524,7 @@ it("walks from the first question to a trip: every question, the wait, the trip 
 
   await tap(view, "Queenstown", "A long weekend");
   expect(view.getByTestId("days-count").props.accessibilityLabel).toBe("4 days");
-  await tap(view, "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+  await tap(view, "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
   await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
   await swipeAll(view);
   expect(view.getByText("Food tips?")).toBeTruthy();
@@ -544,6 +565,51 @@ it("skips the month for Not sure yet", async () => {
   // and Back from there is the season, not a month that was never asked
   await fireEvent.press(view.getByLabelText("Back"));
   expect(view.getByText("When are you travelling?")).toBeTruthy();
+});
+
+// Task 8: when the trip starts, after the month (its own screen's tests: components/tripBuilder/__tests__/calendar.test.tsx).
+describe("the calendar", () => {
+  // pagewire C-3: the date picked is the trip's. A month after the one it opens on is still to come, whatever today is.
+  it("saves the trip picked starting on the day picked, its days dated from it", async () => {
+    jest.useFakeTimers();
+    await AsyncStorage.setItem(KEY, JSON.stringify(onCalendar(SHORT)));
+    const view = await open(CALENDAR);
+    expect(view.getByLabelText("Back")).toBeTruthy();
+
+    await fireEvent.press(view.getByLabelText("Next month"));
+    const ym = site.monthAdd(site.calOpens(onCalendar(SHORT).state, new Date()), 1);
+    const first = `${ym}-14`;
+    await fireEvent.press(view.getByLabelText(site.dayName(first)));
+    await tap(view, "Continue");
+    expect(view.getByText("How active?")).toBeTruthy();
+    expect((await saved()).state.date).toBe(first);
+
+    await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
+    await swipeAll(view);
+    await tap(view, "Yes");
+    await wait();
+    await tap(view, CHECKED.label);
+    await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1));
+
+    const body = mockTrips.saveItinerary.mock.calls[0][0];
+    expect(body).toMatchObject({ title: CHECKED.label, startDate: first, endDate: site.plusDays(first, 3) });
+    expect(body.days.map((d: { date: string }) => d.date)).toEqual([0, 1, 2, 3].map((n) => site.plusDays(first, n)));
+  });
+
+  // pagewire C-2: saved before the calendar came in, with every answer but the date: the calendar is asked first, the
+  // rest kept, and Back from How active? comes back to it.
+  it("is asked first of a quiz saved before it, every other answer kept", async () => {
+    const { date: _d, ...old } = short(15).state;
+    await AsyncStorage.setItem(KEY, JSON.stringify({ state: old, step: "choice" }));
+    const view = await open(CALENDAR);
+    expect(progress(view)).toBe(SITE_PROGRESS.dates);
+
+    await tap(view, UNSURE);
+    expect(view.getByText("How active?")).toBeTruthy();
+    await waitFor(async () => expect(await saved()).toEqual({ state: short(15).state, step: "pace" }));
+    await fireEvent.press(view.getByLabelText("Back"));
+    expect(view.getByText(CALENDAR)).toBeTruthy();
+  });
 });
 
 // Christchurch to Picton in two days is a long way in few days: the driving isn't asked, it is Happy to drive.
@@ -698,6 +764,8 @@ describe("Back", () => {
     await back();
     expect(view.getByText("How active?")).toBeTruthy();
     await back();
+    expect(view.getByText(CALENDAR)).toBeTruthy();
+    await back();
     expect(view.getByText("Which month?")).toBeTruthy();
     await back();
     expect(view.getByText("When are you travelling?")).toBeTruthy();
@@ -784,14 +852,14 @@ describe("Somewhere else?", () => {
   // Two trips fit a long weekend, so the cards stay up to reach Start again (one trip is saved as it shows).
   it("is shut again after Start again", async () => {
     const view = await openTrips(short(15));
-    // all the way back from the trip's card to the start, where the other towns are opened
-    for (let i = 0; i < 13; i++) await fireEvent.press(view.getByLabelText("Back"));
+    // all the way back from the trip's card to the start (the calendar among the questions), where the other towns are opened
+    for (let i = 0; i < 14; i++) await fireEvent.press(view.getByLabelText("Back"));
     await tap(view, "Somewhere else?");
     expect(view.getByText("Dunedin")).toBeTruthy();
 
     // and all the way on again: the answers are still there, the swipe cards show their last one, and the trip's
     // card is there at once (it was built for these answers on the way in), with Start again under it
-    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
     await tap(view, "Some walking", "Some", "Couple", "30–44", "Next", NEXT2);
     await fireEvent.press(view.getByLabelText("Yes, add wine"));
     await tap(view, "Yes", "Start again");
@@ -1720,7 +1788,7 @@ describe("picking a trip", () => {
 
       await tap(view, "Start again");
       expect(view.getByText("Where do you start?")).toBeTruthy();
-      await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+      await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
       await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
       await swipeAll(view);
       await tap(view, "Yes");
@@ -1978,7 +2046,7 @@ describe("analytics", () => {
     jest.useFakeTimers();
     const view = await open();
 
-    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
     await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
     await swipeAll(view);
     await tap(view, "Yes");
@@ -3322,6 +3390,7 @@ const EVERY_STEP: [string, () => Quiz, string][] = [
   ["break1", () => after(4), "Your trip so far"],
   ["season", () => after(5), "When are you travelling?"],
   ["month", () => after(6), "Which month?"],
+  ["dates", () => onCalendar(), CALENDAR],
   ["pace", () => after(7), "How active?"],
   ["drive", () => after(8), "How much driving?"],
   ["who", () => after(9), "Who’s travelling?"],
@@ -3357,7 +3426,7 @@ const inColumn = (node: any, width = 520) => {
 // two photo breaks, which the website keeps to 520 at every size, the swipe cards, which have no band, and a book's
 // pages), the top row across the window; and the first photo break's photos, the start town's card photo first, which
 // take the page's spare height (200 at the least) in its card, or sideways the whole left page.
-const LAID_OUT = ["start", "band", "days", "finish", "season", "month", "pace", "drive", "who", "age", "vibe", "food", "choice"];
+const LAID_OUT = ["start", "band", "days", "finish", "season", "month", "dates", "pace", "drive", "who", "age", "vibe", "food", "choice"];
 describe("at every screen size", () => {
   const SCREENS: [string, boolean, { width: number; height: number }, number][] = [
     ["an iPad sideways", true, { width: 1376, height: 1032 }, 520],
@@ -3452,6 +3521,7 @@ describe("with VoiceOver", () => {
       ["break1", [NEXT1]],
       ["season", ["Summer"]],
       ["month", [MONTH]],
+      ["dates", [UNSURE]],
       ["pace", ["Some walking"]],
       ["drive", ["Some"]],
       ["who", ["Couple"]],
@@ -3502,6 +3572,7 @@ describe("with VoiceOver", () => {
       ["Who’s travelling?", "Couple"],
       ["How much driving?", "Some"],
       ["How active?", "Some walking"],
+      [CALENDAR, ""],
       ["Which month?", MONTH],
       ["When are you travelling?", "Summer"],
       ["Where does your trip finish?", "Finish back in Queenstown"],
@@ -3543,7 +3614,7 @@ it("can be answered to the trip cards with no signal, the save held", async () =
   const view = await open();
   for (const card of view.getAllByTestId("town-card")) expect(card).toHaveStyle({ backgroundColor: tokens.colors.scrim });
 
-  await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+  await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
   await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
   await swipeAll(view);
   await tap(view, "Yes");

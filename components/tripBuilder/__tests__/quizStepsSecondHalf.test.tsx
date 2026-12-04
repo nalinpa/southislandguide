@@ -214,10 +214,12 @@ describe("How old are you?", () => {
     const skip = view.getByText("Skip");
     const button = buttonOf(skip);
 
-    expect(skip.props.variant).toBeUndefined();
+    // a button VoiceOver calls Skip, its words underlined in the words' colour, a full finger tall with no fill or edge
+    expect(view.getByRole("button", { name: "Skip" })).toBe(button);
     expect(skip).toHaveStyle({ textDecorationLine: "underline", color: tokens.colors.text, fontWeight: "600" });
-    expect(button).toHaveStyle({ minHeight: 44 });
-    expect(button.props.accessibilityLabel ?? "Skip").toBe("Skip");
+    const box = StyleSheet.flatten(button.props.style);
+    expect(box.minHeight).toBe(44);
+    expect([box.backgroundColor, box.borderWidth]).toEqual([undefined, undefined]);
     expect(within(view.getByTestId("quiz-foot")).getByText("Skip")).toBe(skip);
   });
 
@@ -457,6 +459,10 @@ describe("What are you into?", () => {
     const box = view.getByTestId("unseen");
 
     expect(StyleSheet.flatten(box.props.style)).toEqual({ position: "absolute", top: 0, left: 0, width: 1, height: 1, overflow: "hidden" });
+    // the words inside it laid out at the quiz's column width, on lines of their own size (as the website's nowrap
+    // keeps them): not a letter a line down the box, which VoiceOver would ring as a strip down the cards' edge
+    expect(box.children).toHaveLength(1);
+    expect(StyleSheet.flatten((box.children[0] as any).props.style)).toEqual({ width: 520 });
     expect(within(box).getByText("What are you into?")).toBe(title);
     expect(within(box).getByText("1 of 11 · Swipe right for yes, left for no.")).toBe(count);
     expect(title.props.accessibilityRole).toBe("header");

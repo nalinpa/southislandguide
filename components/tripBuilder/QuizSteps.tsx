@@ -14,7 +14,7 @@ import type { BuilderAnswers } from "@/lib/tripBuilder";
 import { days, soFarParts } from "@/lib/tripBuilder/flowWords";
 import type { QuizAnswer, QuizState, QuizStep, quizLogic } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
-import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QuietButton, QuizHead, SoFarCard, TownCard, TripCard, fetchAhead } from "./quizParts";
+import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QUIZ_COLUMN, QuietButton, QuizHead, SoFarCard, TownCard, TripCard, fetchAhead } from "./quizParts";
 import { QuizLayout } from "./QuizLayout";
 import { SwipeDeck } from "./SwipeDeck";
 
@@ -486,14 +486,16 @@ export function IntoStep({ state, onAnswer, deck, onDeck, today = new Date(), da
       body={
         <>
           <View testID="unseen" style={styles.unseen}>
-            <QuizHead
-              title="What are you into?"
-              under={
-                <>
-                  <Text style={styles.deckCount}>{count}</Text> · Swipe right for yes, left for no.
-                </>
-              }
-            />
+            <View style={styles.unseenWords}>
+              <QuizHead
+                title="What are you into?"
+                under={
+                  <>
+                    <Text style={styles.deckCount}>{count}</Text> · Swipe right for yes, left for no.
+                  </>
+                }
+              />
+            </View>
           </View>
           <SwipeDeck
             card={face(cards[now.idx])}
@@ -643,6 +645,9 @@ const styles = StyleSheet.create({
   // The swipe cards' question and count: for a screen reader only (the website's .q-vh), a 1 pt box that clips, laid
   // over the corner so it takes no room.
   unseen: { position: "absolute", top: 0, left: 0, width: 1, height: 1, overflow: "hidden" },
+  // Its words laid out at the column's width, on lines of their own size (the website's nowrap), not a letter a line
+  // down the box: VoiceOver rings what it reads where the words are.
+  unseenWords: { width: QUIZ_COLUMN },
   // The swipe cards' count, in bold in the line under the question.
   deckCount: { fontWeight: "800" },
   // No signal: Add to Trip's quiet line for the same, over the cards (its nearby list's), or on the waiting screen.

@@ -714,6 +714,8 @@ describe("Back", () => {
 
   it("goes from the first photo break to the finish", async () => {
     const view = await from(4, "Your trip so far");
+    // break 1's own heading: every question from the length to food has a trip so far with these words too
+    expect(view.getByRole("header", { name: "Your trip so far" })).toBeTruthy();
 
     await fireEvent.press(view.getByLabelText("Back"));
 
@@ -812,7 +814,9 @@ describe("a quiz left part way", () => {
     [13, "What are you into?"],
     [14, "Food tips?"],
   ])("opens again on its step (%i answers in)", async (n, title) => {
-    await from(n, title);
+    const view = await from(n, title);
+    // as its heading: break 1's words are on every question's trip so far from the length to food
+    expect(view.getByRole("header", { name: title })).toBeTruthy();
   });
 });
 

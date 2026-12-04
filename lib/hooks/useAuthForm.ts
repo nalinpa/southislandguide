@@ -50,13 +50,17 @@ export function useAuthForm(initialMode: Mode, start?: { email?: string; err?: s
         ? "Sign up to get started"
         : "We'll email you a reset link";
 
+  // The trip quiz trims the email before it is used, as the website does (quiz.js submit): iOS's QuickType email
+  // suggestion ends in a space. An email of spaces alone is none.
+  const sent = tripQuiz ? email.trim() : email;
+
   const canSubmit = useMemo(() => {
-    if (!email) return false;
+    if (!sent) return false;
     if (mode === "reset") return true;
     if (!password) return false;
     if (mode === "signup" && !tripQuiz && password !== confirm) return false;
     return true;
-  }, [email, password, confirm, mode, tripQuiz]);
+  }, [sent, password, confirm, mode, tripQuiz]);
 
   const submit = async () => {
     setBusy(true);
@@ -64,10 +68,10 @@ export function useAuthForm(initialMode: Mode, start?: { email?: string; err?: s
     setNotice(null);
     try {
       if (mode === "login") {
-        await signInWithEmailAndPassword(auth, email, password);
+        await signInWithEmailAndPassword(auth, sent, password);
       } else if (mode === "signup") {
         // The trip quiz: an email that has an account is signed in with what was typed (quiz.js 2071).
-        const made = await createUserWithEmailAndPassword(auth, email, password).catch((e) => {
+        const made = await createUserWithEmailAndPassword(auth, sent, password).catch((e) => {
           if (!tripQuiz || codeOf(e) !== "auth/email-already-in-use") throw e;
           return null;
         });
@@ -79,20 +83,22 @@ export function useAuthForm(initialMode: Mode, start?: { email?: string; err?: s
         } else {
           // Not a new account: no sign-up counted and no email box saved, as the website (its afterSignIn).
           try {
-            await signInWithEmailAndPassword(auth, email, password);
+            await signInWithEmailAndPassword(auth, sent, password);
           } catch (e) {
             const code = codeOf(e);
             if (code !== "auth/invalid-credential" && code !== "auth/wrong-password") throw e;
             // Not its password (or an account made with Google or Apple): Sign in, the email kept (quiz.js fail).
             setModeRaw("login");
             setPasswordRaw("");
+            // The email box was for a new account: unticked again, as the website's (optIn: false).
+            setEmailOptIn(false);
             setErr(EMAIL_TAKEN);
             return;
           }
         }
       } else {
         // The trip quiz: an email with no account looks the same as one with (account.js resetPassword).
-        await sendPasswordResetEmail(auth, email).catch((e) => {
+        await sendPasswordResetEmail(auth, sent).catch((e) => {
           if (!tripQuiz || codeOf(e) !== "auth/user-not-found") throw e;
         });
         setNotice(tripQuiz ? "If that email has an account, a reset link is on its way." : "Check your email for a reset link.");

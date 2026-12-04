@@ -364,6 +364,8 @@ describe("useAuthForm", () => {
         expect(result.current.email).toBe("has@b.nz");
         expect(result.current.password).toBe("");
         expect(result.current.err).toBe(TAKEN);
+        // the email box unticked again, as the website's fail (optIn: false): it was for a new account
+        expect(result.current.emailOptIn).toBe(false);
         expect(result.current.canSubmit).toBe(false);
         expect(result.current.busy).toBe(false);
         expect(logSignUp).not.toHaveBeenCalled();
@@ -452,6 +454,54 @@ describe("useAuthForm", () => {
       expect(result.current.err).toBeNull();
     });
 
+    // quiz.js submit: the email trimmed before it is used (`value.trim()`). iOS's QuickType email suggestion ends in a
+    // space, which Firebase would refuse.
+    describe("the email, trimmed", () => {
+      const EMAIL = "  name@x.nz ";
+      const typed = async (mode: "login" | "signup" | "reset") => {
+        const hook = await renderHook(() => useAuthForm(mode, undefined, quiz));
+        await act(async () => {
+          hook.result.current.setEmail(EMAIL);
+          hook.result.current.setPassword("hunter22");
+        });
+        await act(async () => hook.result.current.submit());
+        return hook.result;
+      };
+
+      it("signs in with it", async () => {
+        mockSignIn.mockResolvedValue({});
+        await typed("login");
+        expect(mockSignIn).toHaveBeenCalledWith({}, "name@x.nz", "hunter22");
+      });
+
+      it("signs up with it", async () => {
+        mockSignUp.mockResolvedValue({ user: { uid: "new-user" } });
+        mockSaveEmailOptIn.mockResolvedValue(undefined);
+        await typed("signup");
+        expect(mockSignUp).toHaveBeenCalledWith({}, "name@x.nz", "hunter22");
+      });
+
+      it("signs in with it when it already has an account", async () => {
+        mockSignUp.mockRejectedValue(err("auth/email-already-in-use"));
+        mockSignIn.mockResolvedValue({});
+        await typed("signup");
+        expect(mockSignIn).toHaveBeenCalledWith({}, "name@x.nz", "hunter22");
+      });
+
+      it("sends the reset to it", async () => {
+        mockReset.mockResolvedValue(undefined);
+        await typed("reset");
+        expect(mockReset).toHaveBeenCalledWith({}, "name@x.nz");
+      });
+
+      // quiz.js: an email of spaces alone is no email ("Enter your email.").
+      it("is no email when it is spaces alone", async () => {
+        const { result } = await renderHook(() => useAuthForm("reset", undefined, quiz));
+        await act(async () => result.current.setEmail("   "));
+        expect(result.current.canSubmit).toBe(false);
+      });
+    });
+
     // quiz.js's mode click: the email kept, the form drawn afresh, so its password box is empty, on every switch
     // between Create, Sign in and the reset.
     it("empties the password on every switch of way, keeping the email", async () => {
@@ -468,6 +518,20 @@ describe("useAuthForm", () => {
 
     // The login screen's paths, without the opt-in, as they were.
     describe("left out (the login screen)", () => {
+      it("sends the email as typed", async () => {
+        mockSignIn.mockResolvedValue({});
+        const { result } = await renderHook(() => useAuthForm("login"));
+        await act(async () => {
+          result.current.setEmail("  name@x.nz ");
+          result.current.setPassword("pw");
+        });
+        expect(result.current.canSubmit).toBe(true);
+
+        await act(async () => result.current.submit());
+
+        expect(mockSignIn).toHaveBeenCalledWith({}, "  name@x.nz ", "pw");
+      });
+
       it("keeps the password on a switch of way", async () => {
         const { result } = await renderHook(() => useAuthForm("login"));
         await act(async () => result.current.setPassword("pw"));

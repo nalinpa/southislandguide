@@ -367,6 +367,26 @@ it("holds the other ways in while Apple or Google is signing in", async () => {
   expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(false);
 });
 
+// ...and while the email form's own sign-up is under way, with Apple and Google held too.
+it("holds the other ways in while the email form is signing up", async () => {
+  let done: (v: unknown) => void = () => {};
+  (createUserWithEmailAndPassword as jest.Mock).mockReturnValue(new Promise((resolve) => (done = resolve)));
+  const view = await render(step());
+  await openMail(view);
+  await fireEvent.changeText(view.getByLabelText("Email"), "new@ora.nz");
+  await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+
+  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(true);
+  expect(mockSocial.props.disabled).toBe(true);
+  await act(async () => done({ user: { uid: "new-user" } }));
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: false });
+  expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(false);
+  expect(mockSocial.props.disabled).toBe(false);
+});
+
 // VoiceOver: every part a finger can tap, on each way, has a role and a name (test/a11y.ts; the kit's own buttons are
 // stand-ins here whose role is fixed, pinned in the kit's own tests).
 it("names everything that can be tapped, on Create, Sign in and Reset", async () => {

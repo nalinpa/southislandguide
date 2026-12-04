@@ -3,7 +3,31 @@
 // sides are kept. No part of any step may still wear a colour only light mode has, but what is on a photo or on a
 // fill made for white words: those are the same in light and dark.
 
-jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
+// The kit, with the engine's real sign-in form (the account step's), so its colours are looked at too. The engine bundle
+// loads moti, FlashList, maps and svg for its other components: stubbed as the login screen's tests stub them.
+jest.mock("@/lib/uiKit", () => {
+  const kit = require("@/test/uiKitMock");
+  const { createAuthPanel } = require("@blacksands/components");
+  const { formTokens } = require("@/lib/ui/tokens");
+  return { ...kit, AuthPanel: createAuthPanel(formTokens, kit) };
+});
+jest.mock("moti", () => {
+  const { View } = require("react-native");
+  return { MotiView: View, AnimatePresence: ({ children }: any) => children };
+});
+jest.mock("@shopify/flash-list", () => {
+  const { View } = require("react-native");
+  return { FlashList: View };
+});
+jest.mock("react-native-maps", () => {
+  const { View } = require("react-native");
+  return { __esModule: true, default: View, Marker: View, Circle: View, Polyline: View };
+});
+jest.mock("react-native-svg", () => {
+  const { View } = require("react-native");
+  return { __esModule: true, default: View, Svg: View, Path: View, Circle: View, G: View, Text: View, Defs: View, RadialGradient: View, Stop: View, Rect: View };
+});
+jest.mock("expo-haptics", () => ({ impactAsync: jest.fn(), ImpactFeedbackStyle: {} }));
 jest.mock("expo-image", () => {
   const React = require("react");
   const { View } = require("react-native");
@@ -29,9 +53,34 @@ jest.mock("lucide-react-native", () => {
     { get: (_t, name) => ({ color, stroke, fill }: any) => React.createElement(View, { testID: `icon-${String(name)}`, color, stroke, fill }) },
   );
 });
-// The form is the engine's sign-in, the login screen's, checked in dark with it: here, the step's own words.
-jest.mock("@/components/auth/SignInForm", () => ({ SignInForm: () => null }));
-jest.mock("@/lib/hooks/useAuthForm", () => ({ useAuthForm: () => ({ mode: "signup" }) }));
+// The account step: Apple and Google are their brands' own colours (their own tests); the form's state is set here,
+// what it opens with (an email, the line why) or as a test says (mockForm), so each way of it is drawn.
+jest.mock("@/components/auth/SocialSignInButtons", () => ({ SocialSignInButtons: () => null }));
+// (the email box's words come from useEmailOptIn, which reaches Firebase as it loads)
+jest.mock("@/lib/firebase", () => ({ auth: {}, db: {} }));
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "guest" } }) }));
+const mockForm: Record<string, unknown> = {};
+jest.mock("@/lib/hooks/useAuthForm", () => ({
+  useAuthForm: (mode: string, start?: { email?: string; err?: string }) => ({
+    mode,
+    email: start?.email ?? "",
+    err: start?.err ?? null,
+    password: "",
+    confirm: "",
+    emailOptIn: false,
+    busy: false,
+    notice: null,
+    canSubmit: false,
+    setMode() {},
+    setEmail() {},
+    setPassword() {},
+    setConfirm() {},
+    setEmailOptIn() {},
+    setErr() {},
+    submit() {},
+    ...mockForm,
+  }),
+}));
 // The taste of a trip (1.7): the store's price, the app's places (none here), and the day's drives (the engine's).
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => ({ prices: { kiwiguide_trip_premium: "$25.00" } }) }));
 jest.mock("@/lib/hooks/usePlaceLookup", () => ({
@@ -141,7 +190,8 @@ const STEPS: [string, React.ReactElement][] = [
   ["the second photo break", <Q.Break2Step state={ALL} onAnswer={noop} today={TODAY} />],
   ["the swipe cards", <Q.IntoStep state={ALL} onAnswer={noop} deck={null} onDeck={noop} today={TODAY} />],
   ["food", <Q.FoodStep state={ALL} onAnswer={noop} />],
-  ["the account step", <AccountStep />],
+  ["the account step", <AccountStep state={ALL} onAnswer={noop} today={TODAY} />],
+  ["the account step, signing in again with its line why", <AccountStep state={ALL} onAnswer={noop} today={TODAY} again={{ email: "kia@ora.nz" }} />],
   ["the wait", <Q.WaitStep />],
   ["a build that failed", <Q.WaitStep failed onAgain={noop} />],
   ["the top row", <QuizHeader progress={42} onBack={noop} onClose={noop} />],
@@ -188,6 +238,24 @@ describe("the quiz in dark", () => {
     const view = await render(step);
 
     expect(lightColours(view.toJSON())).toEqual([]);
+  });
+
+  // The account step's email form (the engine's) on each of its ways: Create with the box ticked, Sign in with what went
+  // wrong, the reset with its line; the eye on the password with them.
+  it.each([
+    ["Create, the box ticked", { email: "kia@ora.nz", emailOptIn: true }],
+    ["Sign in, the email or password wrong", { mode: "login", email: "kia@ora.nz", err: "The email or password is wrong." }],
+    ["the reset, its link on its way", { mode: "reset", email: "kia@ora.nz", notice: "If that email has an account, a reset link is on its way." }],
+  ])("draws the account step's email form on %s in dark colours only", async (_name, form) => {
+    Object.assign(mockForm, form);
+    try {
+      const view = await render(<AccountStep state={ALL} onAnswer={noop} today={TODAY} />);
+
+      expect(view.getByLabelText("Email")).toBeTruthy();
+      expect(lightColours(view.toJSON())).toEqual([]);
+    } finally {
+      for (const key of Object.keys(mockForm)) delete mockForm[key];
+    }
   });
 
   // The photo breaks are on the page now, under the top row every question has (no white row over a photo): sideways, a

@@ -249,7 +249,7 @@ const BUILT = { key: "built-queenstown-4-loop", label: "4 Days: Arrowtown, Wāna
 const picked = (quiz: Quiz, pick: string): Quiz => ({ state: { ...quiz.state, pick }, step: "choice" });
 const WAITING = "Picking the places that fit you…";
 const CARDS_TITLE = "Which one sounds like you?";
-const ACCOUNT_TITLE = "Create your free account and we'll build your trip";
+const ACCOUNT_TITLE = "Create your free account and we’ll build your trip";
 // The waiting screen's whole second: the trips are built a third of a second in, and show at its end.
 const wait = () => act(async () => void jest.advanceTimersByTime(1000));
 // The screen opened on the trips: its waiting screen, and then what the trips for the answers are.
@@ -935,14 +935,18 @@ describe("the account step", () => {
 
     await tap(view, "Yes");
 
-    expect(view.getByText("Last step")).toBeTruthy();
+    // the website's title alone, no kicker over it (pagewire.test.js F-2, F-3)
+    expect(view.queryByText("Last step")).toBeNull();
     expect(view.getByText(ACCOUNT_TITLE)).toBeTruthy();
-    expect(view.getByText("Sign-in form: signup")).toBeTruthy();
+    // the email form behind Continue with email, on Create
+    expect(view.queryByText(/Sign-in form/)).toBeNull();
     // no way on without an account
     expect(view.queryByText(/Continue as guest/)).toBeNull();
     expect(progress(view)).toBe(SITE_PROGRESS.account);
     expect(focused()).toBe(ACCOUNT_TITLE);
     await waitFor(async () => expect(await saved()).toEqual(onAccount(short(15))));
+    await tap(view, "Continue with email");
+    expect(view.getByText("Sign-in form: signup")).toBeTruthy();
   });
 
   it("builds no trips while it is up", async () => {
@@ -1388,7 +1392,9 @@ describe("picking a trip", () => {
     // signed out, as the session then says
     mockSession.status = "guest";
     await view.rerender(<BuildTripScreen />);
-    expect(view.getByText("Sign in and we'll build your trip")).toBeTruthy();
+    expect(view.getByText("Sign in and we’ll build your trip")).toBeTruthy();
+    // the email form open with no tap: their email and the line why (pagewire.test.js:4995, "an error to show")
+    expect(view.getByRole("button", { name: "Continue with email" }).props.accessibilityState).toMatchObject({ expanded: true });
     expect(view.getByText("Sign-in form: login, kia@ora.nz, Please sign in again to save your trip.")).toBeTruthy();
     // and the answers are still on the phone, on the account step, for after
     await waitFor(async () => expect(await saved()).toEqual(onAccount(short(15))));
@@ -1410,7 +1416,7 @@ describe("picking a trip", () => {
     await act(async () => land());
 
     await waitFor(async () => expect(await saved()).toEqual(onAccount(short(15))));
-    expect(view.getByText("Sign in and we'll build your trip")).toBeTruthy();
+    expect(view.getByText("Sign in and we’ll build your trip")).toBeTruthy();
   });
 
   // An account from before one trip each, opened from one trip's menu: that trip is the one replaced, and named.
@@ -3597,8 +3603,10 @@ describe("with VoiceOver", () => {
     await answerAll(view);
 
     expect(view.getByText(ACCOUNT_TITLE)).toBeTruthy();
-    expect(view.getByText("Sign-in form: signup")).toBeTruthy();
     sweep(view, "account");
+    await tap(view, "Continue with email");
+    expect(view.getByText("Sign-in form: signup")).toBeTruthy();
+    sweep(view, "account, the email form open");
     expect(view.getByLabelText("Back")).toBeTruthy();
   });
 });

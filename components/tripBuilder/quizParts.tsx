@@ -151,7 +151,8 @@ export function QuizHeader({ progress, onBack, onClose, hideBar }: QuizHeaderPro
 type QuizHeadProps = {
   kicker?: string;
   title: string;
-  lead?: string;
+  /** Words, or words with a link in them (the account step's way to the other mode). */
+  lead?: ReactNode;
   /** A line in the kicker's quiet words under the question, where the website puts it there (the swipe cards' count). */
   under?: ReactNode;
   /** The small line a step quieter than the question (the website's start question). */

@@ -1,8 +1,8 @@
-// The quiz's account step (stage 6 of docs/plans/app-trip-builder.md): the website's words over it (the page half
-// of kiwiguide-site public/plan/quiz.js, its `account` screen) and the app's own sign-in under them, the engine's
-// real AuthPanel as on the login screen. The form's own rules are the login screen's tests (and useAuthForm's);
-// here, that the quiz has it opened on Create, with no guest link, and its words follow the form's way.
-// Moving on once signed in is the screen's (app/__tests__/buildTrip.test.tsx).
+// The quiz's account step (docs/plans/1.7-app-flow.md, Task 9): the website's (kiwiguide-site public/plan/quiz.js, its
+// `account` screen, pinned in its test/pagewire.test.js) on the quiz's page. On the band: the title for the way it is
+// open, and the line with the way to the other; then a card of the trip asked for. Then Apple and Google, and Continue
+// with email, which opens the engine's real form in place. The form's rules are useAuthForm's (its own tests); here, what
+// the step draws of them. Moving on once signed in is the screen's (app/__tests__/buildTrip.test.tsx).
 
 // The engine bundle loads moti and FlashList for its other components; stubbed as the login screen's tests stub them.
 jest.mock("moti", () => {
@@ -22,16 +22,29 @@ jest.mock("react-native-svg", () => {
   return { __esModule: true, default: View, Svg: View, Path: View, Circle: View, G: View, Text: View, Defs: View, RadialGradient: View, Stop: View, Rect: View };
 });
 jest.mock("expo-haptics", () => ({ impactAsync: jest.fn(), ImpactFeedbackStyle: {} }));
+jest.mock("expo-image", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return { Image: (props: any) => React.createElement(View, props) };
+});
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 jest.mock("@/lib/uiKit", () => {
   const kit = require("@/test/uiKitMock");
   const { createAuthPanel } = require("@blacksands/components");
   const { formTokens } = require("@/lib/ui/tokens");
   return { ...kit, AuthPanel: createAuthPanel(formTokens, kit) };
 });
+// Apple and Google, the app's native buttons (their own tests): a line here, and what the step hands them.
+const mockSocial: { props: any } = { props: null };
 jest.mock("@/components/auth/SocialSignInButtons", () => {
   const React = require("react");
   const { Text } = require("react-native");
-  return { SocialSignInButtons: () => React.createElement(Text, null, "Social Sign In") };
+  return {
+    SocialSignInButtons: (props: any) => {
+      mockSocial.props = props;
+      return React.createElement(Text, null, "Apple and Google");
+    },
+  };
 });
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/firebase", () => ({ auth: {} }));
@@ -46,22 +59,49 @@ jest.mock("firebase/auth", () => ({
   createUserWithEmailAndPassword: jest.fn(),
   sendPasswordResetEmail: jest.fn(),
 }));
-const mockSession = { status: "guest" };
-jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
 import React from "react";
-import { AccessibilityInfo } from "react-native";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
-import { createUserWithEmailAndPassword } from "firebase/auth";
+import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 
 import { AccountStep } from "@/components/tripBuilder/AccountStep";
 import { EMAIL_OPT_IN_LABEL } from "@/lib/hooks/useEmailOptIn";
-import { tappable, unnamed } from "@/test/a11y";
+import { PRIVACY_URL, TERMS_URL } from "@/lib/legal";
+import { townPhoto } from "@/lib/tripBuilder/flowWords";
+import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
+import { outline, tappable, unnamed } from "@/test/a11y";
+
+const { __setWide } = require("@blacksands/ui");
+
+const TODAY = new Date(2026, 10, 27);
+// A week from Christchurch to Queenstown in January, every question answered.
+const STATE: QuizState = {
+  ...blankQuiz(),
+  start: "christchurch",
+  band: "week",
+  days: 7,
+  end: "queenstown",
+  season: "summer",
+  month: { month: 0, year: 2027 },
+  date: "unsure",
+};
+const CREATE = "Create your free account and we’ll build your trip";
+const SIGN_IN = "Sign in and we’ll build your trip";
+const RESET = "Reset your password";
+const TERMS = "By creating an account you agree to the Terms and Privacy Policy.";
+const TAKEN = "That email already has an account. Sign in with its password, or with Google or Apple.";
 
 const focus = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
 // What each heading said when the screen reader was sent to it (a heading kept on screen changes its words later).
 let sent: string[] = [];
 const heading = (view: any) => view.getByRole("header").props.children;
+const step = (more: Partial<React.ComponentProps<typeof AccountStep>> = {}) => (
+  <AccountStep state={STATE} onAnswer={jest.fn()} today={TODAY} {...more} />
+);
+const mailButton = (view: any) => view.getByRole("button", { name: "Continue with email" });
+const openMail = (view: any) => fireEvent.press(mailButton(view));
+const style = (node: any) => StyleSheet.flatten(node.props.style);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -69,90 +109,292 @@ beforeEach(() => {
   focus.mockImplementation((node: any) => void sent.push(node.props.children));
   (createUserWithEmailAndPassword as jest.Mock).mockResolvedValue({ user: { uid: "new-user" } });
   mockSaveEmailOptIn.mockResolvedValue(undefined);
+  jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
 });
 
-// The website's lead on Create ("It'll be waiting in the Kiwi Guide app when you sign in.") isn't so in the app: its
-// own line says what happens (2026-11-27).
-it("opens on Create, as the website's does, under its words, and the app's own line", async () => {
-  const view = await render(<AccountStep />);
+// pagewire.test.js:3389 (F-2, F-3) and :4977: the title says their trip comes next, no kicker over it, the way to Sign in
+// under it; a card of the trip asked for; Apple, Google, then Continue with email, the form closed behind it.
+it("opens on Create: its title and the way to Sign in, the trip's card, then Apple, Google and Continue with email", async () => {
+  const view = await render(step());
 
-  expect(view.getByText("Last step")).toBeTruthy();
-  expect(heading(view)).toBe("Create your free account and we'll build your trip");
-  expect(view.getByText("Your trip will be saved to your account.")).toBeTruthy();
-  expect(view.queryByText(/waiting in the Kiwi Guide app/)).toBeNull();
-  expect(sent).toEqual(["Create your free account and we'll build your trip"]);
-  // the app's own form, on Create: Apple and Google, the email and two passwords, the unticked email box
-  expect(view.getByText("Social Sign In")).toBeTruthy();
+  expect(outline(view.root as never)).toBe(
+    [
+      'quiz-page > quiz-band > header "Create your free account and we’ll build your trip"',
+      'quiz-page > quiz-band > line "Already have one? Sign in"',
+      'quiz-page > quiz-band > band-card > line "Christchurch → Queenstown"',
+      'quiz-page > quiz-band > band-card > line "7 days · January 2027"',
+      'quiz-page > quiz-body > line "Apple and Google"',
+      'quiz-page > quiz-body > button "Continue with email"',
+      `quiz-page > quiz-body > line "${TERMS}"`,
+    ].join("\n"),
+  );
+  expect(sent).toEqual([CREATE]);
+  expect(view.queryByText(/Last step|Your trip will be saved/)).toBeNull();
+  expect(view.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: false });
+  // the form closed
+  expect(view.queryByLabelText("Email")).toBeNull();
+  expect(view.queryByRole("button", { name: "Build my trip" })).toBeNull();
+});
+
+// quiz.js screens.account: the start town's photo at the card's left, where it goes, and when.
+it("has a card of the trip asked for: the start town's photo at its left, where it goes and when", async () => {
+  const view = await render(step({ state: { ...STATE, end: "christchurch", date: "2027-01-10" } }));
+  const card = within(view.getByTestId("band-card"));
+
+  expect(card.getByTestId("account-photo").props.source).toEqual({ uri: townPhoto("christchurch") });
+  expect(card.getByTestId("account-photo").props.accessible).toBe(false);
+  expect(card.getByText("Christchurch loop")).toBeTruthy();
+  // the dates alone when there are some: they say how long
+  expect(card.getByText("10–16 Jan 2027")).toBeTruthy();
+});
+
+// pagewire.test.js:4977: Continue with email opens the email form in place and keeps it open; it is then the form's
+// heading, still the button that opened it. One password, the email box just above Build my trip.
+it("opens the email form in place on Continue with email, and keeps it open", async () => {
+  const view = await render(step());
+
+  await openMail(view);
+
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
   expect(view.getByLabelText("Email")).toBeTruthy();
-  expect(view.getByLabelText("Confirm password")).toBeTruthy();
+  expect(view.getByLabelText("Password")).toBeTruthy();
+  expect(view.queryByLabelText("Confirm password")).toBeNull();
   expect(view.getByRole("checkbox", { name: EMAIL_OPT_IN_LABEL }).props.accessibilityState.checked).toBe(false);
-  expect(view.getByRole("button", { name: "Create account" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+  expect(view.getByText(TERMS)).toBeTruthy();
+  // the heading's look: no box, the words bold from the left
+  expect(style(mailButton(view))).toMatchObject({ minHeight: 44 });
+  expect(style(mailButton(view)).borderWidth).toBeUndefined();
+
+  await openMail(view);
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
+  // drawn again with nothing typed: still open
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
+  expect(view.getByLabelText("Email")).toBeTruthy();
 });
 
-// Trips require an account: the login screen's "Continue as guest" isn't offered.
-it("has no way on as a guest", async () => {
-  const view = await render(<AccountStep />);
+// pagewire.test.js:4995: open from the start when there's email to go on: an email, an error to show, or the reset path.
+describe("the email form, open from the start", () => {
+  it("stays closed with nothing to go on, Create or Sign in", async () => {
+    const view = await render(step());
 
-  expect(view.queryByText(/guest/i)).toBeNull();
-  await fireEvent.press(view.getByText("I have an account"));
-  expect(view.queryByText(/guest/i)).toBeNull();
+    await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+
+    expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: false });
+    expect(view.queryByLabelText("Email")).toBeNull();
+  });
+
+  // The api turned their sign-in down as a trip was saved (the screen signs them out): back here on Sign in with their
+  // email in and the website's line for it (quiz.js fail, account.js saveErrorMessage), in the form.
+  it("opens on Sign in with their email and the website's line, after the sign-in ran out", async () => {
+    const view = await render(step({ again: { email: "kia@ora.nz" } }));
+
+    expect(heading(view)).toBe(SIGN_IN);
+    expect(view.getByText("Use your Kiwi Guide account. New here? Create account")).toBeTruthy();
+    expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
+    expect(view.getByLabelText("Email").props.value).toBe("kia@ora.nz");
+    expect(view.getByText("Please sign in again to save your trip.")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(view.queryByLabelText("Confirm password")).toBeNull();
+  });
+
+  // An error shown later opens the form it's in (quiz.js setErr), and it stays open once the error goes.
+  it("opens when Apple or Google says something went wrong, and stays open", async () => {
+    const view = await render(step());
+
+    await act(async () => mockSocial.props.onError("Apple sign-in failed."));
+    expect(view.getByText("Apple sign-in failed.")).toBeTruthy();
+    expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
+
+    await act(async () => mockSocial.props.onError(null));
+    expect(view.getByLabelText("Email")).toBeTruthy();
+  });
+
+  // the reset path: the form alone (no other way in), open
+  it("is the whole of the reset, with no Apple, Google or Continue with email", async () => {
+    const view = await render(step());
+    await openMail(view);
+    await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+
+    await fireEvent.press(view.getByText("Forgot password?"));
+
+    expect(view.queryByText("Apple and Google")).toBeNull();
+    expect(view.queryByRole("button", { name: "Continue with email" })).toBeNull();
+    expect(view.getByLabelText("Email")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Send reset email" })).toBeTruthy();
+  });
 });
 
+// pagewire.test.js:3389 and :5185: each way's title, its line, and the form's button; a screen reader sent to each
+// title; nothing about the trip while resetting a password, and the Terms line on Create alone.
 it("takes the website's words for signing in and for a forgotten password, a screen reader sent to each", async () => {
-  const view = await render(<AccountStep />);
+  const view = await render(step());
 
-  await fireEvent.press(view.getByText("I have an account"));
-  expect(heading(view)).toBe("Sign in and we'll build your trip");
-  expect(view.getByText("Use your Kiwi Guide account.")).toBeTruthy();
+  await openMail(view);
+  expect(view.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  expect(heading(view)).toBe(SIGN_IN);
+  expect(view.getByText("Use your Kiwi Guide account. New here? Create account")).toBeTruthy();
   expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(view.queryByText(TERMS)).toBeNull();
 
   await fireEvent.press(view.getByText("Forgot password?"));
-  expect(heading(view)).toBe("Reset your password");
+  expect(heading(view)).toBe(RESET);
   expect(view.getByText("We will email you a link to choose a new password.")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Send reset link" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Send reset email" })).toBeTruthy();
+  expect(view.queryByText(/build your trip/)).toBeNull();
+  expect(view.queryByText(TERMS)).toBeNull();
 
-  expect(sent).toEqual(["Create your free account and we'll build your trip", "Sign in and we'll build your trip", "Reset your password"]);
+  await fireEvent.press(view.getByText("Back to sign in"));
+  await fireEvent.press(view.getByRole("link", { name: "Create account" }));
+  expect(heading(view)).toBe(CREATE);
+  expect(view.getByText(TERMS)).toBeTruthy();
+
+  expect(sent).toEqual([CREATE, SIGN_IN, RESET, SIGN_IN, CREATE]);
 });
 
-// The api turned their sign-in down as a trip was saved (the screen signs them out): back here on Sign in with their
-// email in and the website's line for it (quiz.js 961–964, account.js 244), not on an empty Create.
-it("opens on Sign in with their email in and the website's line, after the sign-in ran out", async () => {
-  const view = await render(<AccountStep again={{ email: "kia@ora.nz" }} />);
+// Trips require an account: the login screen's "Continue as guest" isn't offered, on any way.
+it("has no way on as a guest", async () => {
+  const view = await render(step());
+  await openMail(view);
+  expect(view.queryByText(/guest/i)).toBeNull();
 
-  expect(heading(view)).toBe("Sign in and we'll build your trip");
-  expect(view.getByText("Use your Kiwi Guide account.")).toBeTruthy();
-  expect(view.getByLabelText("Email").props.value).toBe("kia@ora.nz");
-  expect(view.getByText("Please sign in again to save your trip.")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
-  expect(view.queryByLabelText("Confirm password")).toBeNull();
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  expect(view.queryByText(/guest/i)).toBeNull();
+  await fireEvent.press(view.getByText("Forgot password?"));
+  expect(view.queryByText(/guest/i)).toBeNull();
 });
 
-// The app's own sign-up, as the login screen makes it: the account, then the email box's answer recorded.
+// pagewire.test.js:5025: the password's eye shows and hides it, its state and name in step with what the box shows;
+// the same eye signing in, hidden again there.
+it("has an eye on the password that shows and hides it, named for what a tap does", async () => {
+  const view = await render(step());
+  await openMail(view);
+  const eye = () => view.getByRole("button", { name: /password$/ });
+  const secure = () => view.getByLabelText("Password").props.secureTextEntry;
+
+  expect([eye().props.accessibilityLabel, eye().props.accessibilityState.selected, secure()]).toEqual(["Show password", false, true]);
+  await fireEvent.press(eye());
+  expect([eye().props.accessibilityLabel, eye().props.accessibilityState.selected, secure()]).toEqual(["Hide password", true, false]);
+  await fireEvent.press(eye());
+  expect([eye().props.accessibilityLabel, eye().props.accessibilityState.selected, secure()]).toEqual(["Show password", false, true]);
+
+  await fireEvent.press(eye());
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  await waitFor(() => expect(eye().props.accessibilityLabel).toBe("Show password"));
+  expect(secure()).toBe(true);
+});
+
+// The app's own sign-up, as the login screen makes it but with one password: the account, then the email box's answer.
 it("creates the account with what was typed, and records the email box", async () => {
-  const view = await render(<AccountStep />);
+  const view = await render(step());
+  await openMail(view);
 
   await fireEvent.press(view.getByRole("checkbox", { name: EMAIL_OPT_IN_LABEL }));
   await fireEvent.changeText(view.getByLabelText("Email"), "new@ora.nz");
   await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
-  await fireEvent.changeText(view.getByLabelText("Confirm password"), "hunter22");
-  await fireEvent.press(view.getByRole("button", { name: "Create account" }));
+  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
 
   await waitFor(() => expect(createUserWithEmailAndPassword).toHaveBeenCalledWith({}, "new@ora.nz", "hunter22"));
   await waitFor(() => expect(mockSaveEmailOptIn).toHaveBeenCalledWith("new-user", true));
 });
 
-// VoiceOver (stage 8): every part of the form a finger can tap, on each of its three ways, has a role and a name
-// (test/a11y.ts; the kit's own buttons are stand-ins here whose role is fixed, pinned in the kit's own tests).
+// pagewire.test.js:5222: an email that has an account, and a password not its own: Sign in, the email kept, the password
+// empty, and why, a screen reader sent to the new title.
+it("goes to Sign in with the email kept and the password empty when the email has an account with another password", async () => {
+  (createUserWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/email-already-in-use" });
+  (signInWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/invalid-credential" });
+  const view = await render(step());
+  await openMail(view);
+  await fireEvent.changeText(view.getByLabelText("Email"), "has@ora.nz");
+  await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+
+  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+
+  await waitFor(() => expect(heading(view)).toBe(SIGN_IN));
+  expect(signInWithEmailAndPassword).toHaveBeenCalledWith({}, "has@ora.nz", "hunter22");
+  expect(view.getByLabelText("Email").props.value).toBe("has@ora.nz");
+  expect(view.getByLabelText("Password").props.value).toBe("");
+  expect(view.getByText(TAKEN)).toBeTruthy();
+  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
+  expect(sent).toEqual([CREATE, SIGN_IN]);
+});
+
+// quiz.js screens.account's Terms line, on Create alone: the app's own terms and privacy pages, the Account tab's.
+it("links the Terms line to the app's own terms and privacy pages", async () => {
+  const view = await render(step());
+
+  await fireEvent.press(view.getByRole("link", { name: "Terms" }));
+  expect(Linking.openURL).toHaveBeenLastCalledWith(TERMS_URL);
+  await fireEvent.press(view.getByRole("link", { name: "Privacy Policy" }));
+  expect(Linking.openURL).toHaveBeenLastCalledWith(PRIVACY_URL);
+  expect([TERMS_URL, PRIVACY_URL]).toEqual(["https://blacksands.app/kiwi-guide#terms", "https://blacksands.app/kiwi-guide#privacy"]);
+});
+
+// Every button is off while one way in is under way (quiz.js setDisabled): Apple or Google's sheet up, or the form's.
+it("holds the other ways in while Apple or Google is signing in", async () => {
+  const view = await render(step());
+
+  await act(async () => mockSocial.props.onBusyChange(true));
+
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: true });
+  // (RN's Text takes no tap while disabled, and says so to VoiceOver; jest's stand-in Text only carries the prop)
+  expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(true);
+  await act(async () => mockSocial.props.onBusyChange(false));
+  expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: false });
+  expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(false);
+});
+
+// VoiceOver: every part a finger can tap, on each way, has a role and a name (test/a11y.ts; the kit's own buttons are
+// stand-ins here whose role is fixed, pinned in the kit's own tests).
 it("names everything that can be tapped, on Create, Sign in and Reset", async () => {
-  const view = await render(<AccountStep />);
+  const view = await render(step());
   const sweep = () => {
     expect(tappable(view.root as never).length).toBeGreaterThan(0);
     expect(unnamed(view.root as never)).toEqual([]);
   };
 
   sweep();
-  await fireEvent.press(view.getByText("I have an account"));
+  await openMail(view);
+  sweep();
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
   sweep();
   await fireEvent.press(view.getByText("Forgot password?"));
   sweep();
+});
+
+// Sideways (the open Duo, an iPad): a book, the band and the trip's card on the left page; Apple, Google, Continue with
+// email and the form on the right. Upright the website keeps the step to its phone width (.q-main:has(.q-form), 520).
+describe("on a wide screen", () => {
+  it.each([
+    ["the open Duo", { width: 951, height: 669 }],
+    ["an iPad", { width: 1366, height: 1024 }],
+  ])("is a book sideways on %s: the band and the card on the left, the ways in and the form on the right", async (_on, size) => {
+    __setWide(true, size);
+    const view = await render(step());
+    await openMail(view);
+
+    const left = within(view.getByTestId("quiz-left"));
+    const right = within(view.getByTestId("quiz-right"));
+    expect(left.getByRole("header").props.children).toBe(CREATE);
+    expect(left.getByTestId("band-card")).toBeTruthy();
+    expect(right.queryByRole("header")).toBeNull();
+    expect(right.getByText("Apple and Google")).toBeTruthy();
+    expect(right.getByRole("button", { name: "Continue with email" })).toBeTruthy();
+    expect(right.getByLabelText("Email")).toBeTruthy();
+    expect(right.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+    expect(right.getByText(TERMS)).toBeTruthy();
+  });
+
+  it("keeps to the website's 520 column on an iPad upright", async () => {
+    __setWide(true, { width: 1024, height: 1366 });
+    const view = await render(step());
+
+    expect(style(view.getByTestId("quiz-body"))).toMatchObject({ maxWidth: 520, alignSelf: "center" });
+    expect(style(view.getByTestId("quiz-band").children[0])).toMatchObject({ maxWidth: 520, alignSelf: "center" });
+  });
 });

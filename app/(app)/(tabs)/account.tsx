@@ -1,6 +1,6 @@
 // app/(app)/(tabs)/account.tsx
 import React, { useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Alert, Switch, useColorScheme } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, useColorScheme } from "react-native";
 import { router } from "expo-router";
 import { ArrowRight, ChevronRight } from "lucide-react-native";
 import { useHalves, useWide } from "@blacksands/ui";
@@ -8,6 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useSession } from "@/lib/providers/SessionProvider";
+import { PRIVACY_URL, TERMS_URL, openOut } from "@/lib/legal";
 import { useEmailOptIn } from "@/lib/hooks/useEmailOptIn";
 import { LoadingState } from "@/lib/uiKit";
 import { CARD_SIDES, LAKE_SIDES, PAGE_SIDES, tokens } from "@/lib/ui/tokens";
@@ -23,17 +24,9 @@ import { ProfileSide } from "@/components/account/ProfileSide";
 import { useTour } from "@/lib/tour/TourContext";
 import { useTourAudience } from "@/lib/tour/TourAutoStart";
 
-// App Review asks for a privacy policy (5.1.1(i)) and a way to reach the developer (1.2)
-// inside the app. The page may move with the Kiwi Guide rename: change it here.
-const PRIVACY_URL = "https://blacksands.app/kiwi-guide#privacy";
-const TERMS_URL = "https://blacksands.app/kiwi-guide#terms";
+// App Review asks for a way to reach the developer (1.2) inside the app; the privacy policy and terms are lib/legal's.
 const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
 const RATE_URL = "https://apps.apple.com/app/id6818057796?action=write-review";
-
-// Out of the app, to the browser or Mail. That can fail (no mail account set up on the
-// phone), so say where to go instead.
-const openOut = (url: string, instead: string) =>
-  Linking.openURL(url).catch(() => Alert.alert("Couldn't Open", instead));
 
 const LEGAL_ROWS = [
   { label: "Privacy policy", open: () => openOut(PRIVACY_URL, `Visit ${PRIVACY_URL}`) },

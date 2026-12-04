@@ -42,6 +42,8 @@ type Props = {
   /** A pause's photos: a book's left page, filling it. On one page they are left out: the step has them in its body
       (useBook), which then takes the page's spare height. */
   photos?: ReactNode;
+  /** The website's phone width at every size, as its pauses (the account step: .q-main:has(.q-form), 520 at most). */
+  narrow?: boolean;
 };
 
 /** Whether a step with a band is laid out as a book: wide and sideways (the open Duo, an iPad). */
@@ -51,7 +53,7 @@ export function useBook() {
   return wide && !upright;
 }
 
-export function QuizLayout({ band, soFar, body, foot, pairs, photos }: Props) {
+export function QuizLayout({ band, soFar, body, foot, pairs, photos, narrow }: Props) {
   const wide = useWide();
   const inBook = useBook();
   const { width, foldX, upright } = useHalves();
@@ -61,7 +63,7 @@ export function QuizLayout({ band, soFar, body, foot, pairs, photos }: Props) {
   // A pause: its photos the left page in a book, the band on the right with the rest; on one page its body fills.
   const pause = photos != null;
   // The website's pauses keep to its phone width at every size (.q-main:has(> .q-brk)): their places' photos are 400 px.
-  const column = split && !pause && wide && upright && width >= IPAD_FROM ? IPAD_COLUMN : QUIZ_COLUMN;
+  const column = split && !pause && !narrow && wide && upright && width >= IPAD_FROM ? IPAD_COLUMN : QUIZ_COLUMN;
   // Screen keeps the side insets; the page pads 16 each side.
   const room = Math.min(column, width - insets.left - insets.right - 2 * tokens.space.md);
   const pair = pairs && column === IPAD_COLUMN ? Math.floor((room - PAIR_GAP) / 2) : null;

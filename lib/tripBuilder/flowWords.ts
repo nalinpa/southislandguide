@@ -53,6 +53,18 @@ export function whenLabel(state: QuizState, n: number, today: Date): string {
 }
 
 /**
+ * How long and when, as a trip's card says it (quiz.js `span`: the account step's card, the trip page's): the dates
+ * alone when a day was picked, as they say how long; else its days, then the month or the season if they said.
+ */
+export function tripSpan(state: QuizState, n: number, today: Date): string {
+  const w = whenLabel(state, n, today);
+  return site.whenOf(state, today)?.date ? w : days(n) + (w ? ` · ${w}` : "");
+}
+
+/** A town's card photo (the start question's); "" for none. */
+export const townPhoto = (id: string | null) => site.TOWNS.find((t) => t.id === id)?.img ?? "";
+
+/**
  * The trip so far, under a question's answers: only the answers to the steps before this one, so Back to a
  * question never shows its own. Where it goes ("From X" until the finish is in), how long (the rough length until
  * the days are in), then when (the season, then the month, then the dates; none for Not sure yet). The dates alone

@@ -3,7 +3,7 @@
 // U+2219: test/pagewire.test.js reads the trip so far as its parts joined with " ∙ ") and the no-break space it
 // holds the finish to its arrow with. The website counts from new Date(); here from a fixed day, so its
 // computed strings (the second summer month's dates) are written out for that day.
-import { breakPhotos, routeName, soFarParts, tripDates, whenLabel } from "@/lib/tripBuilder/flowWords";
+import { breakPhotos, routeName, soFarParts, townPhoto, tripDates, tripSpan, whenLabel } from "@/lib/tripBuilder/flowWords";
 import { blankQuiz, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 
 const TODAY = new Date(2026, 10, 27);
@@ -121,6 +121,28 @@ describe("when they're going", () => {
     expect(whenLabel(CAL({ date: "unsure" }), 4, TODAY)).toBe("January 2027");
     expect(whenLabel(CAL({ month: null, date: "unsure" }), 4, TODAY)).toBe("Summer");
     expect(whenLabel(CHRIST_QT(), 4, TODAY)).toBe("");
+  });
+});
+
+// quiz.js span (the account step's card, and the trip page's): the dates alone when a day was picked, as they say how long;
+// else the days, then the month or the season if they said
+describe("how long and when, on a trip's card", () => {
+  it("is the dates, else the days and the month or the season, else the days", () => {
+    expect(tripSpan(CAL({ date: "2027-01-10" }), 4, TODAY)).toBe("10–13 Jan 2027");
+    expect(tripSpan(CAL({ date: "unsure" }), 4, TODAY)).toBe("4 days · January 2027");
+    expect(tripSpan(CAL({ month: null, date: "unsure" }), 4, TODAY)).toBe("4 days · Summer");
+    expect(tripSpan(CHRIST_QT(), 1, TODAY)).toBe("1 day");
+  });
+});
+
+// The account step's card photo: the start town's own (quiz.js screens.account, home.img)
+describe("a town's photo", () => {
+  it("is its card photo, or none", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const site = require("@/lib/tripBuilder/quizLogic");
+    expect(townPhoto("christchurch")).toBe(site.TOWNS.find((t: { id: string }) => t.id === "christchurch").img);
+    expect(townPhoto("christchurch")).toMatch(/^https:/);
+    expect(townPhoto(null)).toBe("");
   });
 });
 

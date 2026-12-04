@@ -452,8 +452,29 @@ describe("useAuthForm", () => {
       expect(result.current.err).toBeNull();
     });
 
+    // quiz.js's mode click: the email kept, the form drawn afresh, so its password box is empty, on every switch
+    // between Create, Sign in and the reset.
+    it("empties the password on every switch of way, keeping the email", async () => {
+      const { result } = await renderHook(() => useAuthForm("signup", undefined, quiz));
+      const typed = async () => act(async () => result.current.setPassword("hunter22"));
+      await act(async () => result.current.setEmail("a@b.com"));
+
+      for (const to of ["login", "reset", "signup", "login", "signup"] as const) {
+        await typed();
+        await act(async () => result.current.setMode(to));
+        expect([result.current.mode, result.current.email, result.current.password]).toEqual([to, "a@b.com", ""]);
+      }
+    });
+
     // The login screen's paths, without the opt-in, as they were.
     describe("left out (the login screen)", () => {
+      it("keeps the password on a switch of way", async () => {
+        const { result } = await renderHook(() => useAuthForm("login"));
+        await act(async () => result.current.setPassword("pw"));
+        await act(async () => result.current.setMode("signup"));
+        expect(result.current.password).toBe("pw");
+      });
+
       it("still needs Confirm to match", async () => {
         const { result } = await renderHook(() => useAuthForm("signup"));
         await act(async () => {

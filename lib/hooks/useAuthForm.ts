@@ -19,7 +19,8 @@ const codeOf = (e: unknown) => (e as { code?: string })?.code;
 // tripQuiz: the trip quiz's account step, the website's rules (kiwiguide-site public/plan/quiz.js, its submit and
 // fail). No Confirm password. A sign-up with an email that already has an account signs in with what was typed, as
 // Sign in would; if that isn't its password, the form goes to Sign in with the email kept, the password empty, and
-// why. What went wrong, and the reset's line, in the website's words. The login screen leaves it out.
+// why. Any switch of way empties the password. What went wrong, and the reset's line, in the website's words. The login
+// screen leaves it out.
 export function useAuthForm(initialMode: Mode, start?: { email?: string; err?: string | null }, opts?: { tripQuiz?: boolean }) {
   const tripQuiz = !!opts?.tripQuiz;
   const [mode, setModeRaw] = useState<Mode>(initialMode);
@@ -34,7 +35,8 @@ export function useAuthForm(initialMode: Mode, start?: { email?: string; err?: s
 
   // An error (the email's or a provider's) goes when the person edits a field or changes mode.
   // useCallback: the setters stay stable across renders, as plain useState setters were.
-  const setMode = useCallback((v: Mode) => (setErr(null), setModeRaw(v)), []);
+  // The trip quiz: a switch of way empties the password, as the website draws its form afresh (quiz.js's mode click).
+  const setMode = useCallback((v: Mode) => (setErr(null), tripQuiz && setPasswordRaw(""), setModeRaw(v)), [tripQuiz]);
   const setEmail = useCallback((v: string) => (setErr(null), setEmailRaw(v)), []);
   const setPassword = useCallback((v: string) => (setErr(null), setPasswordRaw(v)), []);
   const setConfirm = useCallback((v: string) => (setErr(null), setConfirmRaw(v)), []);

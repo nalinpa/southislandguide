@@ -288,6 +288,24 @@ it("has an eye on the password that shows and hides it, named for what a tap doe
   expect(secure()).toBe(true);
 });
 
+// quiz.js's mode click draws the form afresh: the email kept, the password box empty, from the line's link and from the
+// form's own (Forgot password?, Back to sign in) alike.
+it("empties the password on a switch of way, the email kept", async () => {
+  const view = await render(step());
+  await openMail(view);
+  const fields = () => [view.getByLabelText("Email").props.value, view.getByLabelText("Password").props.value];
+  await fireEvent.changeText(view.getByLabelText("Email"), "kia@ora.nz");
+  await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  expect(fields()).toEqual(["kia@ora.nz", ""]);
+
+  await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+  await fireEvent.press(view.getByText("Forgot password?"));
+  await fireEvent.press(view.getByText("Back to sign in"));
+  expect(fields()).toEqual(["kia@ora.nz", ""]);
+});
+
 // The app's own sign-up, as the login screen makes it but with one password: the account, then the email box's answer.
 it("creates the account with what was typed, and records the email box", async () => {
   const view = await render(step());

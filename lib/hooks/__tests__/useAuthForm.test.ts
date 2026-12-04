@@ -295,4 +295,200 @@ describe("useAuthForm", () => {
       expect(result.current.err).toBeNull();
     });
   });
+
+  // The trip quiz's account step (docs/plans/1.7-app-flow.md, Task 9): the website's rules (kiwiguide-site public/plan/
+  // quiz.js, its submit and fail; account.js authErrorMessage), with the Firebase SDK's codes for its REST ones. The login
+  // screen passes nothing, and keeps its own rules (above, and its paths again here).
+  describe("the trip quiz's rules (tripQuiz)", () => {
+    const quiz = { tripQuiz: true } as const;
+    const err = (code: string) => Object.assign(new Error(`Firebase: Error (${code}).`), { code });
+    const TAKEN = "That email already has an account. Sign in with its password, or with Google or Apple.";
+    // A sign-up as the account step makes it: an email and one password, no Confirm.
+    const signUp = async (email = "has@b.nz") => {
+      const hook = await renderHook(() => useAuthForm("signup", undefined, quiz));
+      await act(async () => {
+        hook.result.current.setEmail(email);
+        hook.result.current.setPassword("hunter22");
+        hook.result.current.setEmailOptIn(true);
+      });
+      await act(async () => hook.result.current.submit());
+      return hook.result;
+    };
+
+    it("needs no Confirm: an email and a password make a sign-up", async () => {
+      const { result } = await renderHook(() => useAuthForm("signup", undefined, quiz));
+      await act(async () => result.current.setEmail("a@b.com"));
+      expect(result.current.canSubmit).toBe(false);
+      await act(async () => result.current.setPassword("pw"));
+      expect(result.current.canSubmit).toBe(true);
+    });
+
+    it("creates a new account with what was typed, counted as a sign-up, its email box saved", async () => {
+      mockSignUp.mockResolvedValue({ user: { uid: "new-user" } });
+      mockSaveEmailOptIn.mockResolvedValue(undefined);
+
+      const result = await signUp("new@b.nz");
+
+      expect(mockSignUp).toHaveBeenCalledWith({}, "new@b.nz", "hunter22");
+      expect(mockSignIn).not.toHaveBeenCalled();
+      expect(logSignUp).toHaveBeenCalledWith("email");
+      expect(mockSaveEmailOptIn).toHaveBeenCalledWith("new-user", true);
+      expect(result.current.err).toBeNull();
+    });
+
+    // pagewire.test.js:5209: signed in, as a sign-in (no sign-up counted, no opt-in saved). The session moves the quiz on.
+    it("signs in with what was typed when the email already has an account and that is its password", async () => {
+      mockSignUp.mockRejectedValue(err("auth/email-already-in-use"));
+      mockSignIn.mockResolvedValue({});
+
+      const result = await signUp();
+
+      expect(mockSignIn).toHaveBeenCalledWith({}, "has@b.nz", "hunter22");
+      expect(logSignUp).not.toHaveBeenCalled();
+      expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
+      expect(result.current.err).toBeNull();
+      expect(result.current.busy).toBe(false);
+    });
+
+    // pagewire.test.js:5222: a password not the account's (or an account made with Google or Apple): Sign in, the email
+    // kept, the password empty, and why. Then its own password signs in, not another sign-up.
+    it.each(["auth/invalid-credential", "auth/wrong-password"])(
+      "goes to Sign in with the email kept and the password empty when that isn't its password (%s)",
+      async (code) => {
+        mockSignUp.mockRejectedValue(err("auth/email-already-in-use"));
+        mockSignIn.mockRejectedValueOnce(err(code));
+
+        const result = await signUp();
+
+        expect(result.current.mode).toBe("login");
+        expect(result.current.email).toBe("has@b.nz");
+        expect(result.current.password).toBe("");
+        expect(result.current.err).toBe(TAKEN);
+        expect(result.current.canSubmit).toBe(false);
+        expect(result.current.busy).toBe(false);
+        expect(logSignUp).not.toHaveBeenCalled();
+        expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
+
+        mockSignIn.mockResolvedValue({});
+        mockSignUp.mockClear();
+        await act(async () => result.current.setPassword("itsown"));
+        await act(async () => result.current.submit());
+        expect(mockSignIn).toHaveBeenLastCalledWith({}, "has@b.nz", "itsown");
+        expect(mockSignUp).not.toHaveBeenCalled();
+        expect(result.current.err).toBeNull();
+      },
+    );
+
+    // pagewire.test.js:5252: the sign-in after it fails another way: that error, still on Create, the password kept.
+    it("shows the sign-in's own error, still on Create, when it fails another way", async () => {
+      mockSignUp.mockRejectedValue(err("auth/email-already-in-use"));
+      mockSignIn.mockRejectedValue(err("auth/too-many-requests"));
+
+      const result = await signUp();
+
+      expect(result.current.err).toBe("Too many tries. Wait a few minutes and try again.");
+      expect(result.current.mode).toBe("signup");
+      expect(result.current.password).toBe("hunter22");
+    });
+
+    it("tries no sign-in for any other sign-up error", async () => {
+      mockSignUp.mockRejectedValue(err("auth/weak-password"));
+
+      const result = await signUp("new@b.nz");
+
+      expect(mockSignIn).not.toHaveBeenCalled();
+      expect(result.current.err).toBe("Choose a password with at least 6 characters.");
+      expect(result.current.mode).toBe("signup");
+    });
+
+    // account.js authErrorMessage, by the SDK's code for the same thing; anything else its catch-all.
+    it.each([
+      ["auth/invalid-credential", "The email or password is wrong."],
+      ["auth/wrong-password", "The email or password is wrong."],
+      ["auth/user-not-found", "The email or password is wrong."],
+      ["auth/invalid-email", "Check the email address."],
+      ["auth/too-many-requests", "Too many tries. Wait a few minutes and try again."],
+      ["auth/network-request-failed", "Something went wrong. Check your connection and try again."],
+      ["auth/internal-error", "Something went wrong. Check your connection and try again."],
+    ])("says %s in the website's words", async (code, words) => {
+      mockSignIn.mockRejectedValue(err(code));
+      const { result } = await renderHook(() => useAuthForm("login", undefined, quiz));
+      await act(async () => {
+        result.current.setEmail("a@b.com");
+        result.current.setPassword("pw");
+      });
+
+      await act(async () => result.current.submit());
+
+      expect(result.current.err).toBe(words);
+    });
+
+    it("says what went wrong in the website's catch-all when it isn't Firebase's", async () => {
+      mockSignIn.mockRejectedValue(new Error("bad credentials"));
+      const { result } = await renderHook(() => useAuthForm("login", undefined, quiz));
+      await act(async () => {
+        result.current.setEmail("a@b.com");
+        result.current.setPassword("pw");
+      });
+
+      await act(async () => result.current.submit());
+
+      expect(result.current.err).toBe("Something went wrong. Check your connection and try again.");
+    });
+
+    // account.js resetPassword: an email with no account looks the same as one with, so the page never says which have.
+    it.each([
+      ["sent", () => mockReset.mockResolvedValue(undefined)],
+      ["no account", () => mockReset.mockRejectedValue(err("auth/user-not-found"))],
+    ])("says a reset link is on its way in the website's words (%s)", async (_what, answer) => {
+      answer();
+      const { result } = await renderHook(() => useAuthForm("reset", undefined, quiz));
+      await act(async () => result.current.setEmail("a@b.com"));
+
+      await act(async () => result.current.submit());
+
+      expect(mockReset).toHaveBeenCalledWith({}, "a@b.com");
+      expect(result.current.notice).toBe("If that email has an account, a reset link is on its way.");
+      expect(result.current.err).toBeNull();
+    });
+
+    // The login screen's paths, without the opt-in, as they were.
+    describe("left out (the login screen)", () => {
+      it("still needs Confirm to match", async () => {
+        const { result } = await renderHook(() => useAuthForm("signup"));
+        await act(async () => {
+          result.current.setEmail("a@b.com");
+          result.current.setPassword("pw");
+        });
+        expect(result.current.canSubmit).toBe(false);
+      });
+
+      it("says an email has an account, and signs nothing in", async () => {
+        mockSignUp.mockRejectedValue(err("auth/email-already-in-use"));
+        const { result } = await renderHook(() => useAuthForm("signup"));
+        await act(async () => {
+          result.current.setEmail("has@b.nz");
+          result.current.setPassword("pw");
+          result.current.setConfirm("pw");
+        });
+
+        await act(async () => result.current.submit());
+
+        expect(mockSignIn).not.toHaveBeenCalled();
+        expect(result.current.mode).toBe("signup");
+        expect(result.current.err).toBe("An account with this email already exists.");
+      });
+
+      it("says an email has no account on a reset", async () => {
+        mockReset.mockRejectedValue(err("auth/user-not-found"));
+        const { result } = await renderHook(() => useAuthForm("reset"));
+        await act(async () => result.current.setEmail("a@b.com"));
+
+        await act(async () => result.current.submit());
+
+        expect(result.current.err).toBe("No account found with that email.");
+        expect(result.current.notice).toBeNull();
+      });
+    });
+  });
 });

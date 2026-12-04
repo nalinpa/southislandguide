@@ -3,10 +3,14 @@
 // pick in quizFlow's shape. Where the answer leads is quizFlow's (lib/__tests__/quizFlow.test.ts).
 
 jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
+// A photo is a plain view here; fetching one ahead is a spy.
+const mockPrefetch = jest.fn((_urls: string[]) => Promise.resolve(true));
 jest.mock("expo-image", () => {
   const React = require("react");
   const { View } = require("react-native");
-  return { Image: (props: any) => React.createElement(View, props) };
+  const Image = (props: any) => React.createElement(View, props);
+  Image.prefetch = (urls: string[]) => mockPrefetch(urls);
+  return { Image };
 });
 jest.mock("expo-linear-gradient", () => {
   const React = require("react");
@@ -600,6 +604,19 @@ describe("Where does your trip finish?", () => {
     expect(picked.props.accessibilityState).toEqual({ selected: true });
     expect(within(picked).getByTestId("town-picked")).toBeTruthy();
     expect(buttonOf(view.getByText("Finish back in Queenstown")).props.accessibilityState).toEqual({ selected: false });
+  });
+
+  // Break 1 comes next, whichever town is picked: its photos are the start town's (flowWords' breakPhotos), so they are
+  // fetched while the finish shows and the pause opens with them, as the vibe fetches break 2's.
+  it.each([
+    ["christchurch", ["awaroa-godley-head-loop", "bridle-path"]],
+    ["queenstown", []],
+  ])("has break 1's photos fetched ahead from %s: its card photo, then its two featured places' %j", async (start, places) => {
+    const data = require("@/assets/data/builder-data.json");
+    await render(<FinishStep state={st({ start, band: "long", days: 21 })} onAnswer={onAnswer} />);
+
+    expect(mockPrefetch).toHaveBeenCalledTimes(1);
+    expect(mockPrefetch).toHaveBeenCalledWith([town(start).img, ...places.map((id: string) => data.places[id].thumb)]);
   });
 
   it("ticks the loop when it was the pick, and keeps its ring", async () => {

@@ -260,6 +260,9 @@ export function FinishStep({ state, onAnswer, open, onOpen }: StepProps) {
   const finish = (id: string) => onAnswer({ step: "finish", value: id });
   // "Somewhere else?" was tapped here: the first town that was behind it, for a screen reader's focus to move to.
   const asked = useRef<string | null>(null);
+  // The first photo break is next, whichever town is picked: its photos are the start town's, so they are fetched now
+  // and it opens with them (as the vibe fetches the second's).
+  useEffect(() => fetchAhead(breakPhotos(state.start)), [state.start]);
   return (
     <QuizLayout
       pairs

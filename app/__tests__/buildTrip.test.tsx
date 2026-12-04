@@ -3353,11 +3353,11 @@ const inColumn = (node: any, width = 520) => {
 
 // The quiz's page is laid out for the window (QuizLayout, Tasks 4, 6 and 7; its sizes are pinned in
 // components/tripBuilder/__tests__/quizLayout.test.tsx). This is a render check at each size: every step drawn, in a
-// centred column (the iPad's 760 upright for the steps laid out with their band, the phone's 520 for the rest, the
-// swipe cards, which have none, and on a book's pages), the top row across the window; and the first photo break's
-// photos, the start town's card photo first, which take the page's spare height (200 at the least) in its card, or
-// sideways the whole left page.
-const LAID_OUT = ["start", "band", "days", "finish", "break1", "season", "month", "pace", "drive", "who", "age", "vibe", "break2", "food", "choice"];
+// centred column (the iPad's 760 upright for the questions laid out with their band, the phone's 520 for the rest: the
+// two photo breaks, which the website keeps to 520 at every size, the swipe cards, which have no band, and a book's
+// pages), the top row across the window; and the first photo break's photos, the start town's card photo first, which
+// take the page's spare height (200 at the least) in its card, or sideways the whole left page.
+const LAID_OUT = ["start", "band", "days", "finish", "season", "month", "pace", "drive", "who", "age", "vibe", "food", "choice"];
 describe("at every screen size", () => {
   const SCREENS: [string, boolean, { width: number; height: number }, number][] = [
     ["an iPad sideways", true, { width: 1376, height: 1032 }, 520],

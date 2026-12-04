@@ -509,6 +509,20 @@ describe("the pauses", () => {
     );
   });
 
+  // The website holds both pauses to its phone width at every size (.q-main:has(> .q-brk), 520 at most): on an iPad
+  // upright too, not the questions' 760, so the places' 400 px photos aren't stretched soft. Head and card alike.
+  it.each([
+    ["duoUpright", BREAK1],
+    ["iPadUpright", BREAK1],
+    ["iPadUpright", BREAK2],
+  ] as [Size, React.ReactElement][])("on %s, keeps to the website's 520 column", async (size, step) => {
+    at(size);
+    const view = await render(step);
+
+    expect(style(view.getByTestId("quiz-body"))).toMatchObject({ maxWidth: 520, alignSelf: "center" });
+    expect(style(view.getByTestId("quiz-band").children[0])).toMatchObject({ maxWidth: 520, alignSelf: "center" });
+  });
+
   // On one page the card takes the page's spare height, its photos what is left of it (200 at the least, then the page
   // scrolls), so the button sits right under it at the foot of the screen. In a book the photos take the left page and
   // the button keeps to the foot of the right one, as every question's.

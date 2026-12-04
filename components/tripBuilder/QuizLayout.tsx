@@ -60,7 +60,8 @@ export function QuizLayout({ band, soFar, body, foot, pairs, photos }: Props) {
   const book = split && inBook;
   // A pause: its photos the left page in a book, the band on the right with the rest; on one page its body fills.
   const pause = photos != null;
-  const column = split && wide && upright && width >= IPAD_FROM ? IPAD_COLUMN : QUIZ_COLUMN;
+  // The website's pauses keep to its phone width at every size (.q-main:has(> .q-brk)): their places' photos are 400 px.
+  const column = split && !pause && wide && upright && width >= IPAD_FROM ? IPAD_COLUMN : QUIZ_COLUMN;
   // Screen keeps the side insets; the page pads 16 each side.
   const room = Math.min(column, width - insets.left - insets.right - 2 * tokens.space.md);
   const pair = pairs && column === IPAD_COLUMN ? Math.floor((room - PAIR_GAP) / 2) : null;

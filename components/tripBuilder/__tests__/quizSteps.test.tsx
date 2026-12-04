@@ -285,13 +285,28 @@ describe("How many days?", () => {
   it("opens on the rough length's number, between the fewest for the start town and 21", async () => {
     const view = await render(<DaysStep state={week} onAnswer={onAnswer} />);
 
-    // no small line over the question: the website's days step has none
-    expect(view.queryByText("About a week")).toBeNull();
+    // no small line over the question (the website's days step has none): the rough length is the trip so far's
+    expect(view.getAllByText("About a week")).toHaveLength(1);
+    expect(within(view.getByTestId("so-far")).getByText("About a week")).toBeTruthy();
     expect(view.getByText("How many days?")).toBeTruthy();
     expect(view.getByText(`Pick anything from ${least} to 21.`)).toBeTruthy();
     expect(count(view)).toBe("7 days");
     expect(within(view.getByTestId("days-count")).getByText("7")).toBeTruthy();
     expect(within(view.getByTestId("days-count")).getByText("days")).toBeTruthy();
+  });
+
+  // pagewire.test.js:5099, the website's days case: where it starts and the rough length, never the days (its own
+  // answer) when it is come back to. Under the picker, with Next under it at the foot.
+  it("has the trip so far under the picker and over Next: the start and the rough length", async () => {
+    const view = await render(<DaysStep state={st({ start: "christchurch", band: "weekend", days: 4, end: "queenstown" })} onAnswer={onAnswer} />);
+    const card = view.getByTestId("so-far");
+
+    expect(card.props.accessibilityLabel).toBe("Your trip so far. From Christchurch, A long weekend");
+    expect(within(card).queryByText(/4 days|Queenstown/)).toBeNull();
+    const parts = card.parent?.children ?? [];
+    expect(parts[parts.length - 2]).toBe(card);
+    expect(within(parts[parts.length - 1] as never).getByText("Next")).toBeTruthy();
+    expect(unnamed(view.root as never)).toEqual([]);
   });
 
   it("opens on the days picked before", async () => {

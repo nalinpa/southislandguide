@@ -217,6 +217,7 @@ export function DaysStep({ state, onAnswer }: StepProps) {
           );
         })}
       </View>
+      <SoFar step="days" state={state} />
       <View style={styles.foot}>
         <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "days", value: n })}>
           Next

@@ -166,9 +166,10 @@ describe("the quiz in dark", () => {
     expect(view.getAllByTestId("icon-ChevronRight")[0].props.color).toBe(tokens.colors.text2);
   });
 
-  // The trip so far under the answers (its dots too), on the length and on who.
+  // The trip so far under the answers (its dots too), on the length, the days and who.
   it.each([
     ["the length", <Q.BandStep state={ALL} onAnswer={noop} />],
+    ["the days", <Q.DaysStep state={ALL} onAnswer={noop} />],
     ["who", <Q.WhoStep state={ALL} onAnswer={noop} />],
   ])("draws the trip so far on %s in dark colours only", async (_name, step) => {
     const view = await render(step);

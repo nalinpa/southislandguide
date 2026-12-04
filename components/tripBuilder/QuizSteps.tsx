@@ -11,7 +11,7 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import { breakPhotos, days, routeName, soFarParts, tripDates } from "@/lib/tripBuilder/flowWords";
+import { breakPhotos, days, routeName, soFarParts, townName, tripDates } from "@/lib/tripBuilder/flowWords";
 import { quizLogic, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import {
@@ -397,7 +397,8 @@ export function MonthStep({ state, onAnswer, today = new Date() }: StepProps & {
 export function DatesStep({ state, onAnswer, today = new Date() }: StepProps & { today?: Date }) {
   const [cal, setCal] = useState(() => calendarOpens(state, today));
   const n = state.days ?? 0;
-  const towns = state.end === state.start ? (town(state.start)?.name ?? "") : `${town(state.start)?.name} → ${town(state.end)?.name}`;
+  // where it goes, the finish held to its arrow; the town alone for a loop
+  const towns = state.end === state.start ? townName(state.start) : routeName(state.start, state.end);
   const datesOf = (d: string | null) => (d ? tripDates(d, quizLogic.tripRange(d, n).last) : "");
   const said = (d: string | null) => [datesOf(d), days(n), towns].filter(Boolean).join(", ");
   return (

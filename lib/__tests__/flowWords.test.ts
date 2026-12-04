@@ -30,7 +30,7 @@ const CHRIST_QT = () => ANSWERS("christchurch", "queenstown", 4);
 const SUMMER_1 = { month: 0, year: 2027 };
 const CAL = (more: Partial<QuizState>): QuizState => ({ ...CHRIST_QT(), season: "summer", month: SUMMER_1, date: null, ...more });
 // The trip so far as pagewire.test.js's soFar reads it: undefined when there is none.
-const soFar = (step: QuizStep | "dates", state: QuizState) => {
+const soFar = (step: QuizStep, state: QuizState) => {
   const parts = soFarParts(step, state, TODAY);
   return parts.length ? parts.join(" ∙ ") : undefined;
 };
@@ -43,7 +43,7 @@ describe("the trip so far", () => {
     const dates = "10–13 Jan 2027";
     const to = "Christchurch →\u00a0Queenstown";
     const p = CAL({ date: d });
-    const want: [QuizStep | "dates", string | undefined][] = [
+    const want: [QuizStep, string | undefined][] = [
       ["start", undefined],
       ["band", "From Christchurch"],
       ["days", "From Christchurch ∙ A long weekend"],

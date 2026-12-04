@@ -215,6 +215,9 @@ describe("the quiz in dark", () => {
 
     expect(tokens.colors.selected).not.toBe(tokens.colors.accent);
     expect(dayOf("Thursday 14 January 2027")).toHaveStyle({ backgroundColor: tokens.colors.accent, borderColor: tokens.colors.selected });
+    // no light line between the filled ends and the pale middle: the ends' inner sides are their own fill
+    expect(StyleSheet.flatten(dayOf("Thursday 14 January 2027").props.style)).toMatchObject({ borderRightColor: tokens.colors.accent });
+    expect(StyleSheet.flatten(dayOf("Sunday 17 January 2027").props.style)).toMatchObject({ borderLeftColor: tokens.colors.accent, borderColor: tokens.colors.selected });
     expect(view.getByText("14")).toHaveStyle({ color: "#FFFFFF" });
     expect(dayOf("Friday 15 January 2027")).toHaveStyle({ backgroundColor: tokens.colors.selFill, borderColor: tokens.colors.selected });
     expect(view.getByText("Set your dates later in the app.")).toHaveStyle({ color: tokens.colors.text2 });

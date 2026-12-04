@@ -593,6 +593,8 @@ process.stdout.write(JSON.stringify([Intl.DateTimeFormat().resolvedOptions().tim
         env: { ...process.env, TZ: tz },
         input: JSON.stringify(CASES),
         encoding: "utf8",
+        // a child that hangs fails the test, not the run
+        timeout: 15000,
       }),
     );
 

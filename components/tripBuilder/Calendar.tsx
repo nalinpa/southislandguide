@@ -59,7 +59,7 @@ export function Calendar({ value, days, today, onChange }: Props) {
     <View testID="calendar" style={styles.cal}>
       <View style={styles.nav}>
         <RoundButton icon={ChevronLeft} label="Previous month" onPress={() => month(-1)} disabled={value.view <= min} />
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text accessibilityRole="header" style={[styles.title, styles.navTitle]}>
           {site.monthName(value.view)}
         </Text>
         <RoundButton icon={ChevronRight} label="Next month" onPress={() => month(1)} />
@@ -123,8 +123,10 @@ const styles = StyleSheet.create({
   cal: { width: "100%", maxWidth: 416, alignSelf: "center" },
   // .q-cal-nav: the round Previous and Next either side of the month's name.
   nav: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  title: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "800", textAlign: "center", color: tokens.colors.text },
-  // The month below: 16 under the one above.
+  title: { fontSize: 17, lineHeight: 22, fontWeight: "800", textAlign: "center", color: tokens.colors.text },
+  // The month in view takes the row between Previous and Next; the month below is a line of its own, 16 under the one
+  // above, as tall as its words.
+  navTitle: { flex: 1 },
   below: { marginTop: 16 },
   // .q-cal-grid: 4 under the month's name, seven columns sharing the width; th 4 above and below, td 2.
   week: { flexDirection: "row" },
@@ -137,9 +139,11 @@ const styles = StyleSheet.create({
   // picked answer's pale teal and edge (OptionButton's): the fill's teal is the same in light, and 1.6:1 on it in dark.
   in: { borderTopWidth: 2, borderBottomWidth: 2, borderRadius: 0, borderColor: tokens.colors.selected, backgroundColor: tokens.colors.selFill },
   // .q-first and .q-last: filled (the teal made for white words), framed all round in the band's edge, square where it runs on.
+  // The side towards the middle is framed in the fill's own teal, so no line parts an end from the middle (the website's
+  // ends are framed in their fill); the frame stays all round, so the number sits where every day's does.
   end: { borderWidth: 2, borderColor: tokens.colors.selected, backgroundColor: tokens.colors.accent },
-  opens: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
-  closes: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
+  opens: { borderTopRightRadius: 0, borderBottomRightRadius: 0, borderRightColor: tokens.colors.accent },
+  closes: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeftColor: tokens.colors.accent },
   // A day before tomorrow (aria-disabled): quiet and faded.
   off: { opacity: 0.45 },
   number: { fontSize: 17, fontWeight: "600", fontVariant: ["tabular-nums"], color: tokens.colors.text },

@@ -52,14 +52,21 @@ const continueOff = (view: any) => !!view.getByText("Continue").parent.props.acc
 const plus = (d: string, n: number): string => site.plusDays(d, n);
 
 describe("the calendar", () => {
+  it("holds the finish to its arrow, so the arrow never ends a line", async () => {
+    const view = await open(st({ ...FEB, start: "picton", end: "invercargill", days: 10, band: "ten" }));
+
+    // (the default matcher folds the no-break space into a space: the words as drawn)
+    expect(view.getByText(/^Picton → Invercargill$/).props.children).toBe("Picton → Invercargill");
+  });
+
   it("asks when the trip starts, with no trip so far: its own line says the route and the days", async () => {
     const view = await open();
 
     expect(view.getByRole("header", { name: "When does your trip start?" })).toBeTruthy();
     expect(view.queryByTestId("so-far")).toBeNull();
-    expect(sum(view)).toBe("4 days, Christchurch → Queenstown");
+    expect(sum(view)).toBe("4 days, Christchurch → Queenstown");
     expect(view.getByText("4 days")).toBeTruthy();
-    expect(view.getByText("Christchurch → Queenstown")).toBeTruthy();
+    expect(view.getByText("Christchurch → Queenstown")).toBeTruthy();
   });
 
   // pagewire C-4: the month they chose; Monday first; every day a button named for VoiceOver.
@@ -111,9 +118,9 @@ describe("the calendar", () => {
     expect(day(view, "2027-02-15", ", in your trip")).toBeTruthy();
     expect(day(view, "2027-02-17", ", last day of your trip")).toBeTruthy();
     expect(view.getByText("14–17 Feb 2027 · 4 days")).toBeTruthy();
-    expect(sum(view)).toBe("14–17 Feb 2027, 4 days, Christchurch → Queenstown");
+    expect(sum(view)).toBe("14–17 Feb 2027, 4 days, Christchurch → Queenstown");
     // said as it changes (the website's role="status"; iOS has no live region)
-    expect(announce).toHaveBeenLastCalledWith("14–17 Feb 2027, 4 days, Christchurch → Queenstown", { queue: true });
+    expect(announce).toHaveBeenLastCalledWith("14–17 Feb 2027, 4 days, Christchurch → Queenstown", { queue: true });
     expect(continueOff(view)).toBe(false);
     expect(onAnswer).not.toHaveBeenCalled();
 
@@ -153,10 +160,25 @@ describe("the calendar", () => {
     expect(within(inside).getByText("15")).toHaveStyle({ color: tokens.colors.text });
     expect(style(last)).toMatchObject({ backgroundColor: tokens.colors.accent, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 });
     expect(style(last).borderTopRightRadius).toBeUndefined();
+    // no line between an end and the middle: the end's side towards it is its own fill (fill = frame, as the website's),
+    // the frame still all round so its number sits where every day's does
+    expect(style(first)).toMatchObject({ borderRightColor: tokens.colors.accent });
+    expect(style(last)).toMatchObject({ borderLeftColor: tokens.colors.accent });
+    expect([style(first).borderLeftColor, style(last).borderRightColor]).toEqual([undefined, undefined]);
     // a day outside it: no fill and no frame, the same size (a full finger tall, a seventh of the row; a frame is drawn
     // inside a box), so a pick moves nothing
     expect(style(out)).toMatchObject({ minHeight: 44, borderRadius: 12 });
     expect([style(out).backgroundColor, style(out).borderWidth, style(out).borderColor]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("frames a 1-day trip's day all round, rounded all round", async () => {
+    const view = await open(st({ ...FEB, days: 1, end: "christchurch" }));
+    await fireEvent.press(day(view, "2027-02-14"));
+    const one = day(view, "2027-02-14", ", first day of your trip");
+
+    expect(style(one)).toMatchObject({ backgroundColor: tokens.colors.accent, borderColor: tokens.colors.selected, borderWidth: 2, borderRadius: 12 });
+    expect([style(one).borderLeftColor, style(one).borderRightColor, style(one).borderTopRightRadius, style(one).borderTopLeftRadius]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(sum(view)).toBe("14 Feb 2027, 1 day, Christchurch");
   });
 
   // pagewire C-4: 2 and 21 days.
@@ -178,6 +200,12 @@ describe("the calendar", () => {
     expect([m[0], m[1], m.slice(2, 21).every((x) => x === "in"), m[21], m[22]]).toEqual(["", "first", true, "last", ""]);
     expect(months(view)).toEqual(["February 2027", "March 2027"]);
     expect(sum(view)).toBe("20 Feb – 12 Mar 2027, 21 days, Christchurch");
+    // the month in view shares the row with Previous and Next; the month below is a line of its own, as tall as its
+    // words: no share of a column that grows (QuizLayout's), which would squash it to nothing or stretch it into a gap
+    expect(style(view.getByRole("header", { name: "February 2027" })).flex).toBe(1);
+    const below = style(view.getByRole("header", { name: "March 2027" }));
+    expect([below.flex, below.flexGrow, below.flexShrink, below.flexBasis]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(below).toMatchObject({ marginTop: 16, fontWeight: "800", textAlign: "center" });
   });
 
   // pagewire C-4: a trip that runs into the next month shows that month below; a pick there stays put; one that runs
@@ -188,7 +216,7 @@ describe("the calendar", () => {
     await fireEvent.press(day(view, "2027-02-27"));
     expect(months(view)).toEqual(["February 2027", "March 2027"]);
     expect(marks(view, ["2027-03-01", "2027-03-02", "2027-03-03"])).toEqual(["in", "last", ""]);
-    expect(sum(view)).toBe("27 Feb – 2 Mar 2027, 4 days, Christchurch → Queenstown");
+    expect(sum(view)).toBe("27 Feb – 2 Mar 2027, 4 days, Christchurch → Queenstown");
 
     await fireEvent.press(day(view, "2027-03-10"));
     expect(months(view)).toEqual(["February 2027", "March 2027"]);
@@ -197,7 +225,7 @@ describe("the calendar", () => {
     await fireEvent.press(day(view, "2027-03-30"));
     expect(months(view)).toEqual(["March 2027", "April 2027"]);
     // the month in view changed: its name is said, then the dates
-    expect(announce.mock.calls.map((c) => c[0])).toEqual(["March 2027", "30 Mar – 2 Apr 2027, 4 days, Christchurch → Queenstown"]);
+    expect(announce.mock.calls.map((c) => c[0])).toEqual(["March 2027", "30 Mar – 2 Apr 2027, 4 days, Christchurch → Queenstown"]);
   });
 
   it("counts 29 February in a leap year", async () => {
@@ -206,7 +234,7 @@ describe("the calendar", () => {
     expect(day(view, "2028-02-29")).toBeTruthy();
     await fireEvent.press(day(view, "2028-02-27"));
     expect(marks(view, ["2028-02-27", "2028-02-28", "2028-02-29", "2028-03-01", "2028-03-02"])).toEqual(["first", "in", "in", "last", ""]);
-    expect(sum(view)).toBe("27 Feb – 1 Mar 2028, 4 days, Christchurch → Queenstown");
+    expect(sum(view)).toBe("27 Feb – 1 Mar 2028, 4 days, Christchurch → Queenstown");
   });
 
   it("names both years across New Year", async () => {

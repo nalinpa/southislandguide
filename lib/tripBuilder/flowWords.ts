@@ -16,7 +16,8 @@ const site = require("./quizLogic") as {
   tripRange: (first: string, days: number) => { first: string; last: string };
 };
 
-const townName = (id: string | null) => site.TOWNS.find((t) => t.id === id)?.name ?? "";
+/** A town's name by its id ("Christchurch"); "" for none. */
+export const townName = (id: string | null) => site.TOWNS.find((t) => t.id === id)?.name ?? "";
 const seasonName = (id: string | null) => site.SEASONS.find((s) => s.id === id)?.label ?? "";
 /** "1 day", "7 days". */
 export const days = (n: number | null) => `${n} ${n === 1 ? "day" : "days"}`;
@@ -58,7 +59,7 @@ export function whenLabel(state: QuizState, n: number, today: Date): string {
  * once there are some: they say how long. None on the start, a photo break, the calendar (its own line says it all),
  * the swipe cards, or from the account step on.
  */
-export function soFarParts(step: QuizStep | "dates", state: QuizState, today: Date): string[] {
+export function soFarParts(step: QuizStep, state: QuizState, today: Date): string[] {
   const at = site.STEPS.indexOf(step);
   const past = (name: string) => at > site.STEPS.indexOf(name);
   if (at <= site.STEPS.indexOf("start") || at >= site.STEPS.indexOf("account") || step.startsWith("break") || step === "dates" || step === "into") return [];

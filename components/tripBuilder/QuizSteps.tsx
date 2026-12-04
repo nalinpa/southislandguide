@@ -11,10 +11,11 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import { soFarParts } from "@/lib/tripBuilder/flowWords";
+import { days, soFarParts } from "@/lib/tripBuilder/flowWords";
 import type { QuizAnswer, QuizState, QuizStep, quizLogic } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QuizHead, SoFarCard, TownCard, TripCard, fetchAhead } from "./quizParts";
+import { QuizLayout } from "./QuizLayout";
 import { SwipeDeck } from "./SwipeDeck";
 
 type Town = { id: string; name: string; sub: string; out: string; img: string; more?: boolean };
@@ -79,7 +80,6 @@ export type StepProps = {
 
 // The website's own small helpers (its page half, which the copy leaves out).
 const town = (id: string | null) => site.TOWNS.find((t) => t.id === id);
-const days = (n: number | null) => `${n} ${n === 1 ? "day" : "days"}`;
 const or = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
 // The days picker's quick numbers.
 const CHIPS = [3, 5, 7, 10, 12, 14, 17, 21];
@@ -96,37 +96,43 @@ export function StartStep({ state, onAnswer, open, onOpen }: StepProps) {
   // "Somewhere else?" was tapped here, and goes: a screen reader's focus moves to the first town it shows.
   const asked = useRef(false);
   return (
-    <View style={styles.step}>
-      <QuizHead quiet kicker="Plan your South Island trip in a minute" title="Where do you start?" />
-      {site.TOWNS.filter((t) => all || !t.more).map((t) => (
-        <TownCard
-          key={t.id}
-          img={t.img}
-          title={t.name}
-          line={t.sub}
-          selected={state.start === t.id}
-          focus={asked.current && t.id === more[0].id}
-          onPress={() => onAnswer({ step: "start", value: t.id })}
-        />
-      ))}
-      {all ? null : (
-        <TownCard
-          img={more[0].img}
-          title="Somewhere else?"
-          line={or(more.map((t) => t.name))}
-          onPress={() => {
-            asked.current = true;
-            onOpen?.();
-          }}
-        />
-      )}
-    </View>
+    <QuizLayout
+      pairs
+      band={<QuizHead quiet kicker="Plan your South Island trip in a minute" title="Where do you start?" />}
+      body={
+        <>
+          {site.TOWNS.filter((t) => all || !t.more).map((t) => (
+            <TownCard
+              key={t.id}
+              img={t.img}
+              title={t.name}
+              line={t.sub}
+              selected={state.start === t.id}
+              focus={asked.current && t.id === more[0].id}
+              onPress={() => onAnswer({ step: "start", value: t.id })}
+            />
+          ))}
+          {all ? null : (
+            <TownCard
+              img={more[0].img}
+              title="Somewhere else?"
+              line={or(more.map((t) => t.name))}
+              onPress={() => {
+                asked.current = true;
+                onOpen?.();
+              }}
+            />
+          )}
+        </>
+      }
+    />
   );
 }
 
 /**
- * The trip so far, under a question's answers (and over its own button, at the foot): the answers before it, with
- * the start town's photo. None when nothing before it is answered.
+ * The trip so far, under a question's answers (and over its own button, at the foot), or under the question on a
+ * book's left page (QuizLayout): the answers before it, with the start town's photo. None when nothing before it is
+ * answered.
  */
 function SoFar({ step, state }: { step: QuizStep; state: QuizState }) {
   const parts = soFarParts(step, state, new Date());
@@ -137,13 +143,14 @@ function SoFar({ step, state }: { step: QuizStep; state: QuizState }) {
 export function BandStep({ state, onAnswer }: StepProps) {
   const least = site.leastFrom(state.start);
   return (
-    <View style={styles.step}>
-      <QuizHead title="How long have you got?" />
-      {site.BANDS.filter((b) => b.days >= least).map((b) => (
+    <QuizLayout
+      pairs
+      band={<QuizHead title="How long have you got?" />}
+      body={site.BANDS.filter((b) => b.days >= least).map((b) => (
         <OptionButton key={b.id} label={b.label} hint={b.hint} selected={state.band === b.id} onPress={() => onAnswer({ step: "band", value: b.id })} />
       ))}
-      <SoFar step="band" state={state} />
-    </View>
+      soFar={<SoFar step="band" state={state} />}
+    />
   );
 }
 
@@ -161,9 +168,8 @@ export function DaysStep({ state, onAnswer }: StepProps) {
     setN(next);
     AccessibilityInfo.announceForAccessibilityWithOptions(days(next), { queue: true });
   };
-  return (
-    <View style={styles.step}>
-      <QuizHead title="How many days?" lead={`Pick anything from ${least} to 21.`} />
+  const picker = (
+    <>
       <View style={styles.stepper}>
         <TouchableOpacity
           style={[styles.stepBtn, n <= least && styles.stepBtnOff]}
@@ -217,13 +223,21 @@ export function DaysStep({ state, onAnswer }: StepProps) {
           );
         })}
       </View>
-      <SoFar step="days" state={state} />
-      <View style={styles.foot}>
-        <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "days", value: n })}>
-          Next
-        </AppButton>
-      </View>
-    </View>
+    </>
+  );
+  return (
+    <QuizLayout
+      band={<QuizHead title="How many days?" lead={`Pick anything from ${least} to 21.`} />}
+      body={picker}
+      soFar={<SoFar step="days" state={state} />}
+      foot={
+        <View style={styles.foot}>
+          <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "days", value: n })}>
+            Next
+          </AppButton>
+        </View>
+      }
+    />
   );
 }
 
@@ -355,13 +369,14 @@ export function DriveStep({ state, onAnswer }: StepProps) {
 
 export function WhoStep({ state, onAnswer }: StepProps) {
   return (
-    <View style={styles.step}>
-      <QuizHead title="Who’s travelling?" />
-      {site.WHO.map((w) => (
+    <QuizLayout
+      pairs
+      band={<QuizHead title="Who’s travelling?" />}
+      body={site.WHO.map((w) => (
         <OptionButton key={w.id} label={w.label} hint={w.hint} selected={state.who === w.id} onPress={() => onAnswer({ step: "who", value: w.id })} />
       ))}
-      <SoFar step="who" state={state} />
-    </View>
+      soFar={<SoFar step="who" state={state} />}
+    />
   );
 }
 

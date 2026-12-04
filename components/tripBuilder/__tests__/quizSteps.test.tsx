@@ -13,6 +13,10 @@ jest.mock("expo-linear-gradient", () => {
   const { View } = require("react-native");
   return { LinearGradient: (p: any) => React.createElement(View, p) };
 });
+// The page under a question (QuizLayout) keeps clear of the home bar.
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
 
 import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
@@ -218,7 +222,8 @@ describe("the trip so far", () => {
 
     expect(c.props.accessible).toBe(true);
     expect(c.props.accessibilityRole).toBeUndefined();
-    expect(c.props.onClick).toBeUndefined();
+    // nor inside one: nothing round it, up to the step, is a button
+    for (let n = c.parent; n; n = n.parent) expect(n.props.accessibilityRole).not.toBe("button");
     expect(unnamed(view.root as never)).toEqual([]);
   });
 

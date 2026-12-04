@@ -16,7 +16,8 @@ const site = require("./quizLogic") as {
 
 const townName = (id: string | null) => site.TOWNS.find((t) => t.id === id)?.name ?? "";
 const seasonName = (id: string | null) => site.SEASONS.find((s) => s.id === id)?.label ?? "";
-const days = (n: number | null) => `${n} ${n === 1 ? "day" : "days"}`;
+/** "1 day", "7 days". */
+export const days = (n: number | null) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** Where the trip goes: "Christchurch loop", or "Christchurch → Queenstown" with the finish held to its arrow. */
 export function routeName(start: string | null, end: string | null): string {

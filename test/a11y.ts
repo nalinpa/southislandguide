@@ -6,7 +6,12 @@
 // pinned in the kit's own tests. What is swept here is everything else on the screen, and that each kit button has
 // words.
 
-type Node = { type: unknown; props: Record<string, any>; queryAll: (match: (n: Node) => boolean) => Node[] };
+type Node = {
+  type: unknown;
+  props: Record<string, any>;
+  children: (Node | string)[];
+  queryAll: (match: (n: Node) => boolean) => Node[];
+};
 
 /** Every string and number in the node's Text, in order. */
 export function wordsIn(node: Node): string {
@@ -20,6 +25,32 @@ export function wordsIn(node: Node): string {
 /** What can be tapped on screen, as VoiceOver reaches it. */
 export function tappable(root: Node): Node[] {
   return root.queryAll((n) => typeof n.props.onClick === "function" && n.props.accessible !== false);
+}
+
+/**
+ * A screen's structure, top to bottom, for a reviewer to read in an inline snapshot (docs/plans/1.7-app-flow.md,
+ * section 4): each thing VoiceOver stops on, or line of words, with the testIDs of the views it sits in (the bands,
+ * cards, pages and bars), then its role (or its own testID, or "line"), its words and what is true of its state.
+ * e.g. `quiz-page > quiz-body > button "Solo. Just me" selected`. What is hidden from VoiceOver is left out.
+ */
+export function outline(root: Node): string {
+  const own = (n: Node): string => n.children.map((c) => (typeof c === "string" ? c : own(c))).join("");
+  const lines: string[] = [];
+  const walk = (n: Node, path: string[]) => {
+    const p = n.props;
+    if (p.accessible === false || p.accessibilityElementsHidden || p.importantForAccessibility === "no-hide-descendants") return;
+    if (n.type === "Text" || p.accessible) {
+      const words = p.accessibilityLabel ?? (n.type === "Text" ? own(n) : wordsIn(n));
+      const kind = p.accessibilityRole ?? (n.type === "Text" ? "line" : (p.testID ?? "line"));
+      const state = Object.keys(p.accessibilityState ?? {}).filter((k) => p.accessibilityState[k] === true);
+      const value = p.accessibilityValue?.text ? ` ${p.accessibilityValue.text}` : "";
+      lines.push([...path, [`${kind} "${words}"${value}`, ...state].join(" ")].join(" > "));
+      return;
+    }
+    for (const c of n.children) if (typeof c !== "string") walk(c, p.testID ? [...path, p.testID] : path);
+  };
+  walk(root, []);
+  return lines.join("\n");
 }
 
 /** Each tappable thing with no role or no name, said with its role and name, so a test can expect none. */

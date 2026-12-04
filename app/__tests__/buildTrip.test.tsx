@@ -159,7 +159,7 @@ import { replacedCount } from "@/lib/tripReplaced";
 import { ITINERARY_TEMPLATES } from "@/lib/itineraryTemplates";
 import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { tokens } from "@/lib/ui/tokens";
-import { tappable, unnamed } from "@/test/a11y";
+import { outline, tappable, unnamed } from "@/test/a11y";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -3330,44 +3330,84 @@ const openOn = async ([step, quiz, title]: (typeof EVERY_STEP)[number]) => {
   await AsyncStorage.setItem(KEY, JSON.stringify(quiz()));
   return open(title);
 };
-// Whether these words sit in the quiz's column: the website's width at most, in the middle of the screen.
-const inColumn = (node: any) => {
+// Whether these words sit in a column of the quiz: this width at most (the website's phone width unless said), in the
+// middle of the screen or its page.
+const inColumn = (node: any, width = 520) => {
   for (let n = node; n; n = n.parent) {
     const style = StyleSheet.flatten(n.props?.style) ?? {};
-    if (style.maxWidth === 520 && style.alignSelf === "center") return true;
+    if (style.maxWidth === width && style.alignSelf === "center") return true;
   }
   return false;
 };
 
-// The quiz has one layout and reads nothing of how wide the screen is: a centred column of the website's width (520,
-// QUIZ_COLUMN), so on an iPad or the open Duo it is the phone's quiz in the middle of the screen. So this is a render
-// check at each size: every step drawn, in the column, the top row too; and the one part sized by the window, the
-// first photo break's photo, kept to a little over half its height (0.52, as the website's).
+// The quiz's page is laid out for the window (QuizLayout, Task 4; its sizes are pinned in
+// components/tripBuilder/__tests__/quizLayout.test.tsx). This is a render check at each size: every step drawn, in a
+// centred column (the iPad's 760 upright for the four steps laid out so far, the phone's 520 for the rest and on a
+// book's pages), the top row across the window; and the one part sized by the window, the first photo break's photo,
+// kept to a little over half its height (0.52, as the website's).
+const LAID_OUT = ["start", "band", "days", "who"];
 describe("at every screen size", () => {
-  const SCREENS: [string, boolean, { width: number; height: number }][] = [
-    ["an iPad sideways", true, { width: 1376, height: 1032 }],
-    ["an iPad upright", true, { width: 1032, height: 1376 }],
-    ["the Duo open upright", true, { width: 669, height: 951 }],
-    ["the Duo open sideways", true, { width: 951, height: 669 }],
-    ["the Duo folded (a phone)", false, { width: 393, height: 852 }],
+  const SCREENS: [string, boolean, { width: number; height: number }, number][] = [
+    ["an iPad sideways", true, { width: 1376, height: 1032 }, 520],
+    ["an iPad upright", true, { width: 1032, height: 1376 }, 760],
+    ["the Duo open upright", true, { width: 669, height: 951 }, 520],
+    ["the Duo open sideways", true, { width: 951, height: 669 }, 520],
+    ["the Duo folded (a phone)", false, { width: 393, height: 852 }, 520],
   ];
   let size: jest.SpyInstance | undefined;
   afterEach(() => size?.mockRestore());
 
-  it.each(SCREENS)("renders every step on %s, in the one centred column", async (_name, wide, window) => {
+  it.each(SCREENS)("renders every step on %s, in its centred column, the top row across the window", async (_name, wide, window, column) => {
     require("@blacksands/ui").__setWide(wide, window);
     size = jest.spyOn(RN, "useWindowDimensions").mockReturnValue({ ...window, scale: 3, fontScale: 1 });
 
     for (const entry of EVERY_STEP) {
       const view = await openOn(entry);
-      expect(inColumn(view.getByText(entry[2]))).toBe(true);
-      expect(inColumn(view.getByLabelText("Close"))).toBe(true);
+      expect([entry[0], inColumn(view.getByText(entry[2]), LAID_OUT.includes(entry[0]) ? column : 520)]).toEqual([entry[0], true]);
+      expect(inColumn(view.getByLabelText("Close"))).toBe(false);
       if (entry[0] === "break1") expect(StyleSheet.flatten(view.getByTestId("town-photo").props.style).maxHeight).toBe(window.height * 0.52);
       await view.unmount();
       jest.useRealTimers();
       mockSession.status = "authed";
       await AsyncStorage.clear();
     }
+  });
+
+  // The open Duo sideways, on one of the four: the top row across the window, then a book, the question and the trip
+  // so far on the left page and the picker and Next on the right. Next goes on as on a phone, to a step not laid out
+  // yet: one column, no book.
+  it("draws How many days? as a book on the open Duo sideways, under the top row, and goes on from Next", async () => {
+    require("@blacksands/ui").__setWide(true, { width: 951, height: 669 });
+    const view = await from(2, "How many days?");
+
+    expect(within(view.getByTestId("quiz-left")).getByText("How many days?")).toBeTruthy();
+    expect(outline(view.root as never)).toMatchInlineSnapshot(`
+"button "Back"
+progressbar "Quiz progress"
+button "Close"
+quiz-left > quiz-band > header "How many days?"
+quiz-left > quiz-band > line "Pick anything from 2 to 21."
+quiz-left > quiz-band > so-far "Your trip so far. From Queenstown, About a week"
+quiz-page > quiz-body > button "One day fewer"
+quiz-page > quiz-body > days-count "7 days"
+quiz-page > quiz-body > button "One day more"
+quiz-page > quiz-body > adjustable "Number of days" 7 days
+quiz-page > quiz-body > button "3 days"
+quiz-page > quiz-body > button "5 days"
+quiz-page > quiz-body > button "7 days" selected
+quiz-page > quiz-body > button "10 days"
+quiz-page > quiz-body > button "12 days"
+quiz-page > quiz-body > button "14 days"
+quiz-page > quiz-body > button "17 days"
+quiz-page > quiz-body > button "21 days"
+quiz-page > quiz-body > button "Next""
+`);
+    await fireEvent.press(view.getByLabelText("One day more"));
+    await tap(view, "Next");
+
+    expect(view.getByText("Where does your trip finish?")).toBeTruthy();
+    expect(view.queryByTestId("quiz-left")).toBeNull();
+    expect((await saved()).state.days).toBe(8);
   });
 });
 

@@ -3,7 +3,7 @@
 // colours so dark mode holds. Its paper, bar and line are bgBase, bgCard and line; its muted words are text2.
 // Its two signal colours follow the app's rule instead (the tab bar, the tour's dots): teal for where you are and
 // what you picked (its orange bar and green chosen state), orange only for the button to tap (its green Next).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -39,8 +39,15 @@ const ON_PHOTO_LINE = "rgba(255,255,255,0.35)";
 
 /** The website's Next: the app's main button at its height, corners and label. Pass as AppButton's shape. */
 export const QUIZ_BUTTON = { radius: 16, height: 56, labelSize: 18, labelWeight: "800" } as const;
-/** The quiz's column: the website's phone width, centred. The quiz keeps this one column on a wide screen too. */
+/** The quiz's column: the website's phone width, centred (QuizLayout; 760 on an iPad upright). */
 export const QUIZ_COLUMN = 520;
+/** An answer's width when the answers go two to a row (QuizLayout, on an iPad upright). null: one to a row. */
+export const PairWidth = createContext<number | null>(null);
+// Two to a row: the width QuizLayout gives, not a share of the row (the last of an odd number stays a half).
+const usePair = () => {
+  const pair = useContext(PairWidth);
+  return pair === null ? null : { width: pair, flexGrow: 0 };
+};
 
 /**
  * Photos fetched ahead of the screen that shows them, so that screen opens with its photo and not on its dark
@@ -193,9 +200,10 @@ type OptionButtonProps = {
 export function OptionButton({ label, hint, selected = false, box, onPress }: OptionButtonProps) {
   // 32: the button's own padding and border, above and below the words.
   const { share, onWords } = useShare(96, 32);
+  const pair = usePair();
   return (
     <TouchableOpacity
-      style={[styles.option, share, selected && styles.optionOn]}
+      style={[styles.option, share, pair, selected && styles.optionOn]}
       activeOpacity={0.7}
       onPress={onPress}
       accessibilityRole="button"
@@ -240,6 +248,7 @@ type TownCardProps = {
 // The photos come from the api, as on the website: with no signal the card is its dark fill and still reads.
 export function TownCard({ img, title, line, selected = false, home, focus, onPress }: TownCardProps) {
   const { share, onWords } = useShare(300);
+  const pair = usePair();
   const button = useRef<ViewInstance>(null);
   const [fadeAt, setFadeAt] = useState(0);
   useEffect(() => {
@@ -247,7 +256,7 @@ export function TownCard({ img, title, line, selected = false, home, focus, onPr
   }, [focus]);
   return (
     // The shadow is on this view and the clipping on the one inside: iOS cuts a shadow off a view that clips.
-    <View style={[styles.cardLift, share]}>
+    <View style={[styles.cardLift, share, pair]}>
       <TouchableOpacity
         ref={button}
         testID="town-card"
@@ -493,14 +502,11 @@ export function DaysSlider({ value, min, max, onChange }: DaysSliderProps) {
 }
 
 const styles = StyleSheet.create({
-  // .q-head: the row under the clock. In the page's column on an iPad.
+  // .q-head: the row under the clock, across the window on every width (Task 4).
   header: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    width: "100%",
-    maxWidth: QUIZ_COLUMN,
-    alignSelf: "center",
     paddingHorizontal: tokens.space.md,
     paddingTop: tokens.space.xs,
     paddingBottom: 10,
@@ -635,8 +641,10 @@ const styles = StyleSheet.create({
   tripLine: { fontSize: 14, lineHeight: 20, color: tokens.colors.text2 },
   // The website's accent line: teal here, as nothing on it is a button of its own.
   tripFoot: { marginTop: 6, fontSize: 13, fontWeight: "800", color: tokens.colors.selected },
-  // .q-sofar: a row on the pale surface (the website's warm panel), the photo at its left, dark until it loads.
+  // .q-sofar: a row on the pale surface (the website's warm panel), the photo at its left, dark until it loads. Across
+  // its own row where the answers go two to a row.
   soFar: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

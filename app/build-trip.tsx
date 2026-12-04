@@ -7,7 +7,7 @@
 // The answers are kept on the phone after every tap (useQuiz), so Close loses nothing. Back is the question
 // before; the swipe from the left edge, which would leave the whole quiz, is off for this screen (app/_layout).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { useNetInfo } from "@react-native-community/netinfo";
@@ -15,7 +15,6 @@ import * as SplashScreen from "expo-splash-screen";
 import * as Sentry from "@sentry/react-native";
 import { ApiError } from "@blacksands/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LoadingState, Screen } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
@@ -57,7 +56,8 @@ import {
   type Deck,
   type StepProps,
 } from "@/components/tripBuilder/QuizSteps";
-import { NIGHT, QUIZ_COLUMN, QuizHeader, fetchAhead, useReduceMotion } from "@/components/tripBuilder/quizParts";
+import { NIGHT, QuizHeader, fetchAhead, useReduceMotion } from "@/components/tripBuilder/quizParts";
+import { QuizLayout } from "@/components/tripBuilder/QuizLayout";
 import { accountStep, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import { builtTrips, quizTrips, tripBody, tripMeasure, tripSave, tripStart, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import { tripOffer, type TripOffer } from "@/lib/tripBuilder/tripOffer";
@@ -90,6 +90,9 @@ const STEPS: Partial<Record<QuizStep, (props: StepProps) => ReactNode>> = {
   food: FoodStep,
   account: AccountStep,
 };
+// The steps that hand QuizLayout their own band and body (Task 4's four). The rest are drawn whole in its body, in
+// today's one column, until they are split.
+const LAID_OUT = new Set<QuizStep | undefined>(["start", "band", "days", "who"]);
 
 // Nothing behind it (a development build reloading onto it): the start screen, where a cold start goes.
 const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -634,7 +637,6 @@ export default function BuildTripScreen() {
   const { session } = useSession();
   // Whether someone is signed in. null while the phone is still reading it: nothing is decided until it knows.
   const signedIn = session.status === "loading" ? null : session.status === "authed";
-  const insets = useSafeAreaInsets();
   // What the website holds for the visit, above its questions, and so here above ours (each is drawn afresh when
   // it is come back to): "Somewhere else?" tapped on the start and on the finish, so every town is showing, and
   // where the swipe cards were left.
@@ -796,42 +798,40 @@ export default function BuildTripScreen() {
         // above it and scrolls, a tap on a button with the keyboard up is the button's, and a drag down puts the
         // keyboard away.
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.fill}>
-          {/* The key: every question opens at its top, and the waiting screen is one of its own, as is a failed
-              build's (so a screen reader is sent on to what comes after). No bounce when a question fits the
-              screen, so a sideways drag on the days slider or a swipe card stays theirs. */}
-          <ScrollView
-            key={Step || cards ? step : failed ? "failed" : saveError ? "save-failed" : "wait"}
-            showsVerticalScrollIndicator={false}
-            alwaysBounceVertical={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            contentContainerStyle={[styles.content, { paddingBottom: 24 + insets.bottom }]}
-          >
-            {/* The quiz keeps one centred column on a wide screen (an iPad, the open Duo): the phone's quiz in the middle. */}
-            <View style={styles.column}>
-              {Step ? (
-                <Step state={shown.state} onAnswer={onAnswer} {...held} />
-              ) : cards ? (
-                <ChoiceStep
-                  state={shown.state}
-                  trips={cards}
-                  onAnswer={onAnswer}
-                  saving={saving}
-                  offline={offline}
-                  onAgain={restart}
-                />
-              ) : (
-                <WaitStep
-                  failed={failed}
-                  offline={!!only && offline}
-                  saveError={only ? saveError : null}
-                  // Not for the dates taken: the same answers would only run into the same dates again.
-                  onRetry={saveError === DATES_TAKEN ? undefined : retry}
-                  onAgain={restart}
-                />
-              )}
-            </View>
-          </ScrollView>
+          {/* Every step is drawn through QuizLayout (the page for the window's width): a step laid out already hands
+              it its band and body itself, and any other is drawn whole as its body. The key: every question opens at
+              its top, and the waiting screen is one of its own, as is a failed build's (so a screen reader is sent on
+              to what comes after). It never changes with the width, so folding or turning keeps the step. */}
+          {Step && LAID_OUT.has(step) ? (
+            <Step key={step} state={shown.state} onAnswer={onAnswer} {...held} />
+          ) : (
+            <QuizLayout
+              key={Step || cards ? step : failed ? "failed" : saveError ? "save-failed" : "wait"}
+              body={
+                Step ? (
+                  <Step state={shown.state} onAnswer={onAnswer} {...held} />
+                ) : cards ? (
+                  <ChoiceStep
+                    state={shown.state}
+                    trips={cards}
+                    onAnswer={onAnswer}
+                    saving={saving}
+                    offline={offline}
+                    onAgain={restart}
+                  />
+                ) : (
+                  <WaitStep
+                    failed={failed}
+                    offline={!!only && offline}
+                    saveError={only ? saveError : null}
+                    // Not for the dates taken: the same answers would only run into the same dates again.
+                    onRetry={saveError === DATES_TAKEN ? undefined : retry}
+                    onAgain={restart}
+                  />
+                )
+              }
+            />
+          )}
         </KeyboardAvoidingView>
       )}
       {shown && tasted ? paywallFor(tasted, shown.state) : null}
@@ -841,7 +841,4 @@ export default function BuildTripScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  // .q-main: as tall as the screen under the top row, so a question's buttons and cards can share it.
-  content: { flexGrow: 1, paddingTop: tokens.space.xs, paddingHorizontal: tokens.space.md },
-  column: { flexGrow: 1, width: "100%", maxWidth: QUIZ_COLUMN, alignSelf: "center" },
 });

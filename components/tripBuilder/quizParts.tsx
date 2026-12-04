@@ -24,8 +24,10 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronLeft, ChevronRight, X, type LucideIcon } from "lucide-react-native";
+import { useWide } from "@blacksands/ui";
 
 import { cardLift, tokens } from "@/lib/ui/tokens";
+import { wideTop } from "@/lib/ui/wideTop";
 
 // The dark behind a photo and under the words on it (the website's "night"): the login screen's scrim, a plain
 // string so it can go into a gradient, and the same in light and dark, as a photo is.
@@ -132,8 +134,13 @@ type QuizHeaderProps = {
  * website has its name. No title.
  */
 export function QuizHeader({ progress, onBack, onClose, hideBar, onPhoto }: QuizHeaderProps) {
+  const wide = useWide();
+  const insets = useSafeAreaInsets();
+  // Across the window, so on a wide screen it keeps clear of the top as every wide screen does (lib/ui/wideTop):
+  // sideways the clock is in the rail and Screen's inset is 0. Under a clock, and on a phone, 8 as ever.
+  const top = wide ? wideTop(insets.top, insets.top + tokens.space.xs) - insets.top : tokens.space.xs;
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { paddingTop: top }]}>
       {onBack ? <RoundButton icon={ChevronLeft} label="Back" onPress={onBack} onPhoto={onPhoto} /> : null}
       {hideBar ? <View style={styles.barGap} /> : <ProgressBar now={progress} onPhoto={onPhoto} />}
       <RoundButton icon={X} label="Close" onPress={onClose} onPhoto={onPhoto} />
@@ -502,13 +509,12 @@ export function DaysSlider({ value, min, max, onChange }: DaysSliderProps) {
 }
 
 const styles = StyleSheet.create({
-  // .q-head: the row under the clock, across the window on every width (Task 4).
+  // .q-head: the row under the clock, across the window on every width (Task 4). Its top is QuizHeader's.
   header: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     paddingHorizontal: tokens.space.md,
-    paddingTop: tokens.space.xs,
     paddingBottom: 10,
   },
   // .q-back: 44 round, a hairline, the card colour.

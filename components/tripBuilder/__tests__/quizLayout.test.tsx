@@ -14,8 +14,10 @@ jest.mock("expo-linear-gradient", () => {
   const { View } = require("react-native");
   return { LinearGradient: (p: any) => React.createElement(View, p) };
 });
+// The clock's inset: an iPhone's unless a test says (sideways the Duo's clock is in the rail, and the inset is 0).
+const mockInsets = { top: 47, bottom: 34, left: 0, right: 0 };
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+  useSafeAreaInsets: () => mockInsets,
 }));
 
 import React from "react";
@@ -24,6 +26,8 @@ import { fireEvent, render, within } from "@testing-library/react-native";
 
 import { QuizLayout } from "@/components/tripBuilder/QuizLayout";
 import { BandStep, DaysStep, StartStep, WhoStep } from "@/components/tripBuilder/QuizSteps";
+import { QuizHeader } from "@/components/tripBuilder/quizParts";
+import { WIDE_TOP_MIN } from "@/lib/ui/wideTop";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { outline } from "@/test/a11y";
 
@@ -76,7 +80,31 @@ function sameWithinKind(o: Record<Size, string>) {
   expect(o.iPadSideways).toBe(o.duoSideways);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockInsets.top = 47;
+});
+
+// The top row spans the window. On a wide screen it keeps Back and Close at least WIDE_TOP_MIN (32) from the window's
+// top, as every wide screen does (lib/ui/wideTop, owner 2026-11-16): sideways the clock is in the rail, the inset 0,
+// and the row would sit 8 from the corners. With a clock's inset it stays 8 under it, and a phone is as it was.
+describe("the top row", () => {
+  it.each([
+    ["phone", 47, 8],
+    ["duoUpright", 47, 8],
+    ["duoSideways", 0, 32],
+    ["iPadUpright", 24, 8],
+    ["iPadSideways", 24, 8],
+  ] as [Size, number, number][])("on %s, under a clock inset of %d, starts %d below it", async (size, inset, pad) => {
+    at(size);
+    mockInsets.top = inset;
+    const view = await render(<QuizHeader progress={10} onBack={() => {}} onClose={() => {}} />);
+    const row = view.getByLabelText("Close").parent;
+
+    expect(style(row).paddingTop).toBe(pad);
+    if (SIZES[size][0]) expect(inset + pad).toBeGreaterThanOrEqual(WIDE_TOP_MIN);
+  });
+});
 
 describe("the four screens' outlines", () => {
   it("Where do you start?", async () => {

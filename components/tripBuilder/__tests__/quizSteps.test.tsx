@@ -22,11 +22,11 @@ import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
-import { QuizHeader, SoFarCard } from "@/components/tripBuilder/quizParts";
+import { QuizHeader, SoFarCard, TripPhotos } from "@/components/tripBuilder/quizParts";
 import { BandStep, BreakStep, DaysStep, FinishStep, MonthStep, SeasonStep, StartStep } from "@/components/tripBuilder/QuizSteps";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { tokens } from "@/lib/ui/tokens";
-import { unnamed } from "@/test/a11y";
+import { outline, unnamed } from "@/test/a11y";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -612,24 +612,114 @@ describe("Where does your trip finish?", () => {
   });
 });
 
+// The website's break 1 (pagewire.test.js:5147, "the photo breaks"; quiz.js screens.break1): "Your trip so far" at the
+// head, then a card on the page: the start town's card photo big across the top and two of its featured places under it
+// (flowWords' breakPhotos), where it goes a step bigger, its days, and the town's line led by its name; its button names
+// the step it opens.
 describe("the first photo break", () => {
   const state = st({ start: "dunedin", band: "week", days: 7, end: "dunedin" });
+  const data = require("@/assets/data/builder-data.json");
+  const thumb = (id: string) => data.places[id].thumb;
+  const bandPhotos = (view: any): string[] => view.getAllByTestId("band-photo").map((p: any) => p.props.source.uri);
+  const style = (node: any) => StyleSheet.flatten(node.props.style);
 
-  // The website's words until Task 7 redraws it: its break line has no photo of its own now, so the town's is used.
-  it("shows the start town's photo, Your trip so far and the owner's line about the town", async () => {
+  it("shows Your trip so far, then its card: the photos, where it goes, its days and the town's line led by its name", async () => {
     const view = await render(<BreakStep state={state} onAnswer={onAnswer} />);
+    const card = view.getByTestId("band-card");
 
-    expect(view.getByText("Your trip so far")).toBeTruthy();
-    expect(view.getByText(town("dunedin").fact)).toBeTruthy();
-    expect(photos(view)).toEqual([town("dunedin").img]);
+    expect(view.getByRole("header", { name: "Your trip so far" })).toBeTruthy();
+    // Larnach Castle is featured, but it's what the card photo shows
+    expect(bandPhotos(view)).toEqual([town("dunedin").img, thumb("royal-albatross-centre"), thumb("st-clair-hot-salt-water-pool")]);
+    expect(within(card).getAllByTestId("band-photo")).toHaveLength(3);
+    // the card's own lines, in its order, under the photos
+    expect((card.children[0] as any).children[0]).toBe(view.getByTestId("trip-photos"));
+    expect(outline(card as never)).toBe(
+      ["Dunedin loop", "7 days", `Dunedin. ${town("dunedin").fact}`].map((line) => `band-card > line "${line}"`).join("\n"),
+    );
+    expect(view.queryByTestId("so-far")).toBeNull();
+    // where it goes a step bigger than its days (the news), the town's name in bold
+    expect(style(view.getByText("Dunedin loop"))).toMatchObject({ fontSize: 20, fontWeight: "800", color: tokens.colors.text });
+    expect(style(view.getByText("7 days"))).toMatchObject({ fontSize: 18, color: tokens.colors.text2 });
+    expect(style(view.getByText("Dunedin."))).toMatchObject({ fontWeight: "800" });
+    // a plain card on the page, its photos' dark fill for when they can't load
+    expect(card).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
+    for (const p of view.getAllByTestId("band-photo")) expect(p).toHaveStyle({ backgroundColor: tokens.colors.scrim });
   });
 
-  it("goes on from Next", async () => {
+  it("names both ends of a one-way trip, the finish held to its arrow", async () => {
+    const view = await render(<BreakStep state={st({ start: "christchurch", band: "weekend", days: 4, end: "queenstown" })} onAnswer={onAnswer} />);
+
+    expect(view.getByText("Christchurch → Queenstown")).toBeTruthy();
+    expect(view.getByText("4 days")).toBeTruthy();
+    expect(view.getByText(`Christchurch. ${town("christchurch").fact}`)).toBeTruthy();
+    // its first featured place is Riverside Markets, a place to eat: the next two
+    expect(bandPhotos(view)).toEqual([town("christchurch").img, thumb("awaroa-godley-head-loop"), thumb("bridle-path")]);
+  });
+
+  it("has the card photo alone when the town hasn't two featured places of its own", async () => {
+    const view = await render(<BreakStep state={st({ start: "queenstown", band: "weekend", days: 3, end: "queenstown" })} onAnswer={onAnswer} />);
+
+    expect(bandPhotos(view)).toEqual([town("queenstown").img]);
+    expect(view.getByText("Queenstown loop")).toBeTruthy();
+  });
+
+  // The big one first, across the top, and the others side by side under it; one that can't load goes and the others
+  // fill its room. The last one left stays, failed or not: its dark fill keeps the photos' place (no signal).
+  it("drops a photo that can't load, the others filling, and keeps the last one's dark fill", async () => {
+    const view = await render(<BreakStep state={st({ start: "christchurch", band: "weekend", days: 4, end: "queenstown" })} onAnswer={onAnswer} />);
+    const [big, first, second] = [town("christchurch").img, thumb("awaroa-godley-head-loop"), thumb("bridle-path")];
+    const fail = (uri: string) => fireEvent(view.getAllByTestId("band-photo").find((p: any) => p.props.source.uri === uri)!, "error");
+
+    await fail(first);
+    expect(bandPhotos(view)).toEqual([big, second]);
+    await fail(big);
+    expect(bandPhotos(view)).toEqual([second]);
+    await fail(second);
+    expect(bandPhotos(view)).toEqual([second]);
+    expect(view.getByTestId("band-photo")).toHaveStyle({ backgroundColor: tokens.colors.scrim });
+  });
+
+  it("goes on from Next: when you’re going", async () => {
     const view = await render(<BreakStep state={state} onAnswer={onAnswer} />);
 
-    await fireEvent.press(view.getByText("Next"));
+    await fireEvent.press(view.getByText("Next: when you’re going"));
 
     expect(onAnswer).toHaveBeenCalledWith({ step: "break1" });
+  });
+});
+
+// TripPhotos, which the account step, the trip page and the paywall take next (the website's .q-hero): the big one two
+// thirds of the room and the others in the last third, at its right (the trip's card) or under it (break 1's, across).
+describe("a trip's photos", () => {
+  const uris = ["a.webp", "b.webp", "c.webp"];
+  const style = (node: any) => StyleSheet.flatten(node.props.style);
+
+  it.each([
+    [false, "row", undefined],
+    [true, undefined, "row"],
+  ])("across %s: the big one, then the others beside it", async (across, box, others) => {
+    const view = await render(<TripPhotos uris={uris} across={across} />);
+    const [big, rest] = view.getByTestId("trip-photos").children as any[];
+
+    expect(style(view.getByTestId("trip-photos")).flexDirection).toBe(box);
+    expect(big.props.source).toEqual({ uri: "a.webp" });
+    expect(style(big).flex).toBe(2);
+    expect(style(rest)).toMatchObject({ flex: 1 });
+    expect(style(rest).flexDirection).toBe(others);
+    expect(rest.children.map((p: any) => [p.props.source.uri, style(p).flex])).toEqual([
+      ["b.webp", 1],
+      ["c.webp", 1],
+    ]);
+  });
+
+  it("is one photo alone, filling its room, and nothing with none", async () => {
+    const one = await render(<TripPhotos uris={["a.webp"]} />);
+    expect(one.getAllByTestId("band-photo")).toHaveLength(1);
+    expect(style(one.getByTestId("band-photo")).flex).toBe(2);
+    await one.unmount();
+
+    const none = await render(<TripPhotos uris={[]} />);
+    expect(none.queryByTestId("trip-photos")).toBeNull();
   });
 });
 

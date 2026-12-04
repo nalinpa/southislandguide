@@ -54,8 +54,8 @@ const site = require("./quizLogic") as {
     st: QuizState,
     look: (id: string) => { category: string[]; activities: string[] },
   ) => { label: "Pace" | "Driving" | "Interests" | "Food"; said: string; line: string }[];
-  // The paywall's photos, up to three: the card's (first), then two of the days' own.
-  heroPhotos: (t: { days: { items: { thumb?: string | null }[] }[] }, first: string | null) => string[];
+  // The paywall's photos, up to three: the card's (first), then two of the days' own (a stop that isn't Food or Stay).
+  heroPhotos: (t: { days: { items: { thumb?: string | null; category: string[] }[] }[] }, first: string | null) => string[];
   // The photo breaks' words; break 1's photo is the start town's (TOWNS), break 2's is its own.
   breakLine: {
     (n: 1, st: QuizState): { line: string; head: string; body: string; next: string };

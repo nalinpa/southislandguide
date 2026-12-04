@@ -55,7 +55,7 @@ Object.defineProperty(require("react-native"), "DynamicColorIOS", {
   },
 });
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { tokens } = require("@/lib/ui/tokens");
+const { cardLift, tokens } = require("@/lib/ui/tokens");
 const Q = require("@/components/tripBuilder/QuizSteps");
 const { QuizHeader } = require("@/components/tripBuilder/quizParts");
 const { AccountStep } = require("@/components/tripBuilder/AccountStep");
@@ -107,6 +107,9 @@ function lightColours(node: any, onFill = false, found: string[] = []): string[]
   if (!fill) {
     const light = lightOnly();
     for (const [key, value] of Object.entries(style)) {
+      // The app's lift (tokens.ts cardLift, the pauses' card): a shadow, the same in light and dark. It shows nothing on
+      // the dark page, where the card's line is its edge, so its colour is no colour drawn.
+      if (key === "shadowColor" && value === cardLift.shadowColor) continue;
       if (/color$/i.test(key) && typeof value === "string" && light.has(value)) found.push(`${node.type} ${key} ${value}`);
     }
     // An icon's or a spinner's own colours, given as props rather than a style.
@@ -140,13 +143,6 @@ const STEPS: [string, React.ReactElement][] = [
   ["the wait", <Q.WaitStep />],
   ["a build that failed", <Q.WaitStep failed onAgain={noop} />],
   ["the top row", <QuizHeader progress={42} onBack={noop} onClose={noop} />],
-  // Over the second photo break, which is the screen's dark fill.
-  [
-    "the top row on the photo",
-    <View style={{ backgroundColor: tokens.colors.scrim }}>
-      <QuizHeader progress={67} onBack={noop} onClose={noop} onPhoto />
-    </View>,
-  ],
 ];
 
 describe("the quiz in dark", () => {
@@ -190,6 +186,22 @@ describe("the quiz in dark", () => {
     const view = await render(step);
 
     expect(lightColours(view.toJSON())).toEqual([]);
+  });
+
+  // The photo breaks are on the page now, under the top row every question has (no white row over a photo): sideways, a
+  // book, the photos' card on the left page and the words on the right, each in dark colours only; and the card itself
+  // is the card colour, its photos on their dark fill.
+  it.each([
+    ["the first photo break", <Q.BreakStep state={ALL} onAnswer={noop} />],
+    ["the second photo break", <Q.Break2Step state={ALL} onAnswer={noop} today={TODAY} />],
+  ])("draws %s sideways in dark colours only, its card the card colour", async (_name, step) => {
+    require("@blacksands/ui").__setWide(true, { width: 951, height: 669 });
+    const view = await render(step);
+
+    expect(lightColours(view.getByTestId("quiz-left"))).toEqual([]);
+    expect(lightColours(view.getByTestId("quiz-right"))).toEqual([]);
+    for (const card of view.getAllByTestId("band-card")) expect(card).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
+    for (const p of view.getAllByTestId("band-photo")) expect(p).toHaveStyle({ backgroundColor: tokens.colors.scrim });
   });
 
   // How old's Skip: the quiet link, in the words' colour.

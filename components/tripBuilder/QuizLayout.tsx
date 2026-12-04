@@ -11,8 +11,11 @@
 // step, which holds its picks, is above this; the page is the same view throughout, the right page in a book, so
 // folding or turning keeps the step, the picks and the page's scroll. Only the band moves, to the left page and back.
 // A step not split yet is all body, in today's one column, on every width; so are the swipe cards, which have no band.
+// The two pauses hand over their photos too (Task 7): in a book the photos are the left page, alone, and the band moves to
+// the right page over the rest; on one page the step has them in its card, which takes the page's spare height, so the
+// button sits right under it.
 // Each part is named for an outline (test/a11y.ts): quiz-left and quiz-right are a book's pages, else quiz-page; the
-// answers are quiz-pairs where they go two to a row, else quiz-body; the button is quiz-foot.
+// answers are quiz-pairs where they go two to a row, else quiz-body; the button is quiz-foot; a pause's photos quiz-photos.
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,14 +39,27 @@ type Props = {
   foot?: ReactNode;
   /** The answers are a list of buttons, town cards or trip cards: two to a row in the iPad's column. */
   pairs?: boolean;
+  /** A pause's photos: a book's left page, filling it. On one page they are left out: the step has them in its body
+      (useBook), which then takes the page's spare height. */
+  photos?: ReactNode;
 };
 
-export function QuizLayout({ band, soFar, body, foot, pairs }: Props) {
+/** Whether a step with a band is laid out as a book: wide and sideways (the open Duo, an iPad). */
+export function useBook() {
   const wide = useWide();
+  const { upright } = useHalves();
+  return wide && !upright;
+}
+
+export function QuizLayout({ band, soFar, body, foot, pairs, photos }: Props) {
+  const wide = useWide();
+  const inBook = useBook();
   const { width, foldX, upright } = useHalves();
   const insets = useSafeAreaInsets();
   const split = band != null;
-  const book = split && wide && !upright;
+  const book = split && inBook;
+  // A pause: its photos the left page in a book, the band on the right with the rest; on one page its body fills.
+  const pause = photos != null;
   const column = split && wide && upright && width >= IPAD_FROM ? IPAD_COLUMN : QUIZ_COLUMN;
   // Screen keeps the side insets; the page pads 16 each side.
   const room = Math.min(column, width - insets.left - insets.right - 2 * tokens.space.md);
@@ -62,17 +78,23 @@ export function QuizLayout({ band, soFar, body, foot, pairs }: Props) {
     <View style={[styles.fill, book && styles.row]}>
       {book ? (
         <ScrollView testID="quiz-left" style={[styles.left, { width: foldX - insets.left }]} contentContainerStyle={content} {...SCROLL}>
-          {bandView}
+          {pause ? (
+            <View testID="quiz-photos" style={styles.photos}>
+              {photos}
+            </View>
+          ) : (
+            bandView
+          )}
         </ScrollView>
       ) : null}
       {/* The same view in a book, named for its page: folding or turning keeps it, and its scroll. */}
       <ScrollView testID={book ? "quiz-right" : "quiz-page"} style={styles.fill} contentContainerStyle={content} {...SCROLL}>
-        {split && !book ? bandView : null}
+        {split && (!book || pause) ? bandView : null}
         <View testID={pair ? "quiz-pairs" : "quiz-body"} style={[inColumn, pair ? styles.pairs : styles.body]}>
           <PairWidth.Provider value={pair}>{body}</PairWidth.Provider>
           {book ? null : soFar}
           {foot ? (
-            <View testID="quiz-foot" style={styles.foot}>
+            <View testID="quiz-foot" style={[styles.foot, pause && !book && styles.footUnder]}>
               {foot}
             </View>
           ) : null}
@@ -105,4 +127,8 @@ const styles = StyleSheet.create({
   // .q-next: at the foot of the page, under the trip so far (right under the answers in the grid of two, as the
   // website's), across its row.
   foot: { width: "100%", flexGrow: 1, justifyContent: "flex-end", gap: 8 },
+  // A pause on one page: its card takes the spare height, the button right under it.
+  footUnder: { flexGrow: 0 },
+  // A pause's photos on a book's left page, filling it.
+  photos: { flexGrow: 1 },
 });

@@ -30,6 +30,8 @@ import { QuizLayout } from "@/components/tripBuilder/QuizLayout";
 import {
   AgeStep,
   BandStep,
+  Break2Step,
+  BreakStep,
   ChoiceStep,
   DaysStep,
   DriveStep,
@@ -458,6 +460,91 @@ quiz-right > quiz-body > button "Hand-checked trip. Two Days in Christchurch. Ch
 quiz-right > quiz-body > button "Built for you. 2 Days: Christchurch. Christchurch. 2 days, Loop, back in Christchurch"
 quiz-right > quiz-body > quiz-foot > button "Start again""
 `);
+  });
+});
+
+// The two pauses (Task 7): the head on the page as every question's, then the card on the page under it, its button at
+// the foot. Sideways (a book) the photos are the left page, alone, and the head, the card's lines and the button the right.
+// The photos are no stop for VoiceOver (the website's alt=""), so the left page is in the outline only by break 2's credit.
+describe("the pauses", () => {
+  const PACED = { ...JANUARY, pace: "some" as const, drive: 240 as const, who: "couple", age: "30-44", vibes: [] };
+  const BREAK1 = <BreakStep state={LOOP} onAnswer={onAnswer} />;
+  const BREAK2 = <Break2Step state={PACED} onAnswer={onAnswer} today={TODAY} />;
+  const FACT = "Christchurch. A garden city with fresh energy, great food and a lively bar scene, and the beach and the Port Hills both close by.";
+  const CREDIT = "Photo: Lake Pukaki, Francis Vallance (Heritage Warrior), CC BY 2.0, resized";
+
+  it("Your trip so far", async () => {
+    const o = await outlines(BREAK1);
+    sameWithinKind(o, false);
+    expect(o.phone).toBe(
+      [
+        'quiz-page > quiz-band > header "Your trip so far"',
+        'quiz-page > quiz-body > band-card > line "Christchurch loop"',
+        'quiz-page > quiz-body > band-card > line "7 days"',
+        `quiz-page > quiz-body > band-card > line "${FACT}"`,
+        'quiz-page > quiz-body > quiz-foot > button "Next: when you’re going"',
+      ].join("\n"),
+    );
+    expect(o.duoSideways).toBe(o.phone.replaceAll("quiz-page", "quiz-right"));
+  });
+
+  it("Over 500 places on the island", async () => {
+    const o = await outlines(BREAK2);
+    sameWithinKind(o, false);
+    expect(o.phone).toBe(
+      [
+        'quiz-page > quiz-band > header "Over 500 places on the island"',
+        'quiz-page > quiz-band > line "Picking the ones that fit you."',
+        `quiz-page > quiz-body > band-card > line "${CREDIT}"`,
+        'quiz-page > quiz-body > quiz-foot > button "Next: what you’re into"',
+      ].join("\n"),
+    );
+    expect(o.duoSideways).toBe(
+      [
+        `quiz-left > quiz-photos > band-card > line "${CREDIT}"`,
+        'quiz-right > quiz-band > header "Over 500 places on the island"',
+        'quiz-right > quiz-band > line "Picking the ones that fit you."',
+        'quiz-right > quiz-body > quiz-foot > button "Next: what you’re into"',
+      ].join("\n"),
+    );
+  });
+
+  // On one page the card takes the page's spare height, its photos what is left of it (200 at the least, then the page
+  // scrolls), so the button sits right under it at the foot of the screen. In a book the photos take the left page and
+  // the button keeps to the foot of the right one, as every question's.
+  it.each([
+    ["phone", BREAK1, 3],
+    ["iPadUpright", BREAK1, 3],
+    ["phone", BREAK2, 1],
+  ] as [Size, React.ReactElement, number][])("on %s, fills the page with the card, the photos taking its spare height", async (size, step, count) => {
+    at(size);
+    const view = await render(step);
+    const card = view.getByTestId("band-card");
+
+    expect(within(card).getAllByTestId("band-photo")).toHaveLength(count);
+    expect(style(card).flexGrow).toBe(1);
+    expect(style(view.getByTestId("trip-photos"))).toMatchObject({ flexGrow: 1, minHeight: 200 });
+    expect(style(view.getByTestId("quiz-foot")).flexGrow).toBe(0);
+    expect(view.queryByTestId("quiz-left")).toBeNull();
+  });
+
+  it.each([
+    ["duoSideways", BREAK1, 3],
+    ["iPadSideways", BREAK1, 3],
+    ["duoSideways", BREAK2, 1],
+    ["iPadSideways", BREAK2, 1],
+  ] as [Size, React.ReactElement, number][])("on %s, has the photos on the left page and the words and the button on the right", async (size, step, count) => {
+    at(size);
+    const view = await render(step);
+    const left = view.getByTestId("quiz-left");
+    const right = view.getByTestId("quiz-right");
+
+    expect(within(left).getAllByTestId("band-photo")).toHaveLength(count);
+    expect(within(right).queryAllByTestId("band-photo")).toHaveLength(0);
+    expect(style(within(left).getByTestId("band-card")).flexGrow).toBe(1);
+    expect(within(right).getByRole("header")).toBeTruthy();
+    expect(within(right).getByTestId("quiz-foot")).toBeTruthy();
+    expect(style(within(right).getByTestId("quiz-foot")).flexGrow).toBe(1);
   });
 });
 

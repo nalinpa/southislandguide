@@ -56,7 +56,7 @@ import {
   type Deck,
   type StepProps,
 } from "@/components/tripBuilder/QuizSteps";
-import { NIGHT, QuizHeader, fetchAhead, useReduceMotion } from "@/components/tripBuilder/quizParts";
+import { QuizHeader, fetchAhead, useReduceMotion } from "@/components/tripBuilder/quizParts";
 import { QuizLayout } from "@/components/tripBuilder/QuizLayout";
 import { accountStep, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import { builtTrips, quizTrips, tripBody, tripMeasure, tripSave, tripStart, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
@@ -71,8 +71,8 @@ const QUIZ_PROGRESS: Record<QuizStep, number> = {
   who: 53, age: 58, vibe: 63, break2: 67, into: 74, food: 86, account: 93, choice: 95,
 };
 
-// The questions and the account step, drawn in the page under the top row. The second photo break isn't here: it
-// fills the whole screen. Nor are the trip cards, which wait for the trips to be built.
+// The questions, the two photo breaks and the account step, drawn in the page under the top row. Not the trip cards,
+// which wait for the trips to be built.
 const STEPS: Partial<Record<QuizStep, (props: StepProps) => ReactNode>> = {
   start: StartStep,
   band: BandStep,
@@ -86,13 +86,14 @@ const STEPS: Partial<Record<QuizStep, (props: StepProps) => ReactNode>> = {
   who: WhoStep,
   age: AgeStep,
   vibe: VibeStep,
+  break2: Break2Step,
   into: IntoStep,
   food: FoodStep,
   account: AccountStep,
 };
-// The steps not laid out yet (the first photo break, Task 7; the account step, Task 9): drawn whole in QuizLayout's
-// body, in today's one column, until they are. Every other step, and the trip cards, hand it their own band and body.
-const WHOLE = new Set<QuizStep | undefined>(["break1", "account"]);
+// The step not laid out yet (the account step, Task 9): drawn whole in QuizLayout's body, in today's one column, until it
+// is. Every other step, and the trip cards, hand it their own band and body.
+const WHOLE = new Set<QuizStep | undefined>(["account"]);
 
 // Nothing behind it (a development build reloading onto it): the start screen, where a cold start goes.
 const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -704,8 +705,6 @@ export default function BuildTripScreen() {
 
   const step = shown?.step;
   const Step = step ? STEPS[step] : undefined;
-  // The second photo break: its photo is the whole screen, the top row drawn over it in white.
-  const onPhoto = step === "break2";
 
   // One trip fits: there is nothing to choose, so the cards never show (owner, 2026-11-28: "showing that screen is
   // confusing just skip the trip picking screen if theres only one trip"). A trip that is paid for shows its taste.
@@ -777,21 +776,14 @@ export default function BuildTripScreen() {
             : null;
 
   return (
-    // The pale page with white buttons on it, as the website's quiz is drawn; the status-bar inset is Screen's.
-    // On the photo: its dark fill behind, and the clock in white.
-    // The taste: the white page, as the guest's sample trip is drawn.
-    <Screen
-      padded={false}
-      background={onPhoto ? NIGHT : tasted ? tokens.colors.page : tokens.colors.bgBase}
-      {...(onPhoto ? { statusBarStyle: "light-content" as const } : null)}
-    >
-      {/* First, so it is under the top row: laid over the whole screen, the clock's strip too. */}
-      {shown && onPhoto ? <Break2Step state={shown.state} onAnswer={onAnswer} /> : null}
+    // The pale page with white buttons on it, as the website's quiz is drawn (the photo breaks too: owner, "stick w
+    // current colours"); the status-bar inset is Screen's. The taste: the white page, as the guest's sample trip is drawn.
+    <Screen padded={false} background={tasted ? tokens.colors.page : tokens.colors.bgBase}>
       {/* There from the start, Close with it, while the saved quiz and the sign-in are read. */}
-      <QuizHeader progress={step ? QUIZ_PROGRESS[step] : 0} onBack={onBack} onClose={close} onPhoto={onPhoto} />
+      <QuizHeader progress={step ? QUIZ_PROGRESS[step] : 0} onBack={onBack} onClose={close} />
       {!shown ? (
         <LoadingState />
-      ) : onPhoto ? null : tasted ? (
+      ) : tasted ? (
         <TripTaste trip={tasted} {...tasteFor(tasted, shown.state, saving !== null)} />
       ) : (
         // The account step's form clear of the keyboard, as the login screen keeps its own: the page shrinks to

@@ -11,11 +11,24 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import { days, soFarParts } from "@/lib/tripBuilder/flowWords";
+import { breakPhotos, days, routeName, soFarParts } from "@/lib/tripBuilder/flowWords";
 import type { QuizAnswer, QuizState, QuizStep, quizLogic } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
-import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QUIZ_COLUMN, QuietButton, QuizHead, SoFarCard, TownCard, TripCard, fetchAhead } from "./quizParts";
-import { QuizLayout } from "./QuizLayout";
+import {
+  BandCard,
+  DaysSlider,
+  OptionButton,
+  QUIZ_BUTTON,
+  QUIZ_COLUMN,
+  QuietButton,
+  QuizHead,
+  SoFarCard,
+  TownCard,
+  TripCard,
+  TripPhotos,
+  fetchAhead,
+} from "./quizParts";
+import { QuizLayout, useBook } from "./QuizLayout";
 import { SwipeDeck } from "./SwipeDeck";
 
 type Town = { id: string; name: string; sub: string; out: string; img: string; more?: boolean };
@@ -294,19 +307,36 @@ export function FinishStep({ state, onAnswer, open, onOpen }: StepProps) {
   );
 }
 
-/** The first photo break: the start town's photo, "Your trip so far" and the owner's line about the town. */
+/**
+ * The first photo break, the trip so far (the website's screens.break1): "Your trip so far" at the head, then a card of
+ * the start town's card photo big across the top and two of its featured places under it (breakPhotos), where it goes a
+ * step bigger, its days, and the owner's line about the town led by its name. Sideways the photos are the left page.
+ */
 export function BreakStep({ state, onAnswer }: StepProps) {
   const b = site.breakLine(1, state);
+  const book = useBook();
+  const photos = <TripPhotos across uris={breakPhotos(state.start)} style={styles.breakPhotos} />;
   return (
-    <View style={[styles.step, styles.breakStep]}>
-      <BreakPhoto uri={town(state.start)?.img ?? ""} />
-      <QuizHead small title={b.head} lead={b.body} />
-      <View style={styles.foot}>
+    <QuizLayout
+      band={<QuizHead title={b.head} />}
+      photos={<BandCard photos={photos} style={styles.fill} />}
+      body={
+        <BandCard photos={book ? null : photos} style={!book && styles.fill}>
+          <View style={styles.breakWords}>
+            <Text style={styles.breakRoute}>{routeName(state.start, state.end)}</Text>
+            <Text style={styles.breakDays}>{days(state.days)}</Text>
+            <Text style={styles.breakLine}>
+              <Text style={styles.breakName}>{town(state.start)?.name}.</Text> {b.body}
+            </Text>
+          </View>
+        </BandCard>
+      }
+      foot={
         <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "break1" })}>
-          Next
+          {b.next}
         </AppButton>
-      </View>
-    </View>
+      }
+    />
   );
 }
 
@@ -418,8 +448,8 @@ export function VibeStep({ state, onAnswer }: StepProps) {
   // In the website's order, as it keeps them, whatever order they were tapped in.
   const picks = site.VIBES.map((v) => v.id).filter((id) => ticked.includes(id));
   const next = () => onAnswer({ step: "vibe", value: picks });
-  // The break that follows is a photo filling the screen. Which one is known from the ticks, so it is fetched
-  // now and the break opens on it.
+  // The break that follows is the website's photo for the first vibe ticked. Which one is known from the ticks, so it is
+  // fetched now and the break opens on it.
   const photo = SITE + site.breakLine(2, { ...state, vibes: picks }).img;
   useEffect(() => fetchAhead([photo]), [photo]);
   return (
@@ -440,20 +470,32 @@ export function VibeStep({ state, onAnswer }: StepProps) {
 }
 
 /**
- * The second photo break: the website's photo for the first vibe ticked, the whole screen, with its line and its
- * credit (the four are Creative Commons photos, so the credit shows). Drawn by the screen under its top row.
+ * The second photo break (the website's photoBreak): its title and the line under it at the head, then the website's
+ * photo for the first vibe ticked as a card, its credit one quiet line under the photo (the four are Creative Commons
+ * photos, so the credit shows). Sideways the photo's card is the left page.
  */
 export function Break2Step({ state, onAnswer, today = new Date(), data = builderData }: StepProps & { today?: Date; data?: DeckData }) {
   const b = site.breakLine(2, state);
+  const book = useBook();
   // The swipe cards are next: their first two photos are fetched while this shows, so they open with a photo.
   const month = startMonth(state, today);
   useEffect(() => fetchAhead(site.cardsFor(data, month).slice(0, 2).map((c) => c.img)), [data, month]);
+  const card = (
+    <BandCard photos={<TripPhotos uris={[SITE + b.img]} style={styles.breakPhotos} />} style={styles.fill}>
+      <Text style={styles.credit}>{b.credit}</Text>
+    </BandCard>
+  );
   return (
-    <PhotoBreak uri={SITE + b.img} line={b.line} credit={b.credit}>
-      <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "break2" })}>
-        Next
-      </AppButton>
-    </PhotoBreak>
+    <QuizLayout
+      band={<QuizHead title={b.head} lead={b.body} />}
+      photos={card}
+      body={book ? null : card}
+      foot={
+        <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "break2" })}>
+          {b.next}
+        </AppButton>
+      }
+    />
   );
 }
 
@@ -640,8 +682,19 @@ const styles = StyleSheet.create({
   // .q-main: a column as tall as the screen has room for, 12 between its parts. The buttons and cards in it
   // take their share of the spare height (quizParts, useShare).
   step: { flexGrow: 1, gap: 12 },
-  // The photo break: its photo a little clear of the top row and of the words.
-  breakStep: { gap: 24, paddingTop: 12 },
+  // A pause's card on one page, and on a book's left page: it takes the spare height, and its photos what is left of it,
+  // 200 at the least (more text, then the page scrolls), as the website's (.q-brk .q-hero).
+  fill: { flexGrow: 1 },
+  breakPhotos: { flexGrow: 1, minHeight: 200 },
+  // Break 1's lines (.q-paytrip.q-brk p): where it goes a step bigger, the news; its days; then the town's line in the
+  // words' colour, led by its name in bold.
+  breakWords: { paddingTop: 14, paddingBottom: 14, paddingHorizontal: 16 },
+  breakRoute: { marginBottom: 2, fontSize: 20, lineHeight: 28, fontWeight: "800", color: tokens.colors.text },
+  breakDays: { fontSize: 18, lineHeight: 25, color: tokens.colors.text2 },
+  breakLine: { marginTop: 10, fontSize: 17, lineHeight: 24, color: tokens.colors.text },
+  breakName: { fontWeight: "800" },
+  // .q-brk-credit: one small, quiet line under the photo, in the card.
+  credit: { paddingVertical: 8, paddingHorizontal: 12, fontSize: 13, lineHeight: 17.5, color: tokens.colors.text2 },
   // The swipe cards' question and count: for a screen reader only (the website's .q-vh), a 1 pt box that clips, laid
   // over the corner so it takes no room.
   unseen: { position: "absolute", top: 0, left: 0, width: 1, height: 1, overflow: "hidden" },
@@ -652,8 +705,8 @@ const styles = StyleSheet.create({
   deckCount: { fontWeight: "800" },
   // No signal: Add to Trip's quiet line for the same, over the cards (its nearby list's), or on the waiting screen.
   offline: { fontSize: 14, color: tokens.colors.textMuted },
-  // .q-next: the button at the foot of the screen, on the steps QuizLayout doesn't lay out (the first photo break, the
-  // waiting screen's Try Again and Start again).
+  // .q-next: the button at the foot of the screen, on the steps QuizLayout doesn't lay out (the waiting screen's Try
+  // Again and Start again).
   foot: { flexGrow: 1, justifyContent: "flex-end", gap: 8 },
   // .q-stepper, .q-step and .q-num: 64 round buttons either side of a large count.
   stepper: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 24, marginTop: 4 },

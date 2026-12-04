@@ -17,8 +17,10 @@ import {
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
+  type StyleProp,
   type TextInstance,
   type ViewInstance,
+  type ViewStyle,
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -34,10 +36,6 @@ import { wideTop } from "@/lib/ui/wideTop";
 export const NIGHT = tokens.colors.scrim;
 // Words and ticks over a photo or a filled disc: white in light and dark (as the "In trip" badge has it).
 export const ON_PHOTO = "#FFFFFF";
-// The top row over the second break's photo: a see-through white for the buttons' edge and for the bar's
-// line (the website's two), the same in light and dark as the photo is.
-const ON_PHOTO_EDGE = "rgba(255,255,255,0.5)";
-const ON_PHOTO_LINE = "rgba(255,255,255,0.35)";
 
 /** The website's Next: the app's main button at its height, corners and label. Pass as AppButton's shape. */
 export const QUIZ_BUTTON = { radius: 16, height: 56, labelSize: 18, labelWeight: "800" } as const;
@@ -79,7 +77,7 @@ export function useReduceMotion() {
 
 // The bar slides to each step's place in a quarter of a second, the one thing that moves on the website's quiz
 // too; under reduce motion it jumps.
-function ProgressBar({ now, onPhoto }: { now: number; onPhoto?: boolean }) {
+function ProgressBar({ now }: { now: number }) {
   const reduce = useReduceMotion();
   const at = useRef(new Animated.Value(now)).current;
   const shown = useRef(now);
@@ -92,31 +90,31 @@ function ProgressBar({ now, onPhoto }: { now: number; onPhoto?: boolean }) {
   }, [now, at, reduce]);
   return (
     <View
-      style={[styles.bar, onPhoto && styles.barOnPhoto]}
+      style={styles.bar}
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel="Quiz progress"
       accessibilityValue={{ min: 0, max: 100, now }}
     >
       <Animated.View
-        style={[styles.barFill, onPhoto && styles.barFillOnPhoto, { width: at.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }) }]}
+        style={[styles.barFill, { width: at.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }) }]}
       />
     </View>
   );
 }
 
-type RoundButtonProps = { icon: LucideIcon; label: string; onPress: () => void; onPhoto?: boolean };
+type RoundButtonProps = { icon: LucideIcon; label: string; onPress: () => void };
 
-function RoundButton({ icon: Icon, label, onPress, onPhoto }: RoundButtonProps) {
+function RoundButton({ icon: Icon, label, onPress }: RoundButtonProps) {
   return (
     <TouchableOpacity
-      style={[styles.round, onPhoto && styles.roundOnPhoto]}
+      style={styles.round}
       onPress={onPress}
       activeOpacity={0.6}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Icon size={20} strokeWidth={2.2} color={onPhoto ? ON_PHOTO : tokens.colors.text} />
+      <Icon size={20} strokeWidth={2.2} color={tokens.colors.text} />
     </TouchableOpacity>
   );
 }
@@ -127,15 +125,13 @@ type QuizHeaderProps = {
   onClose: () => void;
   /** Leave the bar out (the trip page's header is Back and Close alone). */
   hideBar?: boolean;
-  /** Over the second break's photo (PhotoBreak): see-through buttons with white marks, and a pale line for the bar. */
-  onPhoto?: boolean;
 };
 
 /**
  * The quiz's top row: a round Back (left out on the first question), the bar, and a round Close where the
  * website has its name. No title.
  */
-export function QuizHeader({ progress, onBack, onClose, hideBar, onPhoto }: QuizHeaderProps) {
+export function QuizHeader({ progress, onBack, onClose, hideBar }: QuizHeaderProps) {
   const wide = useWide();
   const insets = useSafeAreaInsets();
   // Across the window, so on a wide screen it keeps clear of the top as every wide screen does (lib/ui/wideTop):
@@ -143,9 +139,9 @@ export function QuizHeader({ progress, onBack, onClose, hideBar, onPhoto }: Quiz
   const top = wide ? wideTop(insets.top, insets.top + tokens.space.xs) - insets.top : tokens.space.xs;
   return (
     <View testID="quiz-top" style={[styles.header, { paddingTop: top }]}>
-      {onBack ? <RoundButton icon={ChevronLeft} label="Back" onPress={onBack} onPhoto={onPhoto} /> : null}
-      {hideBar ? <View style={styles.barGap} /> : <ProgressBar now={progress} onPhoto={onPhoto} />}
-      <RoundButton icon={X} label="Close" onPress={onClose} onPhoto={onPhoto} />
+      {onBack ? <RoundButton icon={ChevronLeft} label="Back" onPress={onBack} /> : null}
+      {hideBar ? <View style={styles.barGap} /> : <ProgressBar now={progress} />}
+      <RoundButton icon={X} label="Close" onPress={onClose} />
     </View>
   );
 }
@@ -160,14 +156,10 @@ type QuizHeadProps = {
   quiet?: boolean;
   /** A long question, a size down on a phone so it keeps to two lines there (the website's season question, .q-ask-long). */
   long?: boolean;
-  /** The photo breaks' smaller line. */
-  small?: boolean;
-  /** White, over the second break's photo. */
-  onPhoto?: boolean;
 };
 
 /** A question's head: the small line over it, the question, and a line under it. */
-export function QuizHead({ kicker, quiet, title, lead, under, small, long, onPhoto }: QuizHeadProps) {
+export function QuizHead({ kicker, quiet, title, lead, under, long }: QuizHeadProps) {
   const heading = useRef<TextInstance>(null);
   const { width } = useHalves();
   const down = long && width < IPAD_FROM;
@@ -178,10 +170,10 @@ export function QuizHead({ kicker, quiet, title, lead, under, small, long, onPho
   return (
     <View style={styles.head}>
       {kicker ? <Text style={[styles.kicker, quiet && styles.kickerQuiet]}>{kicker}</Text> : null}
-      <Text ref={heading} accessibilityRole="header" style={[styles.title, small && styles.titleSmall, down && styles.titleLong, onPhoto && styles.titleOnPhoto]}>
+      <Text ref={heading} accessibilityRole="header" style={[styles.title, down && styles.titleLong]}>
         {title}
       </Text>
-      {lead ? <Text style={[styles.lead, small && styles.leadSmall]}>{lead}</Text> : null}
+      {lead ? <Text style={styles.lead}>{lead}</Text> : null}
       {under ? <Text style={styles.kicker}>{under}</Text> : null}
     </View>
   );
@@ -413,41 +405,68 @@ export function SoFarCard({ img, parts }: { img: string; parts: string[] }) {
   );
 }
 
-/** The first photo break's photo: a card at the top of the screen, not the whole screen (it is a small photo). */
-export function BreakPhoto({ uri }: { uri: string }) {
-  const { height } = useWindowDimensions();
+type TripPhotosProps = {
+  /** The photos, the big one first. None: nothing is drawn. */
+  uris: string[];
+  /** The big one across the top and the others side by side under it (break 1's, a tall space); else the big one at the
+      left and the others stacked at its right (the trip card's, .q-hero). */
+  across?: boolean;
+  /** Its size: a share of the room it is in, or a shape. */
+  style?: StyleProp<ViewStyle>;
+};
+
+/**
+ * A trip's photos (the website's .q-hero): one alone; or one big and the others beside it, a third of the room, 3 apart
+ * on the line colour. Each is dark until it loads. One that can't load goes and the others fill its room; the last one
+ * left stays, failed or not, its dark fill keeping the photos' place (no signal). Not a stop for a screen reader (the
+ * website's alt="").
+ */
+export function TripPhotos({ uris, across, style }: TripPhotosProps) {
+  const [gone, setGone] = useState<string[]>([]);
+  const [big, ...rest] = uris.filter((u) => !gone.includes(u));
+  if (!big) return null;
+  const drop = (uri: string) => setGone((was) => (uris.some((u) => u !== uri && !was.includes(u)) ? [...was, uri] : was));
+  const photo = (uri: string, flex: number) => (
+    <Image
+      key={uri}
+      testID="band-photo"
+      source={{ uri }}
+      style={[styles.photo, { flex }]}
+      contentFit="cover"
+      transition={150}
+      accessible={false}
+      onError={() => drop(uri)}
+    />
+  );
   return (
-    <View style={styles.breakLift}>
-      {/* ponytail: cut to 3:2, as the app frames its place photos; the website shows it at its own shape.
-          Read the shape from the photo once it loads if a town's ever crops badly. */}
-      <Image testID="town-photo" source={{ uri }} style={[styles.breakPhoto, { maxHeight: height * 0.52 }]} contentFit="cover" transition={150} accessible={false} />
+    <View testID="trip-photos" style={[styles.photos, !across && styles.photosRow, style]}>
+      {photo(big, 2)}
+      {rest.length ? <View style={[styles.photos, styles.photosRest, across && styles.photosRow]}>{rest.map((u) => photo(u, 1))}</View> : null}
     </View>
   );
 }
 
+type BandCardProps = {
+  /** Across its top: TripPhotos. */
+  photos?: ReactNode;
+  /** Its lines, under the photos, each with its own room round it. */
+  children?: ReactNode;
+  /** Its size: a share of the page, for one whose photos take the page's spare height. */
+  style?: StyleProp<ViewStyle>;
+};
+
 /**
- * The second photo break: the photo fills the screen, with its line, its credit and Next over a dark fade at the
- * foot. Laid over the whole screen, under the top row, which is drawn over it (QuizHeader onPhoto). The photo
- * loads from the website; with no signal the dark fill is there and the line still reads.
+ * The trip's card (the website's .q-paytrip): a plain card on the page, under the head (the band), its photos across
+ * its top and its lines under them. The pauses have it; so will the account step, the trip page and the paywall.
  */
-export function PhotoBreak({ uri, line, credit, children }: { uri: string; line: string; credit?: string; children: ReactNode }) {
-  const insets = useSafeAreaInsets();
+export function BandCard({ photos, children, style }: BandCardProps) {
   return (
-    <View testID="photo-break" style={styles.photoBreak}>
-      <Image testID="break-photo" source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} accessible={false} />
-      {/* A shade behind the top row, so its white marks read on a pale sky. */}
-      <LinearGradient pointerEvents="none" colors={[`${NIGHT}8C`, `${NIGHT}00`]} style={[styles.photoTop, { height: insets.top + 110 }]} />
-      <LinearGradient
-        colors={[`${NIGHT}00`, `${NIGHT}DB`, `${NIGHT}DB`]}
-        locations={[0, 0.55, 1]}
-        style={[styles.photoWords, { paddingBottom: 24 + insets.bottom }]}
-      >
-        <View style={styles.photoColumn}>
-          <QuizHead small onPhoto title={line} />
-          {credit ? <Text style={styles.photoCredit}>{credit}</Text> : null}
-          {children}
-        </View>
-      </LinearGradient>
+    // The shadow is on this view and the clipping on the one inside: iOS cuts a shadow off a view that clips.
+    <View testID="band-card" style={[styles.bandLift, style]}>
+      <View style={styles.bandClip}>
+        {photos}
+        {children}
+      </View>
     </View>
   );
 }
@@ -550,11 +569,6 @@ const styles = StyleSheet.create({
   // .q-bar: 8 tall and rounded, filling the row.
   bar: { flex: 1, height: 8, borderRadius: 4, backgroundColor: tokens.colors.line, overflow: "hidden" },
   barFill: { height: "100%", borderRadius: 4, backgroundColor: tokens.colors.selected },
-  // .q-photo: over the photo the buttons are see-through with a pale edge, the bar's line pale, and how far
-  // along is the amber that marks "you are here" on the app's dark bar (teal doesn't show on a photo).
-  roundOnPhoto: { backgroundColor: "transparent", borderColor: ON_PHOTO_EDGE },
-  barOnPhoto: { backgroundColor: ON_PHOTO_LINE },
-  barFillOnPhoto: { backgroundColor: tokens.colors.highlightOnDark },
   // .q-kicker and the quiz's h1 (28, semibold, tight), at the website's sizes: not in the app's type scale.
   head: { gap: 8, marginBottom: 8 },
   kicker: { fontSize: 15, fontWeight: "600", color: tokens.colors.text2 },
@@ -562,12 +576,8 @@ const styles = StyleSheet.create({
   barGap: { flex: 1 },
   title: { fontSize: 28, lineHeight: 33, fontWeight: "600", letterSpacing: -0.7, color: tokens.colors.text },
   lead: { fontSize: 17, lineHeight: 24, fontWeight: "600", color: tokens.colors.text },
-  // The photo break's line (.q-brk-line) and the town's line under it (.q-brk-body).
-  titleSmall: { fontSize: 26, lineHeight: 33 },
   // .q-ask-long on a phone: 1.5rem.
   titleLong: { fontSize: 24, lineHeight: 28 },
-  titleOnPhoto: { color: ON_PHOTO },
-  leadSmall: { fontWeight: "400", lineHeight: 25 },
   // .q-btn: a 2 pt line round a card-coloured button with 14 corners; .q-on for the one picked.
   option: {
     flexDirection: "row",
@@ -694,15 +704,14 @@ const styles = StyleSheet.create({
   soFarPart: { flexDirection: "row", flexShrink: 1 },
   soFarDot: { flexShrink: 0, textAlign: "center" },
   soFarPartWords: { flexShrink: 1 },
-  // .q-brk-card: the photo as a card with a deeper shadow.
-  breakLift: { borderRadius: 20, backgroundColor: NIGHT, ...cardLift, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.3, shadowRadius: 20 },
-  breakPhoto: { width: "100%", aspectRatio: 3 / 2, borderRadius: 20 },
-  // .q-brk and .q-brk-text: the whole screen, the words at its foot over a fade that starts well above them.
-  photoBreak: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, justifyContent: "flex-end", backgroundColor: NIGHT },
-  photoTop: { position: "absolute", top: 0, right: 0, left: 0 },
-  photoWords: { paddingTop: 80, paddingHorizontal: 20 },
-  photoColumn: { width: "100%", maxWidth: QUIZ_COLUMN, alignSelf: "center", gap: 10 },
-  photoCredit: { fontSize: 13, lineHeight: 17, color: ON_PHOTO, opacity: 0.85 },
+  // .q-hero: the photos 3 apart, the line colour between them; each dark until it loads.
+  photos: { gap: 3, backgroundColor: tokens.colors.line },
+  photosRow: { flexDirection: "row" },
+  photosRest: { flex: 1 },
+  photo: { backgroundColor: NIGHT },
+  // .q-paytrip: 20 corners, a hairline, the card colour and the app's lift.
+  bandLift: { borderRadius: 20, backgroundColor: tokens.colors.bgCard, ...cardLift },
+  bandClip: { flexGrow: 1, borderRadius: 20, borderWidth: 1, borderColor: tokens.colors.line, overflow: "hidden" },
   // .q-range: a full finger tall, the line and knob drawn in its middle.
   slider: { height: SLIDER, justifyContent: "center" },
   // The whole line, behind; then, in a row over it, the filled part up to the knob, the knob, and the rest.

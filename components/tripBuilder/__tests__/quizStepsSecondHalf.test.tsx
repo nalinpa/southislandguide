@@ -297,8 +297,8 @@ describe("What’s the vibe?", () => {
     expect(onAnswer).toHaveBeenCalledWith({ step: "vibe", value: [] });
   });
 
-  // The break after this question is a photo filling the screen, from the website. It is fetched as soon as it
-  // is known which it will be, so the break opens on its photo and not on a dark screen.
+  // The break after this question has the website's photo for the vibe. It is fetched as soon as it is known which it
+  // will be, so the break opens on its photo and not on its dark fill.
   it("has the photo for the break fetched ahead: Lake Pukaki with none ticked, then the one for what is ticked", async () => {
     const view = await render(<VibeStep state={aged} onAnswer={onAnswer} />);
     expect(mockPrefetch).toHaveBeenLastCalledWith(["https://kiwiguide.app/img/photo-pukaki-1200.webp"]);
@@ -336,16 +336,26 @@ describe("the second photo break", () => {
     const view = await render(<Break2Step state={vibed(vibes)} onAnswer={onAnswer} />);
 
     expect(site.breakLine(2, vibed(vibes))).toEqual(expect.objectContaining({ img: path, credit }));
-    expect(view.getByTestId("break-photo").props.source).toEqual({ uri: SITE + path });
+    expect(view.getByTestId("band-photo").props.source).toEqual({ uri: SITE + path });
     expect(view.getByText(credit)).toBeTruthy();
   });
 
-  it("says its line over the photo as the heading, on a dark fill for when the photo can't load", async () => {
+  // pagewire.test.js:5147: its title and the line under it at the head, then the photo as a card, its credit one small,
+  // quiet line under the photo (V2 fix 16), then its button. No longer the whole screen.
+  it("says Over 500 places on the island as its heading, the line under it, then the photo as a card with its credit under the photo", async () => {
     const view = await render(<Break2Step state={vibed(["nature"])} onAnswer={onAnswer} />);
-    const line = view.getByText("Over 500 places on the island. Picking the ones that fit you.");
+    const card = view.getByTestId("band-card");
+    const credit = "Photo: Diamond Lake, public domain, via Wikimedia Commons";
 
-    expect(line.props.accessibilityRole).toBe("header");
-    expect(view.getByTestId("photo-break")).toHaveStyle({ backgroundColor: tokens.colors.scrim });
+    expect(view.getByText("Over 500 places on the island").props.accessibilityRole).toBe("header");
+    expect(view.getByText("Picking the ones that fit you.")).toBeTruthy();
+    expect(view.queryByText("Over 500 places on the island. Picking the ones that fit you.")).toBeNull();
+    expect(view.queryByTestId("photo-break")).toBeNull();
+    // the photo, then its credit, both in the card: a plain card on the page, the photo's dark fill for when it can't load
+    expect(card).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
+    expect(within(card).getByTestId("band-photo")).toHaveStyle({ backgroundColor: tokens.colors.scrim });
+    expect(within(card).getByText(credit)).toHaveStyle({ fontSize: 13, color: tokens.colors.text2 });
+    expect((card.children[0] as any).children).toEqual([view.getByTestId("trip-photos"), view.getByText(credit)]);
   });
 
   // The swipe cards come next: their first two photos are fetched while the break shows, so the cards open
@@ -357,10 +367,10 @@ describe("the second photo break", () => {
     expect(mockPrefetch).toHaveBeenCalledWith([first.img, second.img]);
   });
 
-  it("goes on from Next", async () => {
+  it("goes on from Next: what you’re into", async () => {
     const view = await render(<Break2Step state={vibed(["nature"])} onAnswer={onAnswer} />);
 
-    await fireEvent.press(view.getByText("Next"));
+    await fireEvent.press(view.getByText("Next: what you’re into"));
 
     expect(onAnswer).toHaveBeenCalledWith({ step: "break2" });
   });

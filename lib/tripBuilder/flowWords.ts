@@ -1,12 +1,14 @@
 // The planner's words that the page half of the website's quiz.js says (kiwiguide-site public/plan/quiz.js, and
 // account.js's tripDates), which the copy (quizLogic.js) leaves out, as quizFlow.ts has its clicks. Plain functions
 // over the copied lists and rules; their cases are the website's (lib/__tests__/flowWords.test.ts).
+import builderData from "@/assets/data/builder-data.json";
 import type { QuizState, QuizStep } from "./quizFlow";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("./quizLogic") as {
   STEPS: string[];
-  TOWNS: { id: string; name: string }[];
+  // img: the town's card photo. site: the featured place that photo shows.
+  TOWNS: { id: string; name: string; img: string; site?: string }[];
   BANDS: { id: string; label: string }[];
   SEASONS: { id: string; label: string }[];
   MONTH_NAMES: string[];
@@ -74,4 +76,27 @@ export function soFarParts(step: QuizStep | "dates", state: QuizState, today: Da
         : "";
   if (when) out.push(when);
   return out;
+}
+
+type Place = { thumb: string | null; category: string[]; featured: boolean };
+const places = builderData.places as Record<string, Place>;
+const towns = builderData.towns as Record<string, { placeIds: string[] } | undefined>;
+// quizLogic's plainStop: a place with a photo of its own that isn't somewhere to eat or stay.
+const plainStop = (p: Place) => !!p.thumb && !p.category.includes("Food") && !p.category.includes("Stay");
+
+/**
+ * Break 1's photos (quiz.js screens.break1): the start town's card photo, the only big one (places' own photos are
+ * 400 px), then two of its featured places in their own photos, never Food or Stay, nor the place the card photo shows
+ * (TOWNS site). The card photo alone when the town hasn't two; none without a start town.
+ */
+export function breakPhotos(start: string | null): string[] {
+  const t = site.TOWNS.find((x) => x.id === start);
+  if (!t) return [];
+  const more = (towns[t.id]?.placeIds ?? [])
+    .filter((id) => id !== t.site)
+    .map((id) => places[id])
+    .filter((p) => p?.featured && plainStop(p))
+    .slice(0, 2)
+    .map((p) => p.thumb as string);
+  return [t.img, ...(more.length === 2 ? more : [])];
 }

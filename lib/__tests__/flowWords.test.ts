@@ -3,7 +3,7 @@
 // U+2219: test/pagewire.test.js reads the trip so far as its parts joined with " ∙ ") and the no-break space it
 // holds the finish to its arrow with. The website counts from new Date(); here from a fixed day, so its
 // computed strings (the second summer month's dates) are written out for that day.
-import { routeName, soFarParts, tripDates, whenLabel } from "@/lib/tripBuilder/flowWords";
+import { breakPhotos, routeName, soFarParts, tripDates, whenLabel } from "@/lib/tripBuilder/flowWords";
 import { blankQuiz, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 
 const TODAY = new Date(2026, 10, 27);
@@ -129,5 +129,34 @@ describe("where it goes", () => {
   it("is a loop, or the start to the finish", () => {
     expect(routeName("christchurch", "christchurch")).toBe("Christchurch loop");
     expect(routeName("christchurch", "queenstown")).toBe("Christchurch →\u00a0Queenstown");
+  });
+});
+
+// pagewire.test.js:5147, "the photo breaks": break 1's photos are the start town's card photo (the only big one: places'
+// own photos are 400 px), then two of its featured places, never Food or Stay, nor the place the card photo shows (TOWNS
+// site); the card photo alone when the town hasn't two (quiz.js screens.break1)
+describe("break 1's photos", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const site = require("@/lib/tripBuilder/quizLogic");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const data = require("@/assets/data/builder-data.json");
+  const img = (id: string) => site.TOWNS.find((t: { id: string }) => t.id === id).img;
+  const thumb = (id: string) => data.places[id].thumb;
+
+  it.each([
+    // its first featured place is Riverside Markets, a place to eat: the next two
+    ["christchurch", ["awaroa-godley-head-loop", "bridle-path"]],
+    // Larnach Castle is featured, but it's what the card photo shows: the next two
+    ["dunedin", ["royal-albatross-centre", "st-clair-hot-salt-water-pool"]],
+    // its one featured place is the card photo's: the card photo alone
+    ["queenstown", []],
+    // one featured place besides the card photo's is not two: the card photo alone
+    ["picton", []],
+  ])("are %s's card photo and %j", (start, places) => {
+    expect(breakPhotos(start)).toEqual([img(start), ...places.map(thumb)]);
+  });
+
+  it("are none without a start town", () => {
+    expect(breakPhotos(null)).toEqual([]);
   });
 });

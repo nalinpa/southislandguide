@@ -205,7 +205,10 @@ const after = (n: number) => through(ANSWERS.slice(0, n));
 // Every question answered by someone not signed in: the account step.
 const onAccount = (quiz: Quiz): Quiz => ({ state: quiz.state, step: "account" });
 const saved = async () => JSON.parse((await AsyncStorage.getItem(KEY)) ?? "null");
-const BREAK2 = "Over 500 places on the island. Picking the ones that fit you.";
+const BREAK2 = "Over 500 places on the island";
+// The photo breaks' buttons, each naming the step it opens (the website's words).
+const NEXT1 = "Next: when you’re going";
+const NEXT2 = "Next: what you’re into";
 
 // The trips. One fits a week from Queenstown and back, built for the answers, with nowhere for wine on its way:
 // a card of its own.
@@ -418,7 +421,7 @@ it("walks start, length, days, finish, the photo break, season and month in the 
   expect(view.getByRole("header", { name: "Your trip so far" })).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.break1);
 
-  await tap(view, "Next");
+  await tap(view, NEXT1);
   expect(view.getByText("When are you travelling?")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.season);
 
@@ -459,11 +462,11 @@ it("walks on through pace, driving, who, age, the vibe, the second photo break, 
 
   await tap(view, "Nature", "Next");
   expect(view.getByText(BREAK2)).toBeTruthy();
-  expect(view.getByTestId("break-photo").props.source).toEqual({ uri: "https://kiwiguide.app/img/photo-diamond-lake-1200.webp" });
+  expect(view.getByTestId("band-photo").props.source).toEqual({ uri: "https://kiwiguide.app/img/photo-diamond-lake-1200.webp" });
   expect(view.getByText("Photo: Diamond Lake, public domain, via Wikimedia Commons")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.break2);
 
-  await tap(view, "Next");
+  await tap(view, NEXT2);
   expect(view.getByText("What are you into?")).toBeTruthy();
   expect(view.getByText("1 of 11 · Swipe right for yes, left for no.")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.into);
@@ -500,8 +503,8 @@ it("walks from the first question to a trip: every question, the wait, the trip 
 
   await tap(view, "Queenstown", "A long weekend");
   expect(view.getByTestId("days-count").props.accessibilityLabel).toBe("4 days");
-  await tap(view, "Next", "Finish back in Queenstown", "Next", "Summer", MONTH);
-  await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", "Next");
+  await tap(view, "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+  await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
   await swipeAll(view);
   expect(view.getByText("Food tips?")).toBeTruthy();
 
@@ -612,18 +615,20 @@ describe("the bar", () => {
   });
 });
 
-// The second photo break fills the screen, under the top row: the row's buttons go see-through over the photo.
+// The second photo break is on the page, as the questions are (Task 7): its photo a card under its words, under the top
+// row every question has, whose buttons stay as they are on it and after it.
 describe("the second photo break", () => {
-  it("draws its photo under the top row, whose buttons go see-through over it and back after it", async () => {
+  it("draws its photo as a card on the page, under the top row every question has", async () => {
     const view = await from(12, BREAK2);
 
-    expect(view.getByTestId("photo-break")).toBeTruthy();
-    expect(view.getByLabelText("Close")).toHaveStyle({ backgroundColor: "transparent" });
-    expect(view.getByLabelText("Back")).toHaveStyle({ backgroundColor: "transparent" });
-
-    await tap(view, "Next");
-    expect(view.getByText("What are you into?")).toBeTruthy();
     expect(view.queryByTestId("photo-break")).toBeNull();
+    expect(within(view.getByTestId("band-card")).getByTestId("band-photo")).toBeTruthy();
+    expect(view.getByLabelText("Close")).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
+    expect(view.getByLabelText("Back")).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
+
+    await tap(view, NEXT2);
+    expect(view.getByText("What are you into?")).toBeTruthy();
+    expect(view.queryByTestId("band-card")).toBeNull();
     expect(view.getByLabelText("Close")).toHaveStyle({ backgroundColor: tokens.colors.bgCard });
   });
 
@@ -648,7 +653,7 @@ describe("the swipe cards", () => {
 
     // back to the vibe, and on again through the photo break
     await fireEvent.press(view.getByLabelText("Back"));
-    await tap(view, "Next", "Next");
+    await tap(view, "Next", NEXT2);
 
     expect(view.getByText("3 of 11 · Swipe right for yes, left for no.")).toBeTruthy();
     expect(within(view.getByTestId("deck-card")).getByText(CARDS[2].label)).toBeTruthy();
@@ -786,8 +791,8 @@ describe("Somewhere else?", () => {
 
     // and all the way on again: the answers are still there, the swipe cards show their last one, and the trip's
     // card is there at once (it was built for these answers on the way in), with Start again under it
-    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", "Next", "Summer", MONTH);
-    await tap(view, "Some walking", "Some", "Couple", "30–44", "Next", "Next");
+    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+    await tap(view, "Some walking", "Some", "Couple", "30–44", "Next", NEXT2);
     await fireEvent.press(view.getByLabelText("Yes, add wine"));
     await tap(view, "Yes", "Start again");
 
@@ -1715,8 +1720,8 @@ describe("picking a trip", () => {
 
       await tap(view, "Start again");
       expect(view.getByText("Where do you start?")).toBeTruthy();
-      await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", "Next", "Summer", MONTH);
-      await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", "Next");
+      await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+      await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
       await swipeAll(view);
       await tap(view, "Yes");
 
@@ -1973,8 +1978,8 @@ describe("analytics", () => {
     jest.useFakeTimers();
     const view = await open();
 
-    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", "Next", "Summer", MONTH);
-    await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", "Next");
+    await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+    await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
     await swipeAll(view);
     await tap(view, "Yes");
     await wait();
@@ -3346,12 +3351,13 @@ const inColumn = (node: any, width = 520) => {
   return false;
 };
 
-// The quiz's page is laid out for the window (QuizLayout, Tasks 4 and 6; its sizes are pinned in
+// The quiz's page is laid out for the window (QuizLayout, Tasks 4, 6 and 7; its sizes are pinned in
 // components/tripBuilder/__tests__/quizLayout.test.tsx). This is a render check at each size: every step drawn, in a
 // centred column (the iPad's 760 upright for the steps laid out with their band, the phone's 520 for the rest, the
-// swipe cards, which have none, and on a book's pages), the top row across the window; and the one part sized by the
-// window, the first photo break's photo, kept to a little over half its height (0.52, as the website's).
-const LAID_OUT = ["start", "band", "days", "finish", "season", "month", "pace", "drive", "who", "age", "vibe", "food", "choice"];
+// swipe cards, which have none, and on a book's pages), the top row across the window; and the first photo break's
+// photos, the start town's card photo first, which take the page's spare height (200 at the least) in its card, or
+// sideways the whole left page.
+const LAID_OUT = ["start", "band", "days", "finish", "break1", "season", "month", "pace", "drive", "who", "age", "vibe", "break2", "food", "choice"];
 describe("at every screen size", () => {
   const SCREENS: [string, boolean, { width: number; height: number }, number][] = [
     ["an iPad sideways", true, { width: 1376, height: 1032 }, 520],
@@ -3371,7 +3377,14 @@ describe("at every screen size", () => {
       const view = await openOn(entry);
       expect([entry[0], inColumn(view.getByText(entry[2]), LAID_OUT.includes(entry[0]) ? column : 520)]).toEqual([entry[0], true]);
       expect(inColumn(view.getByLabelText("Close"))).toBe(false);
-      if (entry[0] === "break1") expect(StyleSheet.flatten(view.getByTestId("town-photo").props.style).maxHeight).toBe(window.height * 0.52);
+      if (entry[0] === "break1") {
+        const photos = view.getByTestId("trip-photos");
+        expect(within(photos).getAllByTestId("band-photo")[0].props.source).toEqual({ uri: site.TOWNS.find((t: { id: string }) => t.id === "queenstown").img });
+        expect(StyleSheet.flatten(photos.props.style)).toMatchObject({ flexGrow: 1, minHeight: 200 });
+        // sideways the left page is the photos', and nothing else
+        if (wide && window.width > window.height) expect(within(view.getByTestId("quiz-left")).queryByText(entry[2])).toBeNull();
+        expect(within(view.getByTestId(wide && window.width > window.height ? "quiz-left" : "quiz-page")).getByTestId("trip-photos")).toBe(photos);
+      }
       await view.unmount();
       jest.useRealTimers();
       mockSession.status = "authed";
@@ -3436,7 +3449,7 @@ describe("with VoiceOver", () => {
       ["band", ["A long weekend"]],
       ["days", ["Next"]],
       ["finish", ["Finish back in Queenstown"]],
-      ["break1", ["Next"]],
+      ["break1", [NEXT1]],
       ["season", ["Summer"]],
       ["month", [MONTH]],
       ["pace", ["Some walking"]],
@@ -3455,7 +3468,7 @@ describe("with VoiceOver", () => {
     expect(stateOf(view, "Relax")).toEqual({ selected: false });
     await tap(view, "Next");
     sweep(view, "break2");
-    await tap(view, "Next");
+    await tap(view, NEXT2);
     sweep(view, "into");
     expect(view.getByLabelText(/^No, skip /)).toBeTruthy();
     expect(view.getByLabelText(/^Yes, add /)).toBeTruthy();
@@ -3530,8 +3543,8 @@ it("can be answered to the trip cards with no signal, the save held", async () =
   const view = await open();
   for (const card of view.getAllByTestId("town-card")) expect(card).toHaveStyle({ backgroundColor: tokens.colors.scrim });
 
-  await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", "Next", "Summer", MONTH);
-  await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", "Next");
+  await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH);
+  await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
   await swipeAll(view);
   await tap(view, "Yes");
   await wait();

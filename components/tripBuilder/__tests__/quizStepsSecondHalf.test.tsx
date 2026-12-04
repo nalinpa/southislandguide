@@ -31,6 +31,7 @@ import { AgeStep, Break2Step, DriveStep, FoodStep, IntoStep, PaceStep, VibeStep,
 import { deckNudge } from "@/components/tripBuilder/SwipeDeck";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { tokens } from "@/lib/ui/tokens";
+import { unnamed } from "@/test/a11y";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -131,27 +132,36 @@ describe("How much driving?", () => {
 describe("Who’s travelling?", () => {
   const driven = { ...WEEK, pace: "some" as const, drive: 240 as const };
 
-  it("shows the website's four, under the driving picked", async () => {
+  it("shows the website's four, the question alone, and the trip so far under them", async () => {
     const view = await render(<WhoStep state={driven} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Up to 4 hours a day")).toBeTruthy();
+    // no small line over the question (the website's has none): not the driving picked
+    expect(view.queryByText("Up to 4 hours a day")).toBeNull();
     expect(view.getByText("Who’s travelling?")).toBeTruthy();
     expect(site.WHO).toHaveLength(4);
     for (const w of site.WHO) {
       expect(view.getByText(w.label)).toBeTruthy();
       expect(view.getByText(w.hint)).toBeTruthy();
     }
+    // the answers before it: where it goes, its days and the month (no day picked yet)
+    const card = view.getByTestId("so-far");
+    expect(card.props.accessibilityLabel).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
+    expect(within(card).getByTestId("so-far-photo").props.source).toEqual({ uri: site.TOWNS.find((t: any) => t.id === "queenstown").img });
+    const parts = card.parent?.children ?? [];
+    expect(parts[parts.length - 1]).toBe(card);
+    expect(unnamed(view.root as never)).toEqual([]);
   });
 
-  // Christchurch to Picton in two days: the driving isn't asked (it is Happy to drive), so the line over the
-  // question is the pace, not a limit they never picked.
-  it("has the pace over it when the driving wasn't asked, on a long way in few days", async () => {
+  // Christchurch to Picton in two days: the driving isn't asked (it is Happy to drive). Nothing over the question
+  // then either (not the pace, nor a limit they never picked); the trip so far as ever, with no when for Not sure yet.
+  it("has no line over it on a long way in few days either", async () => {
     const far = st({ start: "christchurch", band: "weekend", days: 2, end: "picton", season: "unsure", pace: "easy", drive: 360 });
     expect(site.longDrive(far.start, far.end, far.days)).toBe(true);
     const view = await render(<WhoStep state={far} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Easy")).toBeTruthy();
+    expect(view.queryByText("Easy")).toBeNull();
     expect(view.queryByText("Up to 6 hours a day")).toBeNull();
+    expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Christchurch →\u00a0Picton, 2 days");
   });
 
   it("reports who was tapped, and marks the one picked before", async () => {

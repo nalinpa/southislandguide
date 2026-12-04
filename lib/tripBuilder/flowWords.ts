@@ -1,0 +1,76 @@
+// The planner's words that the page half of the website's quiz.js says (kiwiguide-site public/plan/quiz.js, and
+// account.js's tripDates), which the copy (quizLogic.js) leaves out, as quizFlow.ts has its clicks. Plain functions
+// over the copied lists and rules; their cases are the website's (lib/__tests__/flowWords.test.ts).
+import type { QuizState, QuizStep } from "./quizFlow";
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const site = require("./quizLogic") as {
+  STEPS: string[];
+  TOWNS: { id: string; name: string }[];
+  BANDS: { id: string; label: string }[];
+  SEASONS: { id: string; label: string }[];
+  MONTH_NAMES: string[];
+  whenOf: (st: QuizState, today: Date) => { month: number | null; year: number | null; season: string; date: string | null } | null;
+  tripRange: (first: string, days: number) => { first: string; last: string };
+};
+
+const townName = (id: string | null) => site.TOWNS.find((t) => t.id === id)?.name ?? "";
+const seasonName = (id: string | null) => site.SEASONS.find((s) => s.id === id)?.label ?? "";
+const days = (n: number | null) => `${n} ${n === 1 ? "day" : "days"}`;
+
+/** Where the trip goes: "Christchurch loop", or "Christchurch → Queenstown" with the finish held to its arrow. */
+export function routeName(start: string | null, end: string | null): string {
+  return end === start ? `${townName(start)} loop` : `${townName(start)} →\u00a0${townName(end)}`;
+}
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A trip's days, first to last ("YYYY-MM-DD"): "1–10 Mar 2027", or "28 Feb – 3 Mar 2027" across months; "" for what isn't a date. */
+export function tripDates(start: string, end: string): string {
+  const a = String(start).split("-");
+  const b = String(end).split("-");
+  if (a.length !== 3 || b.length !== 3) return "";
+  const am = MON[+a[1] - 1];
+  const bm = MON[+b[1] - 1];
+  if (!am || !bm) return "";
+  if (start === end) return `${+b[2]} ${bm} ${b[0]}`;
+  if (a[0] === b[0] && a[1] === b[1]) return `${+a[2]}–${+b[2]} ${bm} ${b[0]}`;
+  return `${+a[2]} ${am}${a[0] === b[0] ? "" : ` ${a[0]}`} – ${+b[2]} ${bm} ${b[0]}`;
+}
+
+/**
+ * When they're going, in the trip page's words: a trip of this many days' dates when a day was picked, else the
+ * month chosen, else the season; "" when not sure. today: whether the day picked is still to come.
+ */
+export function whenLabel(state: QuizState, n: number, today: Date): string {
+  const w = site.whenOf(state, today);
+  if (!w) return "";
+  if (w.date) return tripDates(w.date, site.tripRange(w.date, n).last);
+  return w.month !== null ? `${site.MONTH_NAMES[w.month]} ${w.year}` : seasonName(w.season);
+}
+
+/**
+ * The trip so far, under a question's answers: only the answers to the steps before this one, so Back to a
+ * question never shows its own. Where it goes ("From X" until the finish is in), how long (the rough length until
+ * the days are in), then when (the season, then the month, then the dates; none for Not sure yet). The dates alone
+ * once there are some: they say how long. None on the start, a photo break, the calendar (its own line says it all),
+ * the swipe cards, or from the account step on.
+ */
+export function soFarParts(step: QuizStep | "dates", state: QuizState, today: Date): string[] {
+  const at = site.STEPS.indexOf(step);
+  const past = (name: string) => at > site.STEPS.indexOf(name);
+  if (at <= site.STEPS.indexOf("start") || at >= site.STEPS.indexOf("account") || step.startsWith("break") || step === "dates" || step === "into") return [];
+  const out = [past("finish") ? routeName(state.start, state.end) : `From ${townName(state.start)}`];
+  const dated = past("dates") && !!site.whenOf(state, today)?.date;
+  const band = site.BANDS.find((b) => b.id === state.band);
+  if (past("days") && !dated) out.push(days(state.days));
+  else if (past("band") && !past("days") && band) out.push(band.label);
+  const when = past("dates")
+    ? whenLabel(state, state.days ?? 0, today)
+    : past("month") && state.month
+      ? `${site.MONTH_NAMES[state.month.month]} ${state.month.year}`
+      : past("season") && state.season !== "unsure"
+        ? seasonName(state.season)
+        : "";
+  if (when) out.push(when);
+  return out;
+}

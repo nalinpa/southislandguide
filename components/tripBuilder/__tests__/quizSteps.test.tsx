@@ -15,16 +15,19 @@ jest.mock("expo-linear-gradient", () => {
 });
 
 import React from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
-import { QuizHeader } from "@/components/tripBuilder/quizParts";
+import { QuizHeader, SoFarCard } from "@/components/tripBuilder/quizParts";
 import { BandStep, BreakStep, DaysStep, FinishStep, MonthStep, SeasonStep, StartStep } from "@/components/tripBuilder/QuizSteps";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { tokens } from "@/lib/ui/tokens";
+import { unnamed } from "@/test/a11y";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+/* eslint-disable @typescript-eslint/no-require-imports */
 const site = require("@/lib/tripBuilder/quizLogic");
+const RN = require("react-native");
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const TODAY = new Date(2026, 10, 27);
 const st = (over: Partial<QuizState> = {}): QuizState => ({ ...blankQuiz(), ...over });
@@ -135,6 +138,15 @@ describe("Where do you start?", () => {
     }
   });
 
+  // The fade's full strength is at the words' top, 64 down their padding: a share of their height once measured.
+  it("reaches the fade's full strength 64 down the words, as they are measured", async () => {
+    const view = await render(<StartStep state={st()} onAnswer={onAnswer} />);
+
+    await fireEvent(view.getAllByTestId("town-fade")[0], "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 128 } } });
+
+    expect(view.getAllByTestId("town-fade")[0].props.locations).toEqual([0, 0.5]);
+  });
+
   it("has no loop ring: that is the finish's", async () => {
     const view = await render(<StartStep state={st({ start: "queenstown" })} onAnswer={onAnswer} />);
     expect(view.queryByTestId("town-home-ring")).toBeNull();
@@ -142,15 +154,23 @@ describe("Where do you start?", () => {
 });
 
 describe("How long have you got?", () => {
-  it("shows the website's rough lengths under the start town", async () => {
+  it("shows the website's rough lengths, the question alone, and the trip so far under them", async () => {
     const view = await render(<BandStep state={st({ start: "picton" })} onAnswer={onAnswer} />);
 
-    expect(view.getByText("From Picton")).toBeTruthy();
     expect(view.getByText("How long have you got?")).toBeTruthy();
     for (const b of site.BANDS) {
       expect(view.getByText(b.label)).toBeTruthy();
       expect(view.getByText(b.hint)).toBeTruthy();
     }
+    // No small line over the question (the website's has none): the start town is said once, in the trip so far.
+    const card = view.getByTestId("so-far");
+    expect(view.getAllByText("From Picton")).toHaveLength(1);
+    expect(within(card).getByText("From Picton")).toBeTruthy();
+    expect(within(card).getByText("Your trip so far")).toBeTruthy();
+    expect(within(card).getByTestId("so-far-photo").props.source).toEqual({ uri: town("picton").img });
+    // under the answers: the step's last part
+    const parts = card.parent?.children ?? [];
+    expect(parts[parts.length - 1]).toBe(card);
   });
 
   it("reports the length tapped, and marks the one picked before", async () => {
@@ -166,6 +186,92 @@ describe("How long have you got?", () => {
 
     await fireEvent.press(view.getByText("Ten days or so"));
     expect(onAnswer).toHaveBeenCalledWith({ step: "band", value: "ten" });
+  });
+});
+
+// The website's trip so far (quiz.js soFar, styles.css .q-sofar); its words are flowWords' (lib/__tests__/flowWords.test.ts).
+describe("the trip so far", () => {
+  const card = (view: any) => view.getByTestId("so-far");
+
+  it("is on a question only once there are answers before it", async () => {
+    const first = await render(<StartStep state={st({ start: "picton" })} onAnswer={onAnswer} />);
+    expect(first.queryByTestId("so-far")).toBeNull();
+    await first.unmount();
+
+    const band = await render(<BandStep state={st({ start: "picton" })} onAnswer={onAnswer} />);
+    expect(card(band).props.accessibilityLabel).toBe("Your trip so far. From Picton");
+  });
+
+  // Back to it with every answer after it given: only what came before it, never its own answer nor a later one.
+  it("never shows the question's own answer when it is come back to", async () => {
+    const view = await render(<BandStep state={st({ start: "picton", band: "week", days: 7, end: "picton", season: "summer" })} onAnswer={onAnswer} />);
+
+    expect(card(view).props.accessibilityLabel).toBe("Your trip so far. From Picton");
+    expect(within(card(view)).queryByText("About a week")).toBeNull();
+    expect(within(card(view)).queryByText(/7 days|loop|Summer/)).toBeNull();
+  });
+
+  // Not a button (no edge, no arrow, nothing to tap): one line to VoiceOver, its dots said as commas.
+  it("is one line to a screen reader, not a button, and leaves every button on the step named", async () => {
+    const view = await render(<BandStep state={st({ start: "picton" })} onAnswer={onAnswer} />);
+    const c = card(view);
+
+    expect(c.props.accessible).toBe(true);
+    expect(c.props.accessibilityRole).toBeUndefined();
+    expect(c.props.onClick).toBeUndefined();
+    expect(unnamed(view.root as never)).toEqual([]);
+  });
+
+  it("is the start town's photo and its words on the pale surface", async () => {
+    const view = await render(<SoFarCard img="https://x/christchurch.webp" parts={["Christchurch loop", "2 days"]} />);
+
+    expect(card(view)).toHaveStyle({ backgroundColor: tokens.colors.bgSurface, borderRadius: 16 });
+    expect(view.getByTestId("so-far-photo")).toHaveStyle({ width: 56, height: 56, borderRadius: 10 });
+    expect(view.getByTestId("so-far-photo").props.source).toEqual({ uri: "https://x/christchurch.webp" });
+    expect(view.getByText("Your trip so far")).toHaveStyle({ color: tokens.colors.text2, fontWeight: "600" });
+    for (const words of ["Christchurch loop", "2 days"]) expect(view.getByText(words)).toHaveStyle({ color: tokens.colors.text, fontWeight: "800" });
+    expect(card(view).props.accessibilityLabel).toBe("Your trip so far. Christchurch loop, 2 days");
+  });
+
+  // React Native has no CSS to hide a dot at a line's start, so the card is built as the website's is (.q-sofar-more):
+  // where it goes on a line of its own; then each other part a row of its dot and its words, which never breaks
+  // between the two (so a dot never ends a line); those rows wrapped in a row pulled one dot's room to the left,
+  // inside a view that clips (so the dot of the first part on any line is in the clipped strip, and a dot shows only
+  // between two parts). The room is the words' size times the phone's text size, so at the largest it still holds the dot.
+  it.each([
+    ["the usual text size", 1],
+    ["the largest text size", 3.571], // iOS's largest accessibility size, as React Native scales words (RCTUtils.mm)
+  ])("never starts or ends a line on a dot, at %s", async (_name, fontScale) => {
+    const size = jest.spyOn(RN, "useWindowDimensions").mockReturnValue({ width: 320, height: 568, scale: 2, fontScale });
+    const parts = ["Christchurch →\u00a0Queenstown", "4 days", "January 2027"];
+    const view = await render(<SoFarCard img="x" parts={parts} />);
+    size.mockRestore();
+    const room = 15 * fontScale;
+    const style = (n: any) => StyleSheet.flatten(n.props.style);
+
+    // where it goes: a line of its own, outside the clipped rows, no dot in it
+    expect(within(view.getByTestId("so-far-clip")).queryByText(parts[0])).toBeNull();
+    expect(view.getByText(parts[0])).toHaveStyle({ fontSize: 15 });
+    // the rows: pulled back one dot's room, wrapping, inside a view that clips
+    const clip = view.getByTestId("so-far-clip");
+    const more = view.getByTestId("so-far-more");
+    expect(style(clip).overflow).toBe("hidden");
+    expect(clip.children).toEqual([more]);
+    expect(style(more)).toMatchObject({ flexDirection: "row", flexWrap: "wrap", marginLeft: -room });
+    // each part after the first: its dot, then its words, in a row that never wraps; it shrinks to a line and its words wrap inside it
+    const rows = view.getAllByTestId("so-far-part");
+    expect(rows.map((r: any) => r.children.map((t: any) => t.props.children))).toEqual([
+      ["∙", "4 days"],
+      ["∙", "January 2027"],
+    ]);
+    for (const r of rows) {
+      expect(style(r)).toMatchObject({ flexDirection: "row", flexShrink: 1 });
+      expect(style(r).flexWrap).toBeUndefined();
+      expect(style(r.children[0])).toMatchObject({ width: room, flexShrink: 0 });
+      expect(style(r.children[1])).toMatchObject({ flexShrink: 1 });
+    }
+    // and no other dot anywhere: never one inside a line of words, where it could wrap to either end
+    expect(view.getAllByText(/∙/).map((t: any) => t.parent)).toEqual(rows);
   });
 });
 
@@ -647,6 +753,7 @@ describe("QuizHeader hideBar", () => {
     expect(shown.getByRole("progressbar")).toBeTruthy();
     const hidden = await render(<QuizHeader progress={40} hideBar onBack={() => {}} onClose={() => {}} />);
     expect(hidden.queryByRole("progressbar")).toBeNull();
+    expect(hidden.getByLabelText("Back")).toBeTruthy();
     expect(hidden.getByLabelText("Close")).toBeTruthy();
   });
 });

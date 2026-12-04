@@ -219,8 +219,10 @@ export function OptionButton({ label, hint, selected = false, box, onPress }: Op
   );
 }
 
-// Where the fade reaches full strength: the top of the words, 64 down a card's words (its padding), as a share of them.
-const fadeEnd = (height: number) => (height > 64 ? 64 / height : 1);
+// A town card's words start this far down their fade (its padding), where the fade reaches full strength.
+const FADE_TOP = 64;
+// That point as a share of the words' height.
+const fadeEnd = (height: number) => (height > FADE_TOP ? FADE_TOP / height : 1);
 
 type TownCardProps = {
   img: string;
@@ -332,6 +334,47 @@ export function TripCard({ img, badge, checked, title, line, foot, selected = fa
         </View>
       ) : null}
     </TouchableOpacity>
+  );
+}
+
+// The trip so far's words, 15 on 20 as the website's (.q-sofar p). Each dot has a room this wide (1em) in front of its part.
+const SO_FAR_SIZE = 15;
+
+/**
+ * The trip so far, under a question's answers (the website's .q-sofar): the start town's photo, "Your trip so far",
+ * then its parts in bold, where it goes on a line of its own. Not a button: to a screen reader it is one line, its
+ * dots said as commas. parts: flowWords' soFarParts, never none.
+ *
+ * A line never starts or ends on a dot, at any text size, as on the website (styles.css .q-sofar-more): each part after
+ * the first is a row of its dot and its words, which never breaks between the two, so a dot never ends a line. Those
+ * rows wrap in a row pulled one dot's room to the left, inside a view that clips, so the first part on every line has
+ * its dot in the clipped strip: a dot shows only between two parts on one line. A part wider than the line shrinks to
+ * it and its words wrap inside it, under one another. The room grows with the phone's text size, as the words do.
+ */
+export function SoFarCard({ img, parts }: { img: string; parts: string[] }) {
+  const { fontScale } = useWindowDimensions();
+  const room = SO_FAR_SIZE * fontScale;
+  const [to, ...more] = parts;
+  return (
+    <View testID="so-far" style={styles.soFar} accessible accessibilityLabel={`Your trip so far. ${parts.join(", ")}`}>
+      <Image testID="so-far-photo" source={{ uri: img }} style={styles.soFarPhoto} contentFit="cover" transition={150} accessible={false} />
+      <View style={styles.soFarWords}>
+        <Text style={styles.soFarLabel}>Your trip so far</Text>
+        <Text style={styles.soFarLine}>{to}</Text>
+        {more.length ? (
+          <View testID="so-far-clip" style={styles.soFarClip}>
+            <View testID="so-far-more" style={[styles.soFarMore, { marginLeft: -room }]}>
+              {more.map((part) => (
+                <View key={part} testID="so-far-part" style={styles.soFarPart}>
+                  <Text style={[styles.soFarLine, styles.soFarDot, { width: room }]}>∙</Text>
+                  <Text style={[styles.soFarLine, styles.soFarPartWords]}>{part}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
@@ -525,7 +568,7 @@ const styles = StyleSheet.create({
   cardLift: { minHeight: 176, borderRadius: 20, backgroundColor: NIGHT, ...cardLift },
   card: { flexGrow: 1, justifyContent: "flex-end", borderRadius: 20, overflow: "hidden", backgroundColor: NIGHT },
   // .q-town-text: the fade starts well above the words.
-  cardWords: { gap: 4, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 14 },
+  cardWords: { gap: 4, paddingTop: FADE_TOP, paddingHorizontal: 16, paddingBottom: 14 },
   cardName: { fontSize: 22, lineHeight: 27, fontWeight: "800", color: ON_PHOTO },
   cardLine: { fontSize: 14, lineHeight: 20, color: ON_PHOTO },
   // The town picked before: a tick on the app's teal fill, in the photo's corner (the website's ticked box).
@@ -592,6 +635,27 @@ const styles = StyleSheet.create({
   tripLine: { fontSize: 14, lineHeight: 20, color: tokens.colors.text2 },
   // The website's accent line: teal here, as nothing on it is a button of its own.
   tripFoot: { marginTop: 6, fontSize: 13, fontWeight: "800", color: tokens.colors.selected },
+  // .q-sofar: a row on the pale surface (the website's warm panel), the photo at its left, dark until it loads.
+  soFar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 14,
+    borderRadius: 16,
+    backgroundColor: tokens.colors.bgSurface,
+  },
+  soFarPhoto: { width: 56, height: 56, borderRadius: 10, backgroundColor: NIGHT },
+  soFarWords: { flex: 1 },
+  soFarLabel: { fontSize: SO_FAR_SIZE, lineHeight: 20, fontWeight: "600", color: tokens.colors.text2 },
+  soFarLine: { fontSize: SO_FAR_SIZE, lineHeight: 20, fontWeight: "800", color: tokens.colors.text },
+  // The parts after the first: see SoFarCard.
+  soFarClip: { overflow: "hidden" },
+  soFarMore: { flexDirection: "row", flexWrap: "wrap" },
+  soFarPart: { flexDirection: "row", flexShrink: 1 },
+  soFarDot: { flexShrink: 0, textAlign: "center" },
+  soFarPartWords: { flexShrink: 1 },
   // .q-brk-card: the photo as a card with a deeper shadow.
   breakLift: { borderRadius: 20, backgroundColor: NIGHT, ...cardLift, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.3, shadowRadius: 20 },
   breakPhoto: { width: "100%", aspectRatio: 3 / 2, borderRadius: 20 },

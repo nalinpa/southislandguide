@@ -11,9 +11,10 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import type { QuizAnswer, QuizState, quizLogic } from "@/lib/tripBuilder/quizFlow";
+import { soFarParts } from "@/lib/tripBuilder/flowWords";
+import type { QuizAnswer, QuizState, QuizStep, quizLogic } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
-import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QuizHead, TownCard, TripCard, fetchAhead } from "./quizParts";
+import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QuizHead, SoFarCard, TownCard, TripCard, fetchAhead } from "./quizParts";
 import { SwipeDeck } from "./SwipeDeck";
 
 type Town = { id: string; name: string; sub: string; out: string; img: string; more?: boolean };
@@ -40,8 +41,6 @@ const site = require("@/lib/tripBuilder/quizLogic") as {
   WHO: Option[];
   AGES: { id: string; label: string }[];
   VIBES: Option[];
-  // A long way in few days: the driving question was skipped (quizFlow sets Happy to drive).
-  longDrive: (start: string | null, end: string | null, days: number | null) => boolean;
   // The first day of the trip as the answers have it ("2027-01-01"): which month's activities are on offer.
   startDateFor: (st: QuizState, today: Date) => string;
   // The swipe cards (the website's deck): the cards on offer, a new deck or one come back to, the yes cards
@@ -125,15 +124,25 @@ export function StartStep({ state, onAnswer, open, onOpen }: StepProps) {
   );
 }
 
+/**
+ * The trip so far, under a question's answers (and over its own button, at the foot): the answers before it, with
+ * the start town's photo. None when nothing before it is answered.
+ */
+function SoFar({ step, state }: { step: QuizStep; state: QuizState }) {
+  const parts = soFarParts(step, state, new Date());
+  return parts.length ? <SoFarCard img={town(state.start)?.img ?? ""} parts={parts} /> : null;
+}
+
 /** Every rough length this start town can do. */
 export function BandStep({ state, onAnswer }: StepProps) {
   const least = site.leastFrom(state.start);
   return (
     <View style={styles.step}>
-      <QuizHead kicker={`From ${town(state.start)?.name}`} title="How long have you got?" />
+      <QuizHead title="How long have you got?" />
       {site.BANDS.filter((b) => b.days >= least).map((b) => (
         <OptionButton key={b.id} label={b.label} hint={b.hint} selected={state.band === b.id} onPress={() => onAnswer({ step: "band", value: b.id })} />
       ))}
+      <SoFar step="band" state={state} />
     </View>
   );
 }
@@ -344,16 +353,13 @@ export function DriveStep({ state, onAnswer }: StepProps) {
 }
 
 export function WhoStep({ state, onAnswer }: StepProps) {
-  // The driving picked over it, or the pace when the driving wasn't asked (a limit they never picked would read oddly).
-  const said = site.longDrive(state.start, state.end, state.days)
-    ? site.PACES.find((p) => p.id === state.pace)?.label
-    : site.DRIVES.find((d) => d.id === state.drive)?.hint;
   return (
     <View style={styles.step}>
-      <QuizHead kicker={said} title="Who’s travelling?" />
+      <QuizHead title="Who’s travelling?" />
       {site.WHO.map((w) => (
         <OptionButton key={w.id} label={w.label} hint={w.hint} selected={state.who === w.id} onPress={() => onAnswer({ step: "who", value: w.id })} />
       ))}
+      <SoFar step="who" state={state} />
     </View>
   );
 }

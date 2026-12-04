@@ -1,0 +1,133 @@
+// The planner's words that the page half of the website's quiz.js says (kiwiguide-site at 63b063b), as the app
+// has them in flowWords.ts. Every case is the website's own, its strings copied as they are, with its dot ("∙",
+// U+2219: test/pagewire.test.js reads the trip so far as its parts joined with " ∙ ") and the no-break space it
+// holds the finish to its arrow with. The website counts from new Date(); here from a fixed day, so its
+// computed strings (the second summer month's dates) are written out for that day.
+import { routeName, soFarParts, tripDates, whenLabel } from "@/lib/tripBuilder/flowWords";
+import { blankQuiz, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
+
+const TODAY = new Date(2026, 10, 27);
+// pagewire.test.js's ANSWERS, CHRIST_QT and CAL, with summer()[1] (the second summer month still to come) for TODAY.
+const ANSWERS = (start: string, end: string, days: number): QuizState => ({
+  ...blankQuiz(),
+  start,
+  end,
+  band: "weekend",
+  days,
+  season: "unsure",
+  month: null,
+  pace: "some",
+  drive: 240,
+  who: "couple",
+  age: "30-44",
+  vibes: ["relax"],
+  into: [],
+  food: true,
+  activities: [],
+  pick: null,
+});
+const CHRIST_QT = () => ANSWERS("christchurch", "queenstown", 4);
+const SUMMER_1 = { month: 0, year: 2027 };
+const CAL = (more: Partial<QuizState>): QuizState => ({ ...CHRIST_QT(), season: "summer", month: SUMMER_1, date: null, ...more });
+// The trip so far as pagewire.test.js's soFar reads it: undefined when there is none.
+const soFar = (step: QuizStep | "dates", state: QuizState) => {
+  const parts = soFarParts(step, state, TODAY);
+  return parts.length ? parts.join(" ∙ ") : undefined;
+};
+
+describe("the trip so far", () => {
+  // pagewire.test.js:5094, "the trip so far, under the answers of every question after the first"
+  it("has only the answers to the steps before it, never on the start, a break, the calendar, the swipe cards or from the account step on", () => {
+    // const d = ymOf(summer()[1]) + "-10", dates = tripDates(d, Z.plusDays(d, 3)), to = "Christchurch → Queenstown"
+    const d = "2027-01-10";
+    const dates = "10–13 Jan 2027";
+    const to = "Christchurch →\u00a0Queenstown";
+    const p = CAL({ date: d });
+    const want: [QuizStep | "dates", string | undefined][] = [
+      ["start", undefined],
+      ["band", "From Christchurch"],
+      ["days", "From Christchurch ∙ A long weekend"],
+      ["finish", "From Christchurch ∙ 4 days"],
+      ["break1", undefined],
+      ["season", to + " ∙ 4 days"],
+      ["month", to + " ∙ 4 days ∙ Summer"],
+      ["dates", undefined], // (the calendar's own line instead: V2 fix 18)
+      ["pace", to + " ∙ " + dates],
+      ["drive", to + " ∙ " + dates],
+      ["who", to + " ∙ " + dates],
+      ["age", to + " ∙ " + dates],
+      ["vibe", to + " ∙ " + dates],
+      ["break2", undefined],
+      ["into", undefined], // (What are you into?: the cards alone, owner 2026-12-04)
+      ["food", to + " ∙ " + dates],
+      // (heard: the website's to + " ∙ " + dates; the app never asks it)
+      ["account", undefined],
+    ];
+    for (const [step, line] of want) expect([step, soFar(step, p)]).toEqual([step, line]);
+    expect(tripDates(d, "2027-01-13")).toBe(dates);
+
+    // Not sure yet: no when at all
+    expect(soFar("pace", CHRIST_QT())).toBe(to + " ∙ 4 days");
+    // signed in: the cards have none
+    expect(soFar("choice", CHRIST_QT())).toBeUndefined();
+  });
+
+  // pagewire.test.js:5272, "a trip that ends where it starts is a loop, never 'and back'"
+  it("calls a trip that ends where it starts a loop", () => {
+    expect(soFar("season", ANSWERS("christchurch", "christchurch", 2))).toBe("Christchurch loop ∙ 2 days");
+  });
+
+  // pagewire.test.js:4236 and 4250 (C-3): How active?'s trip so far has the date picked, not the month chosen
+  it("has the dates picked on How active?, else the days and the month", () => {
+    // july = summer()[1].year + "-07-20", jan = ymOf(summer()[1]) + "-10"
+    expect(soFar("pace", CAL({ date: "2027-07-20" }))).toBe("Christchurch →\u00a0Queenstown ∙ 20–23 Jul 2027");
+    expect(soFar("pace", CAL({ date: "2027-01-10" }))).toBe("Christchurch →\u00a0Queenstown ∙ 10–13 Jan 2027");
+    // I don't know my dates yet: the month, as before
+    expect(soFar("pace", CAL({ date: "unsure" }))).toBe("Christchurch →\u00a0Queenstown ∙ 4 days ∙ January 2027");
+    // (from the rule, whenOf: a date gone by is no date, so the month again)
+    expect(soFar("pace", CAL({ date: "2020-02-02" }))).toBe("Christchurch →\u00a0Queenstown ∙ 4 days ∙ January 2027");
+  });
+
+  // pagewire.test.js:4127, 4259 and 4320: none on the calendar, a date picked or not, a loop or not
+  it("has none on the calendar", () => {
+    expect(soFar("dates", CAL({ date: "2027-01-10" }))).toBeUndefined();
+    expect(soFar("dates", CAL({}))).toBeUndefined();
+    expect(soFar("dates", { ...CAL({}), end: "christchurch", days: 2 })).toBeUndefined();
+  });
+});
+
+describe("the trip's dates", () => {
+  // account.test.js:139-142
+  it("says them as account.js's tripDates does", () => {
+    expect(tripDates("2027-03-01", "2027-03-10")).toBe("1–10 Mar 2027");
+    expect(tripDates("2027-02-28", "2027-03-03")).toBe("28 Feb – 3 Mar 2027");
+    expect(tripDates("2026-12-30", "2027-01-02")).toBe("30 Dec 2026 – 2 Jan 2027");
+    expect(tripDates("x", "y")).toBe("");
+  });
+
+  // calendar.test.js:208-210, a trip's last day from its first (tripRange)
+  it("runs from a trip's first day to its last", () => {
+    const last = (first: string, days: number) => whenLabel({ ...CAL({}), date: first }, days, TODAY);
+    expect(last("2027-02-14", 10)).toBe("14–23 Feb 2027");
+    expect(last("2027-02-27", 4)).toBe("27 Feb – 2 Mar 2027");
+    expect(last("2027-12-22", 21)).toBe("22 Dec 2027 – 11 Jan 2028");
+  });
+});
+
+// quiz.js whenLabel: the dates when a day was picked, else the month chosen, else the season; "" when not sure
+describe("when they're going", () => {
+  it("is the dates, else the month, else the season, else nothing", () => {
+    expect(whenLabel(CAL({ date: "2027-01-10" }), 4, TODAY)).toBe("10–13 Jan 2027");
+    expect(whenLabel(CAL({ date: "unsure" }), 4, TODAY)).toBe("January 2027");
+    expect(whenLabel(CAL({ month: null, date: "unsure" }), 4, TODAY)).toBe("Summer");
+    expect(whenLabel(CHRIST_QT(), 4, TODAY)).toBe("");
+  });
+});
+
+// quiz.js soFar's first part once the finish is in: the finish held to its arrow by a no-break space
+describe("where it goes", () => {
+  it("is a loop, or the start to the finish", () => {
+    expect(routeName("christchurch", "christchurch")).toBe("Christchurch loop");
+    expect(routeName("christchurch", "queenstown")).toBe("Christchurch →\u00a0Queenstown");
+  });
+});

@@ -446,7 +446,7 @@ it("walks on through pace, driving, who, age, the vibe, the second photo break, 
 
   await tap(view, "Some");
   expect(view.getByText("Who’s travelling?")).toBeTruthy();
-  expect(view.getByText("Up to 4 hours a day")).toBeTruthy();
+  expect(view.getByTestId("so-far").props.accessibilityLabel).toBe(`Your trip so far. Queenstown loop, 7 days, ${MONTH}`);
   expect(progress(view)).toBe(SITE_PROGRESS.who);
 
   await tap(view, "Couple");
@@ -552,7 +552,7 @@ describe("a long way in few days", () => {
     { step: "season", value: "unsure" },
   ];
 
-  it("goes from the pace straight to who, with the pace over that question, and Back comes straight back", async () => {
+  it("goes from the pace straight to who, with the trip so far under that question, and Back comes straight back", async () => {
     expect(through(far).step).toBe("pace");
     await AsyncStorage.setItem(KEY, JSON.stringify(through(far)));
     const view = await open("How active?");
@@ -561,7 +561,7 @@ describe("a long way in few days", () => {
 
     expect(view.getByText("Who’s travelling?")).toBeTruthy();
     expect(view.queryByText("How much driving?")).toBeNull();
-    expect(view.getByText("Easy")).toBeTruthy();
+    expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Christchurch →\u00a0Picton, 2 days");
     expect(progress(view)).toBe(SITE_PROGRESS.who);
     await waitFor(async () => expect((await saved()).state.drive).toBe(360));
 

@@ -457,10 +457,11 @@ describe("Where does your trip finish?", () => {
 describe("the first photo break", () => {
   const state = st({ start: "dunedin", band: "week", days: 7, end: "dunedin" });
 
-  it("shows the start town's photo, its days and the owner's line about it", async () => {
+  // The website's words until Task 7 redraws it: its break line has no photo of its own now, so the town's is used.
+  it("shows the start town's photo, Your trip so far and the owner's line about the town", async () => {
     const view = await render(<BreakStep state={state} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Dunedin, 7 days.")).toBeTruthy();
+    expect(view.getByText("Your trip so far")).toBeTruthy();
     expect(view.getByText(town("dunedin").fact)).toBeTruthy();
     expect(photos(view)).toEqual([town("dunedin").img]);
   });
@@ -550,7 +551,7 @@ describe("a question's heading", () => {
   it.each([
     ["Where do you start?", <StartStep key="s" state={st()} onAnswer={onAnswer} />],
     ["How long have you got?", <BandStep key="b" state={st({ start: "picton" })} onAnswer={onAnswer} />],
-    ["Dunedin, 7 days.", <BreakStep key="k" state={st({ start: "dunedin", band: "week", days: 7, end: "dunedin" })} onAnswer={onAnswer} />],
+    ["Your trip so far", <BreakStep key="k" state={st({ start: "dunedin", band: "week", days: 7, end: "dunedin" })} onAnswer={onAnswer} />],
   ])("takes the screen reader's focus when it shows: %s", async (title, step) => {
     const view = await render(step);
 

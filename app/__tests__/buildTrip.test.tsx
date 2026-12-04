@@ -209,7 +209,7 @@ const BREAK2 = "Over 500 places on the island. Picking the ones that fit you.";
 
 // The trips. One fits a week from Queenstown and back, built for the answers, with nowhere for wine on its way:
 // a card of its own.
-const WEEK = { key: "built-queenstown-7-loop", label: "South Island in 7 Days" };
+const WEEK = { key: "built-queenstown-7-loop", label: "7 Days: Te Anau, Aoraki / Mount Cook and Wānaka" };
 // Two fit the same answers with a long weekend's four days, so there are cards: one of the app's suggested trips,
 // and one built for the answers.
 const SHORT: QuizAnswer[] = ANSWERS.map((a) => (a.step === "band" ? { step: "band", value: "weekend" } : a.step === "days" ? { step: "days", value: 4 } : a));
@@ -225,7 +225,7 @@ const CHCH: QuizAnswer[] = SHORT.map((a) =>
 );
 const short = (n: number) => through(SHORT.slice(0, n));
 const CHECKED = { key: "queenstown-and-wanaka-in-four-days", label: "Queenstown and Wānaka in Four Days" };
-const BUILT = { key: "built-queenstown-4-loop", label: "South Island in 4 Days" };
+const BUILT = { key: "built-queenstown-4-loop", label: "4 Days: Arrowtown, Wānaka and Central Otago" };
 // The quiz with a trip picked: in 1.7, its taste on screen.
 const picked = (quiz: Quiz, pick: string): Quiz => ({ state: { ...quiz.state, pick }, step: "choice" });
 const WAITING = "Picking the places that fit you…";
@@ -415,7 +415,7 @@ it("walks start, length, days, finish, the photo break, season and month in the 
   expect(progress(view)).toBe(SITE_PROGRESS.finish);
 
   await tap(view, "Finish back in Queenstown");
-  expect(view.getByText("Queenstown, 7 days.")).toBeTruthy();
+  expect(view.getByText("Your trip so far")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.break1);
 
   await tap(view, "Next");
@@ -696,7 +696,7 @@ describe("Back", () => {
     expect(view.getByText("Which NZ season are you picking?")).toBeTruthy();
     await back();
     expect(view.getByText("Where does your trip finish?")).toBeTruthy();
-    expect(view.queryByText("Queenstown, 7 days.")).toBeNull();
+    expect(view.queryByText("Your trip so far")).toBeNull();
     await back();
     expect(view.getByText("How many days?")).toBeTruthy();
     expect(view.getByTestId("days-count").props.accessibilityLabel).toBe("4 days");
@@ -711,7 +711,7 @@ describe("Back", () => {
   });
 
   it("goes from the first photo break to the finish", async () => {
-    const view = await from(4, "Queenstown, 7 days.");
+    const view = await from(4, "Your trip so far");
 
     await fireEvent.press(view.getByLabelText("Back"));
 
@@ -798,7 +798,7 @@ describe("a quiz left part way", () => {
     [1, "How long have you got?"],
     [2, "How many days?"],
     [3, "Where does your trip finish?"],
-    [4, "Queenstown, 7 days."],
+    [4, "Your trip so far"],
     [5, "Which NZ season are you picking?"],
     [6, "Which month?"],
     [7, "How active?"],
@@ -3308,7 +3308,7 @@ const EVERY_STEP: [string, () => Quiz, string][] = [
   ["band", () => after(1), "How long have you got?"],
   ["days", () => after(2), "How many days?"],
   ["finish", () => after(3), "Where does your trip finish?"],
-  ["break1", () => after(4), "Queenstown, 7 days."],
+  ["break1", () => after(4), "Your trip so far"],
   ["season", () => after(5), "Which NZ season are you picking?"],
   ["month", () => after(6), "Which month?"],
   ["pace", () => after(7), "How active?"],

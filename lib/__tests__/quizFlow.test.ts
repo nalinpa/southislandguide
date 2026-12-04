@@ -50,20 +50,20 @@ const PICKED = after(ANSWERS);
 
 describe("the app's steps", () => {
   // A step added on the website fails here, so its rule gets written before it reaches a phone.
-  it("are the website's in its order, less the three the app doesn't show", () => {
+  it("are the website's in its order, less the three the app doesn't show and the calendar (Task 8 draws it)", () => {
     expect(QUIZ_STEPS).toEqual([
       "start", "band", "days", "finish", "break1", "season", "month", "pace", "drive",
       "who", "age", "vibe", "break2", "into", "food", "account", "choice",
     ]);
     // the trip, read-only before it is saved: in the app a picked trip is saved and opens in Trips
-    expect(site.STEPS.filter((s: string) => !(QUIZ_STEPS as string[]).includes(s))).toEqual(["heard", "reveal", "done"]);
+    expect(site.STEPS.filter((s: string) => !(QUIZ_STEPS as string[]).includes(s))).toEqual(["dates", "heard", "reveal", "done"]);
   });
 });
 
 describe("a blank quiz", () => {
   it("has the website's answers, all empty, with how they heard of the app skipped", () => {
     expect(blankQuiz()).toEqual({
-      start: null, end: null, band: null, days: null, season: null, month: null, pace: null, drive: null,
+      start: null, end: null, band: null, days: null, season: null, month: null, date: null, pace: null, drive: null,
       who: null, age: null, vibes: null, into: null, food: null, activities: null, heard: "skip", pick: null,
     });
   });
@@ -88,7 +88,7 @@ describe("an answer", () => {
     const { state } = after(ANSWERS);
     expect(state).toEqual({
       start: "queenstown", end: "queenstown", band: "week", days: 7, season: "summer", month: { month: 0, year: 2027 },
-      pace: "some", drive: 240, who: "couple", age: "30-44", vibes: ["nature"], into: ["Scenic", "Walks"],
+      date: "unsure", pace: "some", drive: 240, who: "couple", age: "30-44", vibes: ["nature"], into: ["Scenic", "Walks"],
       food: true, activities: ["hot-pools"], heard: "skip", pick: "trip-a",
     });
     expect(site.answersFor(state)).toEqual({
@@ -122,9 +122,19 @@ describe("an answer changed", () => {
     expect(answerQuiz(toPicton, { step: "days", value: 6 }).state).toMatchObject({ days: 6, end: "picton" });
   });
 
-  it("a season clears the month, even the same season again", () => {
-    expect(done({ step: "season", value: "winter" }).state).toMatchObject({ season: "winter", month: null });
-    expect(done({ step: "season", value: "summer" }).state.month).toBeNull();
+  // The website's clicks: the date goes with its season or month.
+  it("another season clears the month and the date; the same one keeps them", () => {
+    expect(done({ step: "season", value: "winter" })).toMatchObject({ step: "month", state: { season: "winter", month: null, date: null } });
+    expect(done({ step: "season", value: "unsure" }).state).toMatchObject({ season: "unsure", month: null, date: null });
+    expect(done({ step: "season", value: "summer" })).toMatchObject({ step: "month", state: { month: { month: 0, year: 2027 }, date: "unsure" } });
+  });
+
+  it("another month clears the date; the same one keeps it", () => {
+    const dated = { ...after(ANSWERS).state, date: "2027-01-10" };
+    expect(answerQuiz(dated, { step: "month", value: { month: 0, year: 2027 } }).state.date).toBe("2027-01-10");
+    // cleared, then the calendar's stand-in
+    expect(answerQuiz(dated, { step: "month", value: { month: 1, year: 2027 } }).state.date).toBe("unsure");
+    expect(answerQuiz(dated, { step: "month", value: null }).state.date).toBe("unsure");
   });
 
   // The trips are built from these, so the trip picked before may be gone.
@@ -156,6 +166,13 @@ describe("an answer changed", () => {
 describe("a step skipped", () => {
   it("Not sure yet for the season: no month is asked", () => {
     expect(done({ step: "season", value: "unsure" })).toMatchObject({ step: "pace", state: { season: "unsure", month: null } });
+  });
+
+  // Until the app draws the calendar (Task 8): a month answered, or Not sure which month, is "I don't know my dates yet".
+  it("the calendar, not drawn yet: a month answered takes no date and goes on to How active?", () => {
+    const st = after(ANSWERS.slice(0, 6)).state;
+    expect(answerQuiz(st, { step: "month", value: { month: 0, year: 2027 } })).toMatchObject({ step: "pace", state: { date: "unsure" } });
+    expect(answerQuiz(st, { step: "month", value: null })).toMatchObject({ step: "pace", state: { month: null, date: "unsure" } });
   });
 
   // Christchurch to Picton in 2 days is over 2 hours' driving a day (the copied LONG_DRIVES); in 3 it isn't.
@@ -309,6 +326,36 @@ describe("a saved quiz opened again", () => {
     const at = resumeQuiz(after(ANSWERS), new Date(2027, 2, 1));
     expect(at.step).toBe("pace");
     expect(at.state).toMatchObject({ season: "summer", month: null, pace: null });
+  });
+
+  // Saved before the calendar came in: no date at all.
+  it("from before the calendar opens where it was left, the date not known yet", () => {
+    const { date, ...old } = after(ANSWERS.slice(0, 8)).state;
+    expect(date).toBe("unsure");
+    expect(resumeQuiz({ state: old, step: "drive" }, TODAY)).toEqual(after(ANSWERS.slice(0, 8)));
+    const { date: _d, ...oldPicked } = PICKED.state;
+    expect(resumeQuiz({ state: oldPicked, step: "choice" }, TODAY)).toEqual(PICKED);
+    // left on the month: opens on it, as before (its answer brings the date)
+    const { date: _m, ...onMonth } = after(ANSWERS.slice(0, 6)).state;
+    expect(resumeQuiz({ state: onMonth, step: "month" }, TODAY)).toEqual(after(ANSWERS.slice(0, 6)));
+    // Not sure yet has no date
+    const unsure = done({ step: "season", value: "unsure" }, { step: "pace", value: "some" });
+    const { date: _u, ...oldUnsure } = unsure.state;
+    expect(resumeQuiz({ state: oldUnsure, step: unsure.step }, TODAY)).toEqual(unsure);
+  });
+
+  // ...and its month gone by: the month goes, the answers after it stay (the copied cleanState).
+  it("from before the calendar, with a month that has passed, keeps the answers after it", () => {
+    const { date: _d, ...old } = after(ANSWERS.slice(0, 8)).state;
+    expect(resumeQuiz({ state: old, step: "drive" }, new Date(2027, 2, 1))).toEqual({
+      state: { ...after(ANSWERS.slice(0, 8)).state, month: null },
+      step: "drive",
+    });
+  });
+
+  it("never opens on the calendar, which the app doesn't draw yet", () => {
+    const { date: _d, ...old } = PICKED.state;
+    for (const step of QUIZ_STEPS) expect(resumeQuiz({ state: old, step }, TODAY).step).toBe(step);
   });
 
   it("no month step for a season of Not sure yet", () => {

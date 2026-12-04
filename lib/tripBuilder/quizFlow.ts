@@ -2,7 +2,7 @@
 // The rules are the website's: the page half of kiwiguide-site public/plan/quiz.js (its click handler, prevStep
 // and render), which the copy leaves out, ported here over the copied logic (quizLogic.js). The copied
 // functions count steps by their place in the website's list; this file names them.
-import type { BuilderAnswers } from "./index";
+import type { BuilderAnswers, BuiltTrip } from "./index";
 
 /** The answers so far, in the website's shape (quizLogic.js blankState), so its functions take it as it is. */
 export type QuizState = {
@@ -17,6 +17,8 @@ export type QuizState = {
   season: string | null;
   /** Left empty for "Not sure which month". The month counts from 0. */
   month: { month: number; year: number } | null;
+  /** The trip's first day ("2027-01-10"), or "unsure" ("I don't know my dates yet"). None with a season of Not sure yet. */
+  date: string | null;
   pace: BuilderAnswers["pace"] | null;
   drive: BuilderAnswers["drive"] | null;
   who: string | null;
@@ -43,7 +45,34 @@ const site = require("./quizLogic") as {
   minDays: (start: string | null, end: string) => number;
   leastFrom: (start: string | null) => number;
   longDrive: (start: string | null, end: string | null, days: number | null) => boolean;
+  // When the trip is: the date picked while it's still to come, and the month, year and season it is in (null: not sure).
+  pickedDate: (st: QuizState, today: Date) => string | null;
+  whenOf: (st: QuizState, today: Date) => { month: number | null; year: number | null; season: string; date: string | null } | null;
+  // "Why this trip?": up to four rows, each the answer (said) and what the trip does with it. look: a place by its id.
+  whyBoxes: (
+    t: Pick<BuiltTrip, "kind" | "days" | "missing">,
+    st: QuizState,
+    look: (id: string) => { category: string[]; activities: string[] },
+  ) => { label: "Pace" | "Driving" | "Interests" | "Food"; said: string; line: string }[];
+  // The paywall's photos, up to three: the card's (first), then two of the days' own.
+  heroPhotos: (t: { days: { items: { thumb?: string | null }[] }[] }, first: string | null) => string[];
+  // The photo breaks' words; break 1's photo is the start town's (TOWNS), break 2's is its own.
+  breakLine: {
+    (n: 1, st: QuizState): { line: string; head: string; body: string; next: string };
+    (n: 2, st: QuizState): { line: string; head: string; body: string; next: string; img: string; credit: string };
+  };
+  // The calendar: days "YYYY-MM-DD", months "YYYY-MM".
+  firstPick: (today: Date) => string;
+  calOpens: (st: QuizState, today: Date) => string;
+  monthGrid: (ym: string) => string[][];
+  tripRange: (first: string, days: number) => { first: string; last: string };
+  dayIn: (d: string, first: string | null, days: number) => "first" | "in" | "last" | "";
+  calMonths: (view: string, first: string | null, days: number) => string[];
+  viewFor: (view: string, first: string, days: number) => string;
+  dayName: (d: string) => string;
 };
+/** The copied quiz logic, typed, for the screens. */
+export { site as quizLogic };
 
 /** One answer, named by the step that asks it. */
 export type QuizAnswer =
@@ -73,8 +102,9 @@ export type Quiz = { state: QuizState; step: QuizStep };
 
 // "heard": not asked in the app. "reveal": the trip, read-only until saved; in the app a picked trip is saved
 // and opens in Trips (owner, 2026-11-27: "save on pick"). "done": the website's "now get the app" screen.
-const WEB_ONLY = ["heard", "reveal", "done"];
-/** The website's steps in its order, less the three the app doesn't show. */
+// ponytail: the calendar's stand-in; Task 8 takes it out ("dates": not drawn yet, so never a step here)
+const WEB_ONLY = ["heard", "reveal", "done", "dates"];
+/** The website's steps in its order, less the three the app doesn't show and the calendar. */
 export const QUIZ_STEPS = site.STEPS.filter((s) => !WEB_ONLY.includes(s)) as QuizStep[];
 
 export function blankQuiz(): QuizState {
@@ -105,11 +135,18 @@ export function answerQuiz(st: QuizState, a: QuizAnswer): Quiz {
       return { state: { ...st, end: a.value, pick: null }, step: "break1" };
     case "break1":
       return { state: { ...st }, step: "season" };
-    case "season":
-      // a month picked for the season before goes; "Not sure yet" has no month to ask
-      return { state: { ...st, season: a.value, month: null, pick: null }, step: a.value === "unsure" ? "pace" : "month" };
-    case "month":
-      return { state: { ...st, month: a.value, pick: null }, step: "pace" };
+    case "season": {
+      // another season clears the month and the date, the same one keeps them; "Not sure yet" has no month to ask
+      const same = a.value === st.season;
+      const state = { ...st, season: a.value, month: same ? st.month : null, date: same ? st.date : null, pick: null };
+      return { state, step: a.value === "unsure" ? "pace" : "month" };
+    }
+    case "month": {
+      // another month clears the date, the same one keeps it
+      const same = a.value?.month === st.month?.month && a.value?.year === st.month?.year;
+      // ponytail: the calendar's stand-in; Task 8 takes it out (no date picked: "I don't know my dates yet", on to pace)
+      return { state: { ...st, month: a.value, date: (same ? st.date : null) ?? "unsure", pick: null }, step: "pace" };
+    }
     case "pace": {
       // A long way in few days: the driving isn't asked, it is Happy to drive (owner, 2026-11-24).
       const far = site.longDrive(st.start, st.end, st.days);
@@ -147,11 +184,9 @@ export function answerQuiz(st: QuizState, a: QuizAnswer): Quiz {
  * signedIn: whether someone is signed in. From the trip cards, Back goes past the account step for them.
  */
 export function backQuiz(st: QuizState, step: QuizStep, signedIn = false): QuizStep {
-  // "Not sure yet" skipped the month on the way in.
-  if (step === "pace") return st.season && st.season !== "unsure" ? "month" : "season";
-  // The copied rule (never onto a photo break, nor the driving question a long, short trip skipped), stepped again
-  // past the steps the app doesn't show, and past the account step for someone signed in: it would only send them
-  // on again (the website's prevStep).
+  // The copied rule (never onto a photo break, nor the driving question a long, short trip skipped, nor the calendar
+  // after Not sure yet), stepped again past the steps the app doesn't show, and past the account step for someone
+  // signed in: it would only send them on again (the website's prevStep).
   const skip = signedIn ? [...WEB_ONLY, "account"] : WEB_ONLY;
   let at = site.backStep(site.STEPS.indexOf(step), st);
   while (skip.includes(site.STEPS[at])) at = site.backStep(at, st);
@@ -187,5 +222,9 @@ export function resumeQuiz(saved: unknown, today: Date): Quiz {
   const left = was.step === "reveal" ? "choice" : was.step;
   // A step that isn't one of the app's: the first question, as the website does with an address it can't read.
   const step = QUIZ_STEPS.includes(left as QuizStep) ? (left as QuizStep) : "start";
-  return { state, step: site.STEPS[site.firstOpenStep(state, site.STEPS.indexOf(step))] as QuizStep };
+  const at = () => site.STEPS[site.firstOpenStep(state, site.STEPS.indexOf(step))];
+  // ponytail: the calendar's stand-in; Task 8 takes it out (a season with no date, as saved before the calendar, would open
+  // on it: "I don't know my dates yet")
+  if (at() === "dates") state.date = "unsure";
+  return { state, step: at() as QuizStep };
 }

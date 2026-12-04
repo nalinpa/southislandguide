@@ -11,7 +11,7 @@ import { AppButton } from "@/lib/uiKit";
 import { tokens } from "@/lib/ui/tokens";
 import { areaName } from "@/lib/areas";
 import type { BuilderAnswers } from "@/lib/tripBuilder";
-import type { QuizAnswer, QuizState } from "@/lib/tripBuilder/quizFlow";
+import type { QuizAnswer, QuizState, quizLogic } from "@/lib/tripBuilder/quizFlow";
 import type { QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import { BreakPhoto, DaysSlider, OptionButton, PhotoBreak, QUIZ_BUTTON, QuizHead, TownCard, TripCard, fetchAhead } from "./quizParts";
 import { SwipeDeck } from "./SwipeDeck";
@@ -50,8 +50,8 @@ const site = require("@/lib/tripBuilder/quizLogic") as {
   deckStart: (ids: string[], picked: string[] | null) => { idx: number; yes: string[] };
   deckYes: (cards: SiteCard[], st: QuizState) => string[] | null;
   deckAnswer: (deck: Deck, cards: SiteCard[], yes: boolean, st: QuizState) => { deck: Deck | null; st: QuizState };
-  // 1: the start town's photo, with a head and a body. 2: the website's photo for the vibe, with its credit.
-  breakLine: (n: 1 | 2, st: QuizState) => { line: string; head?: string; body?: string; img: string; credit: string };
+  // 1: a head and the town's line (its photo is the town's own). 2: the website's photo for the vibe, with its credit.
+  breakLine: typeof quizLogic.breakLine;
   // A photo for each trip's card: one of its own places', never one an earlier card has. "": the trip has none.
   tripPhotos: (trips: QuizTrip[]) => string[];
 };
@@ -266,13 +266,13 @@ export function FinishStep({ state, onAnswer, open, onOpen }: StepProps) {
   );
 }
 
-/** The first photo break: the start town's photo, "<Town>, <N> days." and the owner's line about the town. */
+/** The first photo break: the start town's photo, "Your trip so far" and the owner's line about the town. */
 export function BreakStep({ state, onAnswer }: StepProps) {
   const b = site.breakLine(1, state);
   return (
     <View style={[styles.step, styles.breakStep]}>
-      <BreakPhoto uri={b.img} />
-      <QuizHead small title={b.head ?? b.line} lead={b.body} />
+      <BreakPhoto uri={town(state.start)?.img ?? ""} />
+      <QuizHead small title={b.head} lead={b.body} />
       <View style={styles.foot}>
         <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={() => onAnswer({ step: "break1" })}>
           Next

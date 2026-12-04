@@ -98,7 +98,7 @@ export function StartStep({ state, onAnswer, open, onOpen }: StepProps) {
   const asked = useRef(false);
   return (
     <View style={styles.step}>
-      <QuizHead kicker="Plan your South Island trip in a minute" title="Where do you start?" />
+      <QuizHead quiet kicker="Plan your South Island trip in a minute" title="Where do you start?" />
       {site.TOWNS.filter((t) => all || !t.more).map((t) => (
         <TownCard
           key={t.id}
@@ -154,7 +154,7 @@ export function DaysStep({ state, onAnswer }: StepProps) {
   };
   return (
     <View style={styles.step}>
-      <QuizHead kicker={band?.label} title="How many days?" lead={`Pick anything from ${least} to 21.`} />
+      <QuizHead title="How many days?" lead={`Pick anything from ${least} to 21.`} />
       <View style={styles.stepper}>
         <TouchableOpacity
           style={[styles.stepBtn, n <= least && styles.stepBtnOff]}

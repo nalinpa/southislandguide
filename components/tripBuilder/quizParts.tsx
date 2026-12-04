@@ -114,6 +114,8 @@ type QuizHeaderProps = {
   progress: number;
   onBack?: () => void;
   onClose: () => void;
+  /** Leave the bar out (the trip page's header is Back and Close alone). */
+  hideBar?: boolean;
   /** Over the second break's photo (PhotoBreak): see-through buttons with white marks, and a pale line for the bar. */
   onPhoto?: boolean;
 };
@@ -122,11 +124,11 @@ type QuizHeaderProps = {
  * The quiz's top row: a round Back (left out on the first question), the bar, and a round Close where the
  * website has its name. No title.
  */
-export function QuizHeader({ progress, onBack, onClose, onPhoto }: QuizHeaderProps) {
+export function QuizHeader({ progress, onBack, onClose, hideBar, onPhoto }: QuizHeaderProps) {
   return (
     <View style={styles.header}>
       {onBack ? <RoundButton icon={ChevronLeft} label="Back" onPress={onBack} onPhoto={onPhoto} /> : null}
-      <ProgressBar now={progress} onPhoto={onPhoto} />
+      {hideBar ? <View style={styles.barGap} /> : <ProgressBar now={progress} onPhoto={onPhoto} />}
       <RoundButton icon={X} label="Close" onPress={onClose} onPhoto={onPhoto} />
     </View>
   );
@@ -138,6 +140,8 @@ type QuizHeadProps = {
   lead?: string;
   /** A line in the kicker's quiet words under the question, where the website puts it there (the swipe cards' count). */
   under?: ReactNode;
+  /** The small line a step quieter than the question (the website's start question). */
+  quiet?: boolean;
   /** The photo breaks' smaller line. */
   small?: boolean;
   /** White, over the second break's photo. */
@@ -145,7 +149,7 @@ type QuizHeadProps = {
 };
 
 /** A question's head: the small line over it, the question, and a line under it. */
-export function QuizHead({ kicker, title, lead, under, small, onPhoto }: QuizHeadProps) {
+export function QuizHead({ kicker, quiet, title, lead, under, small, onPhoto }: QuizHeadProps) {
   const heading = useRef<TextInstance>(null);
   // A new question: a screen reader starts at it, as the website moves focus to each new heading.
   useEffect(() => {
@@ -153,7 +157,7 @@ export function QuizHead({ kicker, title, lead, under, small, onPhoto }: QuizHea
   }, []);
   return (
     <View style={styles.head}>
-      {kicker ? <Text style={styles.kicker}>{kicker}</Text> : null}
+      {kicker ? <Text style={[styles.kicker, quiet && styles.kickerQuiet]}>{kicker}</Text> : null}
       <Text ref={heading} accessibilityRole="header" style={[styles.title, small && styles.titleSmall, onPhoto && styles.titleOnPhoto]}>
         {title}
       </Text>
@@ -215,6 +219,9 @@ export function OptionButton({ label, hint, selected = false, box, onPress }: Op
   );
 }
 
+// Where the fade reaches full strength: the top of the words, 64 down a card's words (its padding), as a share of them.
+const fadeEnd = (height: number) => (height > 64 ? 64 / height : 1);
+
 type TownCardProps = {
   img: string;
   title: string;
@@ -232,6 +239,7 @@ type TownCardProps = {
 export function TownCard({ img, title, line, selected = false, home, focus, onPress }: TownCardProps) {
   const { share, onWords } = useShare(300);
   const button = useRef<ViewInstance>(null);
+  const [fadeAt, setFadeAt] = useState(0);
   useEffect(() => {
     if (focus && button.current) AccessibilityInfo.sendAccessibilityEvent(button.current, "focus");
   }, [focus]);
@@ -250,7 +258,17 @@ export function TownCard({ img, title, line, selected = false, home, focus, onPr
       >
         <Image testID="town-photo" source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} accessible={false} />
         {/* In the card's own flow, not laid over it, so a card is never shorter than its words. */}
-        <LinearGradient colors={[`${NIGHT}00`, `${NIGHT}E6`, `${NIGHT}E6`]} locations={[0, 0.4, 1]} style={styles.cardWords} onLayout={onWords}>
+        {/* The website's fade (V2 fix 20): clear to 62% of the scrim at the words' top (the 64 of padding), no darker. */}
+        <LinearGradient
+          testID="town-fade"
+          colors={[`${NIGHT}00`, `${NIGHT}9E`]}
+          locations={[0, fadeEnd(fadeAt)]}
+          style={styles.cardWords}
+          onLayout={(e) => {
+            setFadeAt(e.nativeEvent.layout.height);
+            onWords(e);
+          }}
+        >
           <Text style={styles.cardName}>{title}</Text>
           <Text style={styles.cardLine}>{line}</Text>
         </LinearGradient>
@@ -466,6 +484,8 @@ const styles = StyleSheet.create({
   // .q-kicker and the quiz's h1 (28, semibold, tight), at the website's sizes: not in the app's type scale.
   head: { gap: 8, marginBottom: 8 },
   kicker: { fontSize: 15, fontWeight: "600", color: tokens.colors.text2 },
+  kickerQuiet: { fontWeight: "400" },
+  barGap: { flex: 1 },
   title: { fontSize: 28, lineHeight: 33, fontWeight: "600", letterSpacing: -0.7, color: tokens.colors.text },
   lead: { fontSize: 17, lineHeight: 24, fontWeight: "600", color: tokens.colors.text },
   // The photo break's line (.q-brk-line) and the town's line under it (.q-brk-body).

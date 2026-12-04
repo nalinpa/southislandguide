@@ -310,6 +310,14 @@ describe("with trips", () => {
     expect(view.getByText("Christchurch Trip t2")).toBeTruthy();
   });
 
+  it("lets a long route-named trip title take two lines", async () => {
+    const long = "21 Days: Queenstown, Milford Sound and Aoraki / Mount Cook";
+    mockTrips.itineraries = [makeTrip("t1", { title: long }), makeTrip("t2")];
+    const view = await render(<ItineraryListPage />);
+
+    expect(view.getByText(long).props.numberOfLines).toBe(2);
+  });
+
   it("shows each trip's dates and length", async () => {
     mockTrips.itineraries = [makeTrip("t1"), makeTrip("t2")];
     const view = await render(<ItineraryListPage />);

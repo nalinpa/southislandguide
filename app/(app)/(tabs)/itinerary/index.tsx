@@ -225,7 +225,7 @@ export default function ItineraryListPage() {
               <Calendar size={22} color={tokens.colors.selected} />
             </View>
             <View style={styles.tripCardInner}>
-              <AppText style={styles.tripCardTitle} numberOfLines={1}>
+              <AppText style={styles.tripCardTitle} numberOfLines={2}>
                 {itin.title}
               </AppText>
               <AppText style={styles.tripCardMeta}>

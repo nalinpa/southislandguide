@@ -18,6 +18,7 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
+import { QuizHeader } from "@/components/tripBuilder/quizParts";
 import { BandStep, BreakStep, DaysStep, FinishStep, MonthStep, SeasonStep, StartStep } from "@/components/tripBuilder/QuizSteps";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { tokens } from "@/lib/ui/tokens";
@@ -109,6 +110,31 @@ describe("Where do you start?", () => {
     expect(view.getAllByTestId("town-picked")).toHaveLength(1);
   });
 
+  // The website's small line (V2 fix 21) is a step quieter than the question: regular, not semibold.
+  it("sets the small line over the question lighter than the question", async () => {
+    const view = await render(<StartStep state={st()} onAnswer={onAnswer} />);
+    expect(view.getByText("Plan your South Island trip in a minute")).toHaveStyle({ fontWeight: "400" });
+    expect(view.getByText("Where do you start?")).toHaveStyle({ fontWeight: "600" });
+  });
+
+  // V2 fix 20: clear 40 above the name to the scrim's full strength at its top (62%), and no darker. White on
+  // that stop must read over a black photo and over a white one (WCAG, sRGB as it is blended).
+  it("fades from clear to one steady scrim, white words readable over the darkest and lightest photo", async () => {
+    const view = await render(<StartStep state={st()} onAnswer={onAnswer} />);
+    const fade = view.getAllByTestId("town-fade")[0].props;
+    expect(fade.colors).toEqual([`${tokens.colors.scrim}00`, `${tokens.colors.scrim}9E`]);
+
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const scrim = [1, 3, 5].map((i) => parseInt(tokens.colors.scrim.slice(i, i + 2), 16));
+    for (const photo of [0, 255]) {
+      const under = scrim.map((c) => c * 0.62 + photo * 0.38);
+      expect(1.05 / (lum(under) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("has no loop ring: that is the finish's", async () => {
     const view = await render(<StartStep state={st({ start: "queenstown" })} onAnswer={onAnswer} />);
     expect(view.queryByTestId("town-home-ring")).toBeNull();
@@ -153,7 +179,8 @@ describe("How many days?", () => {
   it("opens on the rough length's number, between the fewest for the start town and 21", async () => {
     const view = await render(<DaysStep state={week} onAnswer={onAnswer} />);
 
-    expect(view.getByText("About a week")).toBeTruthy();
+    // no small line over the question: the website's days step has none
+    expect(view.queryByText("About a week")).toBeNull();
     expect(view.getByText("How many days?")).toBeTruthy();
     expect(view.getByText(`Pick anything from ${least} to 21.`)).toBeTruthy();
     expect(count(view)).toBe("7 days");
@@ -611,5 +638,15 @@ describe("the towns Somewhere else? shows", () => {
     await render(<FinishStep state={st({ start: "queenstown", band: "long", days: 21, end: "nelson" })} onAnswer={onAnswer} />);
     expect(focus).toHaveBeenCalledTimes(1);
     expect(focused()).toBe("Where does your trip finish?");
+  });
+});
+
+describe("QuizHeader hideBar", () => {
+  it("leaves the bar out for the trip page, keeping Back and Close", async () => {
+    const shown = await render(<QuizHeader progress={40} onBack={() => {}} onClose={() => {}} />);
+    expect(shown.getByRole("progressbar")).toBeTruthy();
+    const hidden = await render(<QuizHeader progress={40} hideBar onBack={() => {}} onClose={() => {}} />);
+    expect(hidden.queryByRole("progressbar")).toBeNull();
+    expect(hidden.getByLabelText("Close")).toBeTruthy();
   });
 });

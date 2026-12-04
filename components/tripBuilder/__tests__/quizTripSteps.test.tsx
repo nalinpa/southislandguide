@@ -108,8 +108,16 @@ describe("Which one sounds like you?", () => {
   it("says how many trips fit, from where and for how long, over the website's question", async () => {
     const view = await cards();
 
-    expect(view.getByText("2 trips fit Queenstown and back · 4 days")).toBeTruthy();
+    // a trip back where it started is a loop, as the website words it (never "and back")
+    expect(view.getByText("2 trips fit a Queenstown loop · 4 days")).toBeTruthy();
+    expect(view.queryByText(/and back/)).toBeNull();
     expect(view.getByRole("header").props.children).toBe("Which one sounds like you?");
+  });
+
+  it("says one trip fits, the same way", async () => {
+    const view = await cards({}, [BUILT]);
+
+    expect(view.getByText("1 trip fits a Queenstown loop · 4 days")).toBeTruthy();
   });
 
   it("names both ends of a trip that finishes somewhere else", async () => {

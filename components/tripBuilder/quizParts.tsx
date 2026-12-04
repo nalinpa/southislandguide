@@ -24,7 +24,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronLeft, ChevronRight, X, type LucideIcon } from "lucide-react-native";
-import { useWide } from "@blacksands/ui";
+import { useHalves, useWide } from "@blacksands/ui";
 
 import { cardLift, tokens } from "@/lib/ui/tokens";
 import { wideTop } from "@/lib/ui/wideTop";
@@ -43,6 +43,8 @@ const ON_PHOTO_LINE = "rgba(255,255,255,0.35)";
 export const QUIZ_BUTTON = { radius: 16, height: 56, labelSize: 18, labelWeight: "800" } as const;
 /** The quiz's column: the website's phone width, centred (QuizLayout; 760 on an iPad upright). */
 export const QUIZ_COLUMN = 520;
+/** The website's iPad width (styles.css, min-width 768px): under it, a phone's page (Split View too). */
+export const IPAD_FROM = 768;
 /** An answer's width when the answers go two to a row (QuizLayout, on an iPad upright). null: one to a row. */
 export const PairWidth = createContext<number | null>(null);
 // Two to a row: the width QuizLayout gives, not a share of the row (the last of an odd number stays a half).
@@ -140,7 +142,7 @@ export function QuizHeader({ progress, onBack, onClose, hideBar, onPhoto }: Quiz
   // sideways the clock is in the rail and Screen's inset is 0. Under a clock, and on a phone, 8 as ever.
   const top = wide ? wideTop(insets.top, insets.top + tokens.space.xs) - insets.top : tokens.space.xs;
   return (
-    <View style={[styles.header, { paddingTop: top }]}>
+    <View testID="quiz-top" style={[styles.header, { paddingTop: top }]}>
       {onBack ? <RoundButton icon={ChevronLeft} label="Back" onPress={onBack} onPhoto={onPhoto} /> : null}
       {hideBar ? <View style={styles.barGap} /> : <ProgressBar now={progress} onPhoto={onPhoto} />}
       <RoundButton icon={X} label="Close" onPress={onClose} onPhoto={onPhoto} />
@@ -156,6 +158,8 @@ type QuizHeadProps = {
   under?: ReactNode;
   /** The small line a step quieter than the question (the website's start question). */
   quiet?: boolean;
+  /** A long question, a size down on a phone so it keeps to two lines there (the website's season question, .q-ask-long). */
+  long?: boolean;
   /** The photo breaks' smaller line. */
   small?: boolean;
   /** White, over the second break's photo. */
@@ -163,8 +167,10 @@ type QuizHeadProps = {
 };
 
 /** A question's head: the small line over it, the question, and a line under it. */
-export function QuizHead({ kicker, quiet, title, lead, under, small, onPhoto }: QuizHeadProps) {
+export function QuizHead({ kicker, quiet, title, lead, under, small, long, onPhoto }: QuizHeadProps) {
   const heading = useRef<TextInstance>(null);
+  const { width } = useHalves();
+  const down = long && width < IPAD_FROM;
   // A new question: a screen reader starts at it, as the website moves focus to each new heading.
   useEffect(() => {
     if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
@@ -172,7 +178,7 @@ export function QuizHead({ kicker, quiet, title, lead, under, small, onPhoto }: 
   return (
     <View style={styles.head}>
       {kicker ? <Text style={[styles.kicker, quiet && styles.kickerQuiet]}>{kicker}</Text> : null}
-      <Text ref={heading} accessibilityRole="header" style={[styles.title, small && styles.titleSmall, onPhoto && styles.titleOnPhoto]}>
+      <Text ref={heading} accessibilityRole="header" style={[styles.title, small && styles.titleSmall, down && styles.titleLong, onPhoto && styles.titleOnPhoto]}>
         {title}
       </Text>
       {lead ? <Text style={[styles.lead, small && styles.leadSmall]}>{lead}</Text> : null}
@@ -325,10 +331,11 @@ type TripCardProps = {
 // screen reader it is one button that says everything on it, with commas where the card has its dots (as a
 // day's row in the trip view is read out).
 export function TripCard({ img, badge, checked, title, line, foot, selected = false, busy = false, disabled = false, onPress }: TripCardProps) {
+  const pair = usePair();
   return (
     <TouchableOpacity
       testID="trip-card"
-      style={[styles.trip, selected && styles.optionOn]}
+      style={[styles.trip, pair, selected && styles.optionOn]}
       activeOpacity={0.8}
       onPress={onPress}
       // Only while held: the button adds it to what a screen reader is told.
@@ -349,6 +356,18 @@ export function TripCard({ img, badge, checked, title, line, foot, selected = fa
           <ActivityIndicator color={tokens.colors.selected} />
         </View>
       ) : null}
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * The website's quiet way past a question (.q-skip): its words underlined, in the words' colour, no box, a full finger
+ * tall across its row. How old's Skip, at the foot.
+ */
+export function QuietButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.quiet} activeOpacity={0.6} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.quietWords}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -545,6 +564,8 @@ const styles = StyleSheet.create({
   lead: { fontSize: 17, lineHeight: 24, fontWeight: "600", color: tokens.colors.text },
   // The photo break's line (.q-brk-line) and the town's line under it (.q-brk-body).
   titleSmall: { fontSize: 26, lineHeight: 33 },
+  // .q-ask-long on a phone: 1.5rem.
+  titleLong: { fontSize: 24, lineHeight: 28 },
   titleOnPhoto: { color: ON_PHOTO },
   leadSmall: { fontWeight: "400", lineHeight: 25 },
   // .q-btn: a 2 pt line round a card-coloured button with 14 corners; .q-on for the one picked.
@@ -647,6 +668,9 @@ const styles = StyleSheet.create({
   tripLine: { fontSize: 14, lineHeight: 20, color: tokens.colors.text2 },
   // The website's accent line: teal here, as nothing on it is a button of its own.
   tripFoot: { marginTop: 6, fontSize: 13, fontWeight: "800", color: tokens.colors.selected },
+  // .q-skip: 44 tall, 6 and 12 round its words, which are the answers' (17, semibold), underlined.
+  quiet: { minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  quietWords: { fontSize: 17, lineHeight: 23, fontWeight: "600", color: tokens.colors.text, textDecorationLine: "underline" },
   // .q-sofar: a row on the pale surface (the website's warm panel), the photo at its left, dark until it loads. Across
   // its own row where the answers go two to a row.
   soFar: {

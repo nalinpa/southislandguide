@@ -539,8 +539,13 @@ describe("Where does your trip finish?", () => {
     const cards = site.finishCards("queenstown", 4, false);
     const view = await render(<FinishStep state={state} onAnswer={onAnswer} />);
 
-    expect(view.getByText("4 days from Queenstown")).toBeTruthy();
+    // the question alone, as the website's (no small line over it), and the trip so far under the towns
+    expect(view.queryByText("4 days from Queenstown")).toBeNull();
     expect(view.getByText("Where does your trip finish?")).toBeTruthy();
+    const soFar = view.getByTestId("so-far");
+    expect(soFar.props.accessibilityLabel).toBe("Your trip so far. From Queenstown, 4 days");
+    const parts = soFar.parent?.children ?? [];
+    expect(parts[parts.length - 1]).toBe(soFar);
     expect(view.getByText("Finish back in Queenstown")).toBeTruthy();
     expect(view.getByText("A loop, back where you started")).toBeTruthy();
     expect(cards.towns.length).toBeGreaterThan(0);
@@ -628,15 +633,17 @@ describe("the first photo break", () => {
   });
 });
 
-describe("Which NZ season are you picking?", () => {
+describe("When are you travelling?", () => {
   const loop = st({ start: "queenstown", band: "week", days: 7, end: "queenstown" });
 
   it("shows the four seasons with their months and feel, and Not sure yet", async () => {
     const view = await render(<SeasonStep state={loop} onAnswer={onAnswer} />);
 
-    expect(view.getByText("From Queenstown and back · 7 days")).toBeTruthy();
-    expect(view.getByText("Which NZ season are you picking?")).toBeTruthy();
+    // the website's question and line; where it goes and how long is the trip so far's, a loop never "and back"
+    expect(view.queryByText(/and back/)).toBeNull();
+    expect(view.getByText("When are you travelling?")).toBeTruthy();
     expect(view.getByText("Southern hemisphere seasons!")).toBeTruthy();
+    expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Queenstown loop, 7 days");
     for (const s of site.SEASONS) {
       expect(view.getByText(s.label)).toBeTruthy();
       expect(view.getByText(`${s.hint}. ${s.feel}`)).toBeTruthy();
@@ -647,7 +654,23 @@ describe("Which NZ season are you picking?", () => {
 
   it("names both ends of a one-way trip", async () => {
     const view = await render(<SeasonStep state={{ ...loop, end: "christchurch" }} onAnswer={onAnswer} />);
-    expect(view.getByText("Queenstown to Christchurch · 7 days")).toBeTruthy();
+    expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Queenstown → Christchurch, 7 days");
+  });
+
+  // styles.css .q-ask-long: two lines on a phone, so a size down there (under 768 wide); from 768 the questions' size.
+  it("sets the question a size down on a phone, and at the questions' size from 768 wide", async () => {
+    const size = (view: any, title: string) => StyleSheet.flatten(view.getByText(title).props.style).fontSize;
+    const phone = await render(<SeasonStep state={loop} onAnswer={onAnswer} />);
+    expect(size(phone, "When are you travelling?")).toBe(24);
+    await phone.unmount();
+    // only this question
+    const month = await render(<MonthStep state={{ ...loop, season: "summer" }} onAnswer={onAnswer} today={TODAY} />);
+    expect(size(month, "Which month?")).toBe(28);
+    await month.unmount();
+
+    require("@blacksands/ui").__setWide(true, { width: 768, height: 1024 });
+    const iPad = await render(<SeasonStep state={loop} onAnswer={onAnswer} />);
+    expect(size(iPad, "When are you travelling?")).toBe(28);
   });
 
   it("reports the season tapped, or unsure, and marks the one picked before", async () => {
@@ -670,8 +693,10 @@ describe("Which month?", () => {
   it("shows the season's months still to come, soonest first, and Not sure which month", async () => {
     const view = await render(<MonthStep state={summer} onAnswer={onAnswer} today={TODAY} />);
 
-    expect(view.getByText("NZ summer · December to February")).toBeTruthy();
+    // the question alone; the season is in the trip so far
+    expect(view.queryByText("NZ summer · December to February")).toBeNull();
     expect(view.getByText("Which month?")).toBeTruthy();
+    expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Queenstown loop, 7 days, Summer");
     const months = site.monthsOf("summer", TODAY).map((m: any) => `${site.MONTH_NAMES[m.month]} ${m.year}`);
     expect(months).toEqual(["December 2026", "January 2027", "February 2027"]);
     for (const m of months) expect(view.getByText(m)).toBeTruthy();
@@ -764,6 +789,38 @@ describe("the towns Somewhere else? shows", () => {
     await render(<FinishStep state={st({ start: "queenstown", band: "long", days: 21, end: "nelson" })} onAnswer={onAnswer} />);
     expect(focus).toHaveBeenCalledTimes(1);
     expect(focused()).toBe("Where does your trip finish?");
+  });
+});
+
+// The app's words rules (Trip/Trips and "place", a loop never "and back", no em dash) over every word the quiz's
+// screens can say: each string and line of JSX in components/tripBuilder, wherever it is drawn. Not comments, nor
+// where a file is imported from.
+describe("the quiz's words", () => {
+  it("never say Itinerary, Plans, Location or “and back”, nor have an em dash", () => {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    // Babel's parser, the one jest reads the app with (TypeScript 7 has no parser to call from JavaScript).
+    const { parse } = require("@babel/parser");
+    const fs = require("fs");
+    const path = require("path");
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const dir = path.join(__dirname, "..");
+    const files = fs.readdirSync(dir).filter((f: string) => f.endsWith(".tsx"));
+    const found: string[] = [];
+    for (const file of files) {
+      const words: string[] = [];
+      const walk = (n: any): void => {
+        if (Array.isArray(n)) return n.forEach(walk);
+        if (!n || typeof n !== "object" || n.type === "ImportDeclaration") return;
+        if (n.type === "StringLiteral" || n.type === "JSXText") words.push(n.value);
+        if (n.type === "TemplateElement") words.push(n.value.cooked);
+        for (const [key, value] of Object.entries(n)) if (!/Comments$|^loc$/.test(key)) walk(value);
+      };
+      walk(parse(fs.readFileSync(path.join(dir, file), "utf8"), { sourceType: "module", plugins: ["typescript", "jsx"] }).program);
+      expect([file, words.length]).not.toEqual([file, 0]);
+      for (const w of words) if (/Itinerary|Plans|Location|and back|—/.test(w)) found.push(`${file}: ${w.trim()}`);
+    }
+    expect(files).toEqual(expect.arrayContaining(["QuizSteps.tsx", "quizParts.tsx", "SwipeDeck.tsx", "QuizLayout.tsx"]));
+    expect(found).toEqual([]);
   });
 });
 

@@ -90,9 +90,9 @@ const STEPS: Partial<Record<QuizStep, (props: StepProps) => ReactNode>> = {
   food: FoodStep,
   account: AccountStep,
 };
-// The steps that hand QuizLayout their own band and body (Task 4's four). The rest are drawn whole in its body, in
-// today's one column, until they are split.
-const LAID_OUT = new Set<QuizStep | undefined>(["start", "band", "days", "who"]);
+// The steps not laid out yet (the first photo break, Task 7; the account step, Task 9): drawn whole in QuizLayout's
+// body, in today's one column, until they are. Every other step, and the trip cards, hand it their own band and body.
+const WHOLE = new Set<QuizStep | undefined>(["break1", "account"]);
 
 // Nothing behind it (a development build reloading onto it): the start screen, where a cold start goes.
 const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -799,26 +799,20 @@ export default function BuildTripScreen() {
         // keyboard away.
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.fill}>
           {/* Every step is drawn through QuizLayout (the page for the window's width): a step laid out already hands
-              it its band and body itself, and any other is drawn whole as its body. The key: every question opens at
-              its top, and the waiting screen is one of its own, as is a failed build's (so a screen reader is sent on
-              to what comes after). It never changes with the width, so folding or turning keeps the step. */}
-          {Step && LAID_OUT.has(step) ? (
+              it its band and body itself, as the trip cards do, and any other is drawn whole as its body. The key:
+              every question opens at its top, and the waiting screen is one of its own, as is a failed build's (so a
+              screen reader is sent on to what comes after). It never changes with the width, so folding or turning
+              keeps the step. */}
+          {Step && !WHOLE.has(step) ? (
             <Step key={step} state={shown.state} onAnswer={onAnswer} {...held} />
+          ) : cards && !Step ? (
+            <ChoiceStep key={step} state={shown.state} trips={cards} onAnswer={onAnswer} saving={saving} offline={offline} onAgain={restart} />
           ) : (
             <QuizLayout
-              key={Step || cards ? step : failed ? "failed" : saveError ? "save-failed" : "wait"}
+              key={Step ? step : failed ? "failed" : saveError ? "save-failed" : "wait"}
               body={
                 Step ? (
                   <Step state={shown.state} onAnswer={onAnswer} {...held} />
-                ) : cards ? (
-                  <ChoiceStep
-                    state={shown.state}
-                    trips={cards}
-                    onAnswer={onAnswer}
-                    saving={saving}
-                    offline={offline}
-                    onAgain={restart}
-                  />
                 ) : (
                   <WaitStep
                     failed={failed}

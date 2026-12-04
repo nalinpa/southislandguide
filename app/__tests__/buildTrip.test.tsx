@@ -415,11 +415,11 @@ it("walks start, length, days, finish, the photo break, season and month in the 
   expect(progress(view)).toBe(SITE_PROGRESS.finish);
 
   await tap(view, "Finish back in Queenstown");
-  expect(view.getByText("Your trip so far")).toBeTruthy();
+  expect(view.getByRole("header", { name: "Your trip so far" })).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.break1);
 
   await tap(view, "Next");
-  expect(view.getByText("Which NZ season are you picking?")).toBeTruthy();
+  expect(view.getByText("When are you travelling?")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.season);
 
   await tap(view, "Summer");
@@ -510,7 +510,7 @@ it("walks from the first question to a trip: every question, the wait, the trip 
   expect(progress(view)).toBe(SITE_PROGRESS.choice);
 
   await wait();
-  expect(view.getByText("2 trips fit Queenstown and back · 4 days")).toBeTruthy();
+  expect(view.getByText("2 trips fit a Queenstown loop · 4 days")).toBeTruthy();
   expect(view.getByText(CARDS_TITLE)).toBeTruthy();
   expect(view.getAllByTestId("trip-card")).toHaveLength(2);
   expect(within(view.getAllByTestId("trip-card")[0]).getByText("Hand-checked trip")).toBeTruthy();
@@ -528,17 +528,19 @@ it("walks from the first question to a trip: every question, the wait, the trip 
 });
 
 it("skips the month for Not sure yet", async () => {
-  const view = await from(5, "Which NZ season are you picking?");
+  const view = await from(5, "When are you travelling?");
 
   await tap(view, "Not sure yet");
 
   expect(view.queryByText("Which month?")).toBeNull();
   expect(view.getByText("How active?")).toBeTruthy();
-  expect(view.getByText("Noted.")).toBeTruthy();
+  // nothing said of when: Not sure yet has no when in the trip so far
+  expect(view.queryByText("Noted.")).toBeNull();
+  expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Queenstown loop, 7 days");
 
   // and Back from there is the season, not a month that was never asked
   await fireEvent.press(view.getByLabelText("Back"));
-  expect(view.getByText("Which NZ season are you picking?")).toBeTruthy();
+  expect(view.getByText("When are you travelling?")).toBeTruthy();
 });
 
 // Christchurch to Picton in two days is a long way in few days: the driving isn't asked, it is Happy to drive.
@@ -693,10 +695,10 @@ describe("Back", () => {
     await back();
     expect(view.getByText("Which month?")).toBeTruthy();
     await back();
-    expect(view.getByText("Which NZ season are you picking?")).toBeTruthy();
+    expect(view.getByText("When are you travelling?")).toBeTruthy();
     await back();
     expect(view.getByText("Where does your trip finish?")).toBeTruthy();
-    expect(view.queryByText("Your trip so far")).toBeNull();
+    expect(view.queryByRole("header", { name: "Your trip so far" })).toBeNull();
     await back();
     expect(view.getByText("How many days?")).toBeTruthy();
     expect(view.getByTestId("days-count").props.accessibilityLabel).toBe("4 days");
@@ -799,7 +801,7 @@ describe("a quiz left part way", () => {
     [2, "How many days?"],
     [3, "Where does your trip finish?"],
     [4, "Your trip so far"],
-    [5, "Which NZ season are you picking?"],
+    [5, "When are you travelling?"],
     [6, "Which month?"],
     [7, "How active?"],
     [8, "How much driving?"],
@@ -3309,7 +3311,7 @@ const EVERY_STEP: [string, () => Quiz, string][] = [
   ["days", () => after(2), "How many days?"],
   ["finish", () => after(3), "Where does your trip finish?"],
   ["break1", () => after(4), "Your trip so far"],
-  ["season", () => after(5), "Which NZ season are you picking?"],
+  ["season", () => after(5), "When are you travelling?"],
   ["month", () => after(6), "Which month?"],
   ["pace", () => after(7), "How active?"],
   ["drive", () => after(8), "How much driving?"],
@@ -3340,12 +3342,12 @@ const inColumn = (node: any, width = 520) => {
   return false;
 };
 
-// The quiz's page is laid out for the window (QuizLayout, Task 4; its sizes are pinned in
+// The quiz's page is laid out for the window (QuizLayout, Tasks 4 and 6; its sizes are pinned in
 // components/tripBuilder/__tests__/quizLayout.test.tsx). This is a render check at each size: every step drawn, in a
-// centred column (the iPad's 760 upright for the four steps laid out so far, the phone's 520 for the rest and on a
-// book's pages), the top row across the window; and the one part sized by the window, the first photo break's photo,
-// kept to a little over half its height (0.52, as the website's).
-const LAID_OUT = ["start", "band", "days", "who"];
+// centred column (the iPad's 760 upright for the steps laid out with their band, the phone's 520 for the rest, the
+// swipe cards, which have none, and on a book's pages), the top row across the window; and the one part sized by the
+// window, the first photo break's photo, kept to a little over half its height (0.52, as the website's).
+const LAID_OUT = ["start", "band", "days", "finish", "season", "month", "pace", "drive", "who", "age", "vibe", "food", "choice"];
 describe("at every screen size", () => {
   const SCREENS: [string, boolean, { width: number; height: number }, number][] = [
     ["an iPad sideways", true, { width: 1376, height: 1032 }, 520],
@@ -3373,40 +3375,39 @@ describe("at every screen size", () => {
     }
   });
 
-  // The open Duo sideways, on one of the four: the top row across the window, then a book, the question and the trip
-  // so far on the left page and the picker and Next on the right. Next goes on as on a phone, to a step not laid out
-  // yet: one column, no book.
+  // The open Duo sideways: the top row across the window, then a book, the question and the trip so far on the left
+  // page and the picker and Next on the right. Next goes on to the finish, a book too.
   it("draws How many days? as a book on the open Duo sideways, under the top row, and goes on from Next", async () => {
     require("@blacksands/ui").__setWide(true, { width: 951, height: 669 });
     const view = await from(2, "How many days?");
 
     expect(within(view.getByTestId("quiz-left")).getByText("How many days?")).toBeTruthy();
     expect(outline(view.root as never)).toMatchInlineSnapshot(`
-"button "Back"
-progressbar "Quiz progress"
-button "Close"
+"quiz-top > button "Back"
+quiz-top > progressbar "Quiz progress"
+quiz-top > button "Close"
 quiz-left > quiz-band > header "How many days?"
 quiz-left > quiz-band > line "Pick anything from 2 to 21."
 quiz-left > quiz-band > so-far "Your trip so far. From Queenstown, About a week"
-quiz-page > quiz-body > button "One day fewer"
-quiz-page > quiz-body > days-count "7 days"
-quiz-page > quiz-body > button "One day more"
-quiz-page > quiz-body > adjustable "Number of days" 7 days
-quiz-page > quiz-body > button "3 days"
-quiz-page > quiz-body > button "5 days"
-quiz-page > quiz-body > button "7 days" selected
-quiz-page > quiz-body > button "10 days"
-quiz-page > quiz-body > button "12 days"
-quiz-page > quiz-body > button "14 days"
-quiz-page > quiz-body > button "17 days"
-quiz-page > quiz-body > button "21 days"
-quiz-page > quiz-body > button "Next""
+quiz-right > quiz-body > button "One day fewer"
+quiz-right > quiz-body > days-count "7 days"
+quiz-right > quiz-body > button "One day more"
+quiz-right > quiz-body > adjustable "Number of days" 7 days
+quiz-right > quiz-body > button "3 days"
+quiz-right > quiz-body > button "5 days"
+quiz-right > quiz-body > button "7 days" selected
+quiz-right > quiz-body > button "10 days"
+quiz-right > quiz-body > button "12 days"
+quiz-right > quiz-body > button "14 days"
+quiz-right > quiz-body > button "17 days"
+quiz-right > quiz-body > button "21 days"
+quiz-right > quiz-body > quiz-foot > button "Next""
 `);
     await fireEvent.press(view.getByLabelText("One day more"));
     await tap(view, "Next");
 
-    expect(view.getByText("Where does your trip finish?")).toBeTruthy();
-    expect(view.queryByTestId("quiz-left")).toBeNull();
+    expect(within(view.getByTestId("quiz-left")).getByText("Where does your trip finish?")).toBeTruthy();
+    expect(within(view.getByTestId("quiz-right")).getByText("Finish back in Queenstown")).toBeTruthy();
     expect((await saved()).state.days).toBe(8);
   });
 });
@@ -3485,7 +3486,7 @@ describe("with VoiceOver", () => {
       ["How much driving?", "Some"],
       ["How active?", "Some walking"],
       ["Which month?", MONTH],
-      ["Which NZ season are you picking?", "Summer"],
+      ["When are you travelling?", "Summer"],
       ["Where does your trip finish?", "Finish back in Queenstown"],
       ["How many days?", ""],
       ["How long have you got?", "A long weekend"],

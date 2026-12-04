@@ -166,11 +166,19 @@ describe("the quiz in dark", () => {
     expect(view.getAllByTestId("icon-ChevronRight")[0].props.color).toBe(tokens.colors.text2);
   });
 
-  // The trip so far under the answers (its dots too), on the length, the days and who.
+  // The trip so far under the answers (its dots too), on every question that has it.
   it.each([
     ["the length", <Q.BandStep state={ALL} onAnswer={noop} />],
     ["the days", <Q.DaysStep state={ALL} onAnswer={noop} />],
+    ["the finish", <Q.FinishStep state={ALL} onAnswer={noop} />],
+    ["the season", <Q.SeasonStep state={ALL} onAnswer={noop} />],
+    ["the month", <Q.MonthStep state={ALL} onAnswer={noop} today={TODAY} />],
+    ["how active", <Q.PaceStep state={ALL} onAnswer={noop} />],
+    ["the driving", <Q.DriveStep state={ALL} onAnswer={noop} />],
     ["who", <Q.WhoStep state={ALL} onAnswer={noop} />],
+    ["how old", <Q.AgeStep state={ALL} onAnswer={noop} />],
+    ["the vibe", <Q.VibeStep state={ALL} onAnswer={noop} />],
+    ["food", <Q.FoodStep state={ALL} onAnswer={noop} />],
   ])("draws the trip so far on %s in dark colours only", async (_name, step) => {
     const view = await render(step);
 
@@ -182,6 +190,13 @@ describe("the quiz in dark", () => {
     const view = await render(step);
 
     expect(lightColours(view.toJSON())).toEqual([]);
+  });
+
+  // How old's Skip: the quiet link, in the words' colour.
+  it("draws how old's quiet Skip in a paired colour", async () => {
+    const view = await render(<Q.AgeStep state={ALL} onAnswer={noop} />);
+
+    expect(view.getByText("Skip")).toHaveStyle({ color: tokens.colors.text });
   });
 
   it("draws the trip cards in dark colours only, one picked, one being saved and the rest held", async () => {

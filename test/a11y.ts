@@ -31,14 +31,17 @@ export function tappable(root: Node): Node[] {
  * A screen's structure, top to bottom, for a reviewer to read in an inline snapshot (docs/plans/1.7-app-flow.md,
  * section 4): each thing VoiceOver stops on, or line of words, with the testIDs of the views it sits in (the bands,
  * cards, pages and bars), then its role (or its own testID, or "line"), its words and what is true of its state.
- * e.g. `quiz-page > quiz-body > button "Solo. Just me" selected`. What is hidden from VoiceOver is left out.
+ * e.g. `quiz-page > quiz-body > button "Solo. Just me" selected`. What is hidden from VoiceOver is left out; a view
+ * that isn't a stop itself (accessible={false}) still has what is in it reached, as VoiceOver does; a line of words
+ * marked so isn't read.
  */
 export function outline(root: Node): string {
   const own = (n: Node): string => n.children.map((c) => (typeof c === "string" ? c : own(c))).join("");
   const lines: string[] = [];
   const walk = (n: Node, path: string[]) => {
     const p = n.props;
-    if (p.accessible === false || p.accessibilityElementsHidden || p.importantForAccessibility === "no-hide-descendants") return;
+    if (p.accessibilityElementsHidden || p.importantForAccessibility === "no-hide-descendants") return;
+    if (p.accessible === false && n.type === "Text") return;
     if (n.type === "Text" || p.accessible) {
       const words = p.accessibilityLabel ?? (n.type === "Text" ? own(n) : wordsIn(n));
       const kind = p.accessibilityRole ?? (n.type === "Text" ? "line" : (p.testID ?? "line"));

@@ -23,7 +23,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 import React from "react";
-import { AccessibilityInfo, Animated } from "react-native";
+import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 import data from "@/assets/data/builder-data.json";
@@ -31,7 +31,7 @@ import { AgeStep, Break2Step, DriveStep, FoodStep, IntoStep, PaceStep, VibeStep,
 import { deckNudge } from "@/components/tripBuilder/SwipeDeck";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
 import { tokens } from "@/lib/ui/tokens";
-import { unnamed } from "@/test/a11y";
+import { outline, unnamed } from "@/test/a11y";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -71,25 +71,40 @@ beforeEach(() => {
 });
 afterEach(() => spring.mockRestore());
 
+// The trip so far on a question: its words, after it checks it is right under the answers, with only the step's own
+// button (Next, Skip) after it, at the foot.
+const soFarOf = (view: any) => {
+  const card = view.getByTestId("so-far");
+  const parts = card.parent?.children ?? [];
+  const foot = view.queryByTestId("quiz-foot");
+  expect(parts.slice(parts.indexOf(card))).toEqual(foot ? [card, foot] : [card]);
+  return card.props.accessibilityLabel;
+};
+
 describe("How active?", () => {
-  it("shows the website's three paces, under what was said about when", async () => {
+  it("shows the website's three paces, the question alone, and the trip so far under them", async () => {
     const view = await render(<PaceStep state={WEEK} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Nice. Summer in January.")).toBeTruthy();
+    // no small line over the question (the website's has none): when is the trip so far's
+    expect(view.queryByText("Nice. Summer in January.")).toBeNull();
     expect(view.getByText("How active?")).toBeTruthy();
     expect(site.PACES).toHaveLength(3);
     for (const p of site.PACES) {
       expect(view.getByText(p.label)).toBeTruthy();
       expect(view.getByText(p.hint)).toBeTruthy();
     }
+    expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
+    expect(unnamed(view.root as never)).toEqual([]);
   });
 
-  it("names the season alone when no month was picked, and says Noted when the season isn't known", async () => {
+  it("has the season alone in the trip so far when no month was picked, and no when for Not sure yet", async () => {
     const season = await render(<PaceStep state={{ ...WEEK, season: "winter", month: null }} onAnswer={onAnswer} />);
-    expect(season.getByText("Nice. Winter.")).toBeTruthy();
+    expect(season.queryByText("Nice. Winter.")).toBeNull();
+    expect(soFarOf(season)).toBe("Your trip so far. Queenstown loop, 7 days, Winter");
 
     const unsure = await render(<PaceStep state={{ ...WEEK, season: "unsure", month: null }} onAnswer={onAnswer} />);
-    expect(unsure.getByText("Noted.")).toBeTruthy();
+    expect(unsure.queryByText("Noted.")).toBeNull();
+    expect(soFarOf(unsure)).toBe("Your trip so far. Queenstown loop, 7 days");
   });
 
   it("reports the pace tapped, and marks the one picked before", async () => {
@@ -106,16 +121,18 @@ describe("How active?", () => {
 describe("How much driving?", () => {
   const paced = { ...WEEK, pace: "some" as const };
 
-  it("shows the website's three limits, under the pace picked", async () => {
+  it("shows the website's three limits, the question alone, and the trip so far under them", async () => {
     const view = await render(<DriveStep state={paced} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Some walking")).toBeTruthy();
+    // not the pace picked over it
+    expect(view.queryByText("Some walking")).toBeNull();
     expect(view.getByText("How much driving?")).toBeTruthy();
     expect(site.DRIVES).toHaveLength(3);
     for (const d of site.DRIVES) {
       expect(view.getByText(d.label)).toBeTruthy();
       expect(view.getByText(d.hint)).toBeTruthy();
     }
+    expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
   });
 
   it("reports the limit tapped in minutes, and marks the one picked before", async () => {
@@ -178,14 +195,30 @@ describe("Who’s travelling?", () => {
 describe("How old are you?", () => {
   const withWho = { ...WEEK, pace: "some" as const, drive: 240 as const, who: "couple" };
 
-  it("shows the website's four ages under who is travelling, and Skip", async () => {
+  it("shows the website's four ages, the question alone, the trip so far, and Skip", async () => {
     const view = await render(<AgeStep state={withWho} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Couple")).toBeTruthy();
+    // not who is travelling over it
+    expect(view.queryByText("Couple")).toBeNull();
     expect(view.getByText("How old are you?")).toBeTruthy();
     expect(site.AGES).toHaveLength(4);
     for (const a of site.AGES) expect(view.getByText(a.label)).toBeTruthy();
     expect(view.getByText("Skip")).toBeTruthy();
+    expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
+  });
+
+  // The website's quiet way past a question (styles.css .q-skip): underlined words in the words' colour, no box, a
+  // full finger tall, at the foot. Not the main button.
+  it("has Skip as a quiet underlined link at the foot, not the orange button", async () => {
+    const view = await render(<AgeStep state={withWho} onAnswer={onAnswer} />);
+    const skip = view.getByText("Skip");
+    const button = buttonOf(skip);
+
+    expect(skip.props.variant).toBeUndefined();
+    expect(skip).toHaveStyle({ textDecorationLine: "underline", color: tokens.colors.text, fontWeight: "600" });
+    expect(button).toHaveStyle({ minHeight: 44 });
+    expect(button.props.accessibilityLabel ?? "Skip").toBe("Skip");
+    expect(within(view.getByTestId("quiz-foot")).getByText("Skip")).toBe(skip);
   });
 
   it("reports the age tapped, and marks the one picked before", async () => {
@@ -224,6 +257,9 @@ describe("What’s the vibe?", () => {
     }
     expect(view.getByText("Skip")).toBeTruthy();
     expect(view.queryByText("Next")).toBeNull();
+    // the trip so far under the vibes, the button at the foot under it
+    expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
+    expect(within(view.getByTestId("quiz-foot")).getByText("Skip")).toBeTruthy();
   });
 
   it("ticks and unticks with a tap, which is not an answer, and offers Next once one is ticked", async () => {
@@ -334,7 +370,9 @@ describe("Food tips?", () => {
   it("asks the website's yes or no", async () => {
     const view = await render(<FoodStep state={nearly} onAnswer={onAnswer} />);
 
-    expect(view.getByText("Nearly there")).toBeTruthy();
+    // the question and its line, no small line over it, and the trip so far under the answers
+    expect(view.queryByText("Nearly there")).toBeNull();
+    expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
     expect(view.getByText("Food tips?")).toBeTruthy();
     expect(view.getByText("Cafés and places to eat, placed along each day.")).toBeTruthy();
     expect(view.getByText("Yes")).toBeTruthy();
@@ -407,6 +445,30 @@ describe("What are you into?", () => {
     // the next card's photo is under it
     const under = view.getByTestId("deck-under", { includeHiddenElements: true });
     expect(within(under).getByTestId("deck-photo", { includeHiddenElements: true }).props.source).toEqual({ uri: second.img });
+  });
+
+  // The website's .q-deck-head.q-vh (owner, 2026-12-04: the cards alone): no question or count seen over the cards, but
+  // both there for a screen reader, the question as the heading it starts at. Out of sight as the website's is: a 1 pt
+  // box that clips, laid over the page's corner, so it takes no room; never hidden from VoiceOver. No trip so far.
+  it("keeps the question and the count for a screen reader only, out of sight", async () => {
+    const view = await render(<Held />);
+    const title = view.getByText("What are you into?");
+    const count = view.getByText("1 of 11 · Swipe right for yes, left for no.");
+    const box = view.getByTestId("unseen");
+
+    expect(StyleSheet.flatten(box.props.style)).toEqual({ position: "absolute", top: 0, left: 0, width: 1, height: 1, overflow: "hidden" });
+    expect(within(box).getByText("What are you into?")).toBe(title);
+    expect(within(box).getByText("1 of 11 · Swipe right for yes, left for no.")).toBe(count);
+    expect(title.props.accessibilityRole).toBe("header");
+    expect(outline(view.root as never).split("\n").slice(0, 2)).toEqual([
+      'quiz-page > quiz-body > unseen > header "What are you into?"',
+      'quiz-page > quiz-body > unseen > line "1 of 11 · Swipe right for yes, left for no."',
+    ]);
+    // the screen reader starts at it, as at every question's
+    const focus = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus.mock.calls[0][0].props.children).toBe("What are you into?");
+    expect(view.queryByTestId("so-far")).toBeNull();
   });
 
   it("goes on a card with Yes or with No, which is not yet an answer, and keeps its place with the screen", async () => {

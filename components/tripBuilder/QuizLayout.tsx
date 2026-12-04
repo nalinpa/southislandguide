@@ -1,6 +1,6 @@
-// The quiz's page, laid out for the window it has (docs/plans/1.7-app-flow.md, Task 4). A step hands over its band (the
-// question and its lines, drawn on the page as QuizHead draws it: no coloured band, the owner's call), the trip so far,
-// its answers (body) and its button (foot).
+// The quiz's page, laid out for the window it has (docs/plans/1.7-app-flow.md, Tasks 4 and 6). A step hands over its band
+// (the question and its lines, drawn on the page as QuizHead draws it: no coloured band, the owner's call), the trip so
+// far, its answers (body) and its button (foot), which sits at the foot of the page, across its row.
 // - A phone (under 600: phones, the folded Duo, Split View): the website's phone page, one column that scrolls: the
 //   band, the answers, the trip so far right under them, the button at the foot.
 // - Wide and upright (the open Duo, an iPad): the same page, the band across the window and the rest in a centred
@@ -10,17 +10,18 @@
 // One tree on every width: only styles change and a slot fills or empties (the Duo rule from 1.4, as SiteDetail's). The
 // step, which holds its picks, is above this; the page is the same view throughout, the right page in a book, so
 // folding or turning keeps the step, the picks and the page's scroll. Only the band moves, to the left page and back.
-// A step not split yet is all body, in today's one column, on every width.
+// A step not split yet is all body, in today's one column, on every width; so are the swipe cards, which have no band.
+// Each part is named for an outline (test/a11y.ts): quiz-left and quiz-right are a book's pages, else quiz-page; the
+// answers are quiz-pairs where they go two to a row, else quiz-body; the button is quiz-foot.
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHalves, useWide } from "@blacksands/ui";
 
 import { tokens } from "@/lib/ui/tokens";
-import { PairWidth, QUIZ_COLUMN } from "./quizParts";
+import { IPAD_FROM, PairWidth, QUIZ_COLUMN } from "./quizParts";
 
-// The website's iPad rule: from 768 wide, a 760 column, and a question's buttons and town cards two to a row, 14 apart.
-const IPAD_FROM = 768;
+// The website's iPad rule: from 768 wide, a 760 column, and a question's buttons and cards two to a row, 14 apart.
 const IPAD_COLUMN = 760;
 const PAIR_GAP = 14;
 
@@ -33,7 +34,7 @@ type Props = {
   body: ReactNode;
   /** The step's own button, at the foot of the page. */
   foot?: ReactNode;
-  /** The answers are a list of buttons or town cards: two to a row in the iPad's column. */
+  /** The answers are a list of buttons, town cards or trip cards: two to a row in the iPad's column. */
   pairs?: boolean;
 };
 
@@ -64,12 +65,17 @@ export function QuizLayout({ band, soFar, body, foot, pairs }: Props) {
           {bandView}
         </ScrollView>
       ) : null}
-      <ScrollView testID="quiz-page" style={styles.fill} contentContainerStyle={content} {...SCROLL}>
+      {/* The same view in a book, named for its page: folding or turning keeps it, and its scroll. */}
+      <ScrollView testID={book ? "quiz-right" : "quiz-page"} style={styles.fill} contentContainerStyle={content} {...SCROLL}>
         {split && !book ? bandView : null}
-        <View testID="quiz-body" style={[inColumn, pair ? styles.pairs : styles.body]}>
+        <View testID={pair ? "quiz-pairs" : "quiz-body"} style={[inColumn, pair ? styles.pairs : styles.body]}>
           <PairWidth.Provider value={pair}>{body}</PairWidth.Provider>
           {book ? null : soFar}
-          {foot}
+          {foot ? (
+            <View testID="quiz-foot" style={styles.foot}>
+              {foot}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -96,4 +102,7 @@ const styles = StyleSheet.create({
   body: { flexGrow: 1, gap: 12 },
   // The website's grid of two: the rows at the top, anything not an answer across its own row.
   pairs: { flexGrow: 1, flexDirection: "row", flexWrap: "wrap", alignContent: "flex-start", gap: PAIR_GAP },
+  // .q-next: at the foot of the page, under the trip so far (right under the answers in the grid of two, as the
+  // website's), across its row.
+  foot: { width: "100%", flexGrow: 1, justifyContent: "flex-end", gap: 8 },
 });

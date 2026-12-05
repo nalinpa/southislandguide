@@ -2624,6 +2624,28 @@ describe("a trip that is paid for (1.7)", () => {
     expect(sheetButton(view, ALONE)).toBeTruthy();
   });
 
+  // The same for an account without premium: the bundle kept, whose line isn't the one a trip not known yet has.
+  it("keeps the one trip's offer while the gate checks again: the bundle's line, not the trip alone's", async () => {
+    mockGate.premium = false;
+    const view = await openTrips(after(15));
+    expect(foot(view).getByText(MORE_LINE)).toBeTruthy();
+
+    Object.assign(mockGate, { loading: true, premium: false, paidTrips: 0 });
+    await redraw(view);
+
+    expect(view.getByText(WEEK.label)).toBeTruthy();
+    expect(foot(view).getByText(MORE_LINE)).toBeTruthy();
+    expect(foot(view).queryByText(ALONE_LINE)).toBeNull();
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+    noSheet(view);
+    expect(mockBuy).not.toHaveBeenCalled();
+    // the account's answer back: the bundle's price, on the paywall's button
+    mockGate.loading = false;
+    await redraw(view);
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+    expect(sheetButton(view, BUNDLE)).toBeTruthy();
+  });
+
   // B5: one unlock at a time.
   it("starts one purchase for two taps, and saves and spends once while the gate flips", async () => {
     mockGate.premium = false;
@@ -3455,6 +3477,15 @@ describe("a trip that is paid for (1.7)", () => {
 
       await unlock(view, ALONE);
 
+      expect(view.queryByText("Start again")).toBeNull();
+    });
+
+    // A purchase waited on that this visit didn't start (Ask to Buy, then the app opened again): the banner, no Start again.
+    it("isn't there beside a purchase waited on from before", async () => {
+      mockPurchase.pendingProductId = TRIP_PRODUCT_ID;
+      const view = await tasteOf();
+
+      expect(foot(view).getByText(FINISHING)).toBeTruthy();
       expect(view.queryByText("Start again")).toBeNull();
     });
   });

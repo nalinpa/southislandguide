@@ -228,6 +228,13 @@ describe("TripOverview", () => {
     });
   });
 
+  // The trip's name is what the list is under: a heading to a screen reader (the trip page's "Day by day" too).
+  it("reads the trip's name to a screen reader as a heading", async () => {
+    const view = await show([[at("a", "chc-a")]]);
+
+    expect(view.getByRole("header", { name: "South Island Trip" })).toBeTruthy();
+  });
+
   it("shows a header above the trip's name", async () => {
     const { Text } = require("react-native");
     const view = await show([[at("a", "chc-a")]], { header: <Text>Sign-in card</Text> });

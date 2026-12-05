@@ -91,7 +91,10 @@ export function TripOverview({
       {header}
       <View style={[styles.headingRow, wide && styles.headingRowWide]}>
         <View style={styles.heading}>
-          <Text style={styles.tripTitle}>{title}</Text>
+          {/* What the list is under: a heading to a screen reader (the trip page's "Day by day" too). */}
+          <Text accessibilityRole="header" style={styles.tripTitle}>
+            {title}
+          </Text>
           {days.length > 0 && !locked ? (
             <Text style={styles.tripDates}>
               {`${formatTripDates(days[0].date, days[days.length - 1].date)} · `}

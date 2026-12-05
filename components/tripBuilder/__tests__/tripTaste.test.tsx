@@ -158,6 +158,8 @@ describe("the page", () => {
     // the trip's name is the page's heading, said once
     expect(view.getAllByText(trip.label)).toHaveLength(1);
     expect(view.getByText(trip.label).props.accessibilityRole).toBe("header");
+    // and "Day by day" heads the days, for a screen reader too (the website's h2)
+    expect(view.getByRole("header", { name: "Day by day" })).toBeTruthy();
   });
 
   it("shows the trip's own photos on its card: its card's photo first, then two of its days'", async () => {
@@ -254,12 +256,15 @@ describe("Why this trip?", () => {
 
   it("has no heading and no rows when there's no row to show", async () => {
     const spy = jest.spyOn(site, "whyBoxes").mockReturnValue([]);
-    const view = await taste();
+    try {
+      const view = await taste();
 
-    expect(view.queryByText("Why this trip?")).toBeNull();
-    expect(rows(view)).toEqual([]);
-    expect(view.getByText("Nothing for wine on this route.")).toBeTruthy();
-    spy.mockRestore();
+      expect(view.queryByText("Why this trip?")).toBeNull();
+      expect(rows(view)).toEqual([]);
+      expect(view.getByText("Nothing for wine on this route.")).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -344,6 +349,14 @@ describe("the trip", () => {
 
     // left out while an unlock or a save is under way
     expect((await taste()).queryByText("Start again")).toBeNull();
+  });
+
+  // A purchase waited on (Ask to Buy after a relaunch, say) shows the banner with no unlock of this visit's.
+  it("has no Start again beside a purchase under way, even when it's given", async () => {
+    const view = await taste({ onAgain: jest.fn(), busy: true });
+
+    expect(foot(view).getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+    expect(view.queryByText("Start again")).toBeNull();
   });
 });
 

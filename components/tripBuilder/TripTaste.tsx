@@ -32,7 +32,7 @@ type Props = {
   message?: string | null;
   /** In place of Unlock, a Try again that only checks again. */
   onRetry?: () => void;
-  /** Start again, under the trip. Left out while an unlock or a save is under way. */
+  /** Start again, under the trip. Left out while an unlock or a save is under way, and beside a purchase under way (busy). */
   onAgain?: () => void;
 };
 
@@ -107,7 +107,7 @@ export function TripTaste({ trip, trips, state, today, line, onUnlock, busy = fa
         </Text>
       ))}
       {tip ? <Text style={styles.tip}>{tip}</Text> : null}
-      {onAgain ? (
+      {onAgain && !busy ? (
         <AppButton variant="ghost" fullWidth onPress={onAgain}>
           Start again
         </AppButton>

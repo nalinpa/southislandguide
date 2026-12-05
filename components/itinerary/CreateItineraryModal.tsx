@@ -151,9 +151,10 @@ export function CreateItineraryModal({
   // at the end, a shorter one loses its last days, after asking if they hold places.
   const handleSave = async (editing: Itinerary) => {
     // The form is kept if the lock comes on while it's open (a refund landing on a refetch), with the days changed
-    // before it: those aren't saved. Locked from the start, the stepper never moves.
+    // before it: those aren't saved. Locked from the start, the stepper never moves. Why it's locked, in the banner's
+    // words: purchases that can't be checked may be theirs, so that never offers to unlock.
     if (locked && numDays !== editing.days.length) {
-      setErrorMsg(LOCKED_DAYS);
+      setErrorMsg(unknown ? PURCHASE_CHECK_MESSAGE_SHORT : LOCKED_DAYS);
       return;
     }
     const newStart = isoDate(startDate);

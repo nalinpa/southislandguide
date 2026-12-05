@@ -596,6 +596,22 @@ describe("editing a trip", () => {
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
+  // Locked because purchases can't be checked: they may own it, so the save says that, as the banner does, and never
+  // offers to unlock.
+  it("Edit Trip whose purchases can't be checked while open won't save the days changed, and says why", async () => {
+    const view = await openModal({ trip });
+    await fireEvent.press(view.getByLabelText("More days"));
+
+    mockGate.unknown = true;
+    await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
+    await fireEvent.press(view.getByText("Save Changes"));
+
+    // the line by the button, the banner's words over the form
+    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
+    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+  });
+
   it("Edit Trip can't check purchases: says so with a retry, never offers to unlock", async () => {
     mockGate.unknown = true;
     const view = await openModal({ trip, locked: true });

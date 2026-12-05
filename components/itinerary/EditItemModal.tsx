@@ -8,6 +8,7 @@ import {
   ScrollView,
   Alert,
   TextInput,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -22,12 +23,17 @@ import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { PLANNER } from "@/lib/constants/gameplay";
 import { PURCHASE_CHECK_MESSAGE_SHORT, PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
+import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import { hooksBag } from "@/lib/hooksBag";
 import { siteImage } from "@/lib/categoryImages";
 import { slotsToDurationLabel } from "@/lib/utils/itineraryPhysics";
 import type { ItineraryItem } from "@/lib/models";
 
 const MAX_NOTE_LEN = 280;
+// The two locked rows' words, each the paywall page's title when it opens it, over the one line (A-5, ruling R38).
+const MOVE_LOCKED = "Moving stops between days is a Premium feature";
+const CHANGE_LOCKED = "Changing a trip is a Premium feature";
+const LOCKED_LINE = "Unlock Premium to change your trip any way you like.";
 
 // The stop's photo, or its type's or category's default (lib/categoryImages.ts) when the
 // place has none.
@@ -54,16 +60,16 @@ type EditItemModalProps = {
   onSave: (itemId: string, newDurationSlots: number, note: string) => void;
   onRemove: (itemId: string) => void;
   onMoveDay: (itemId: string, newDayId: string) => void;
-  // Non-premium: show an unlock card in place of the day buttons. Inline rather than
-  // opening PremiumFeatureModal, since iOS drops a Modal presented while this one dismisses.
-  // onUnlock buys with this modal still up, so a failed or already-owned purchase has
-  // somewhere to report — see PremiumFeatureModal. The card becomes the day buttons by
-  // itself once the entitlement lands.
+  // Non-premium: an unlock row in place of the day buttons, and one over Save. Each opens the paywall page inside
+  // this Modal (A-5, as New Trip nests its own): never one presented while this one dismisses, which iOS drops, and
+  // the edits not yet saved are still here when it shuts. The page buys with this still up; it shuts itself and the
+  // rows become the day buttons once the entitlement lands.
   moveLocked?: boolean;
-  onUnlock?: () => void;
   // Entitlements are `unknown`: the row asks for a re-check rather than a second purchase.
   moveUnverified?: boolean;
   onRecheck?: () => void;
+  // What the account owns is loading: the rows wait (nothing opens, looks again or buys).
+  moveChecking?: boolean;
 };
 
 export function EditItemModal({
@@ -75,15 +81,18 @@ export function EditItemModal({
   onRemove,
   onMoveDay,
   moveLocked = false,
-  onUnlock,
   moveUnverified = false,
   onRecheck,
+  moveChecking = false,
 }: EditItemModalProps) {
   const [draftDuration, setDraftDuration] = useState(2);
   const [draftNote, setDraftNote] = useState("");
   const [isMovingDay, setIsMovingDay] = useState(false);
   // See PremiumFeatureModal: a failed unlock from here used to be invisible.
-  const { error: purchaseError } = usePurchaseContext();
+  const { error: purchaseError, requestBuy } = usePurchaseContext();
+  // The paywall page, and the row that opened it (its title).
+  const [paywall, setPaywall] = useState(false);
+  const [paywallTitle, setPaywallTitle] = useState(CHANGE_LOCKED);
 
   useEffect(() => {
     if (item) {
@@ -91,7 +100,13 @@ export function EditItemModal({
       setDraftNote(item.note ?? "");
       setIsMovingDay(false);
     }
+    setPaywall(false);
   }, [item]);
+
+  // The page stays up through the purchase to report it; retire it once the unlock lands.
+  useEffect(() => {
+    if (!moveLocked) setPaywall(false);
+  }, [moveLocked]);
 
   const adjustDuration = (amount: number) => {
     setDraftDuration((prev) => Math.max(1, Math.min(PLANNER.MAX_GRID_SLOTS, prev + amount)));
@@ -131,6 +146,30 @@ export function EditItemModal({
   if (!item) return null;
 
   const otherDays = availableDays.filter((d) => d.id !== currentDayId && !d.full);
+
+  // A locked row. Can't check: it looks again, never sells; while what the account owns loads it waits; otherwise it
+  // opens the page, its own words the title, with the note's keyboard put away (it would sit over the page's bar).
+  const lockedRow = (title: string) => (
+    <TouchableOpacity
+      style={styles.lockedMove}
+      onPress={
+        moveUnverified
+          ? onRecheck
+          : () => {
+              Keyboard.dismiss();
+              setPaywallTitle(title);
+              setPaywall(true);
+            }
+      }
+      disabled={moveChecking}
+      accessibilityRole="button"
+      activeOpacity={0.7}
+    >
+      <Sparkles color={tokens.colors.selected} size={18} />
+      <Text style={styles.lockedMoveText}>{moveUnverified ? PURCHASE_CHECK_MESSAGE_SHORT : title}</Text>
+      <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
+    </TouchableOpacity>
+  );
 
   return (
     <Modal visible={!!item} transparent animationType={wide?.animation ?? "fade"}>
@@ -208,13 +247,7 @@ export function EditItemModal({
                   </View>
                   {moveLocked ? (
                     <>
-                      <TouchableOpacity style={styles.lockedMove} onPress={moveUnverified ? onRecheck : onUnlock} activeOpacity={0.7}>
-                        <Sparkles color={tokens.colors.selected} size={18} />
-                        <Text style={styles.lockedMoveText}>
-                          {moveUnverified ? PURCHASE_CHECK_MESSAGE_SHORT : "Moving stops between days is a Premium feature"}
-                        </Text>
-                        <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
-                      </TouchableOpacity>
+                      {lockedRow(MOVE_LOCKED)}
                       {purchaseError?.productId === PREMIUM_PRODUCT_ID && (
                         <Text style={styles.lockedMoveError}>{purchaseError.message}</Text>
                       )}
@@ -239,13 +272,7 @@ export function EditItemModal({
 
               {moveLocked && (
                 <>
-                  <TouchableOpacity style={styles.lockedMove} onPress={moveUnverified ? onRecheck : onUnlock} activeOpacity={0.7}>
-                    <Sparkles color={tokens.colors.selected} size={18} />
-                    <Text style={styles.lockedMoveText}>
-                      {moveUnverified ? PURCHASE_CHECK_MESSAGE_SHORT : "Changing a trip is a Premium feature"}
-                    </Text>
-                    <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
-                  </TouchableOpacity>
+                  {lockedRow(CHANGE_LOCKED)}
                   {!otherDays.length && purchaseError?.productId === PREMIUM_PRODUCT_ID && (
                     <Text style={styles.lockedMoveError}>{purchaseError.message}</Text>
                   )}
@@ -263,6 +290,16 @@ export function EditItemModal({
               </View>
             </CardShell>
           </View>
+          <PremiumFeatureModal
+            visible={paywall}
+            from="trip"
+            onClose={() => setPaywall(false)}
+            title={paywallTitle}
+            message={LOCKED_LINE}
+            unverified={moveUnverified}
+            onRetry={onRecheck}
+            onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+          />
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>

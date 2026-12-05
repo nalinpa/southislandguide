@@ -205,7 +205,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
 
   // The paywall modals stay up through the purchase so it has somewhere to report progress
   // and failure. Nothing else dismisses this one, so retire it once the unlock lands.
-  // (EditItemModal needs no equivalent: its unlock card turns into the day buttons.)
+  // (EditItemModal retires its own page the same way.)
   useEffect(() => {
     if (isEntitled) setShowPremiumMove(false);
   }, [isEntitled]);
@@ -701,8 +701,35 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     if (saved) hasUnsavedChanges.current = false;
   };
 
-  // The paywall, kept up through the loading screen while what the account owns reloads (Try Again on "can't check", or
-  // after a purchase): keyed, in a View root as the trip's own is, so it isn't shut and opened afresh (Task 11, open point 2).
+  // For the stop editor's "move to" list: a day is offered only if this very move
+  // (moveItemToDay, the one handleMoveDay makes) passes the gate.
+  const daysNow = editingItem ? currentDays() : [];
+  const cannotMoveTo = (dayId: string) =>
+    !!editingItem && !tryEdit(daysNow, moveItemToDay(daysNow, editingItem.id, dayId), dayId, places, startFrom).ok;
+
+  // The stop editor and the paywall, kept up through the loading screen while what the account owns reloads (the
+  // editor's Retry or Try Again on "can't check", or after a purchase): keyed, in a View root as the trip's own is, so
+  // neither is shut and opened afresh, and the editor keeps its edits and its own page (Task 11 and 12, open point 2).
+  const editor = (
+    <EditItemModal
+      key="editor"
+      item={editingItem}
+      currentDayId={activeDay?.id ?? ""}
+      availableDays={(localTrip?.days ?? []).map((d, idx) => ({
+        id: d.id,
+        label: `Day ${idx + 1}`,
+        full: d.id !== activeDay?.id && cannotMoveTo(d.id),
+      }))}
+      onClose={() => setEditingItem(null)}
+      onSave={handleSaveEdit}
+      onRemove={handleRemoveItem}
+      onMoveDay={handleMoveDay}
+      moveLocked={!isEntitled}
+      moveUnverified={entitlementsUnknown}
+      onRecheck={recheckEntitlements}
+      moveChecking={entitlementsLoading}
+    />
+  );
   const paywall = (
     <PremiumFeatureModal
       key="paywall"
@@ -721,6 +748,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
         <SafeAreaView style={styles.safeArea}>
           <LoadingState label="Loading your trip..." />
         </SafeAreaView>
+        {editor}
         {paywall}
       </View>
     );
@@ -827,12 +855,6 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
         }}
       />
     );
-
-  // For the stop editor's "move to" list: a day is offered only if this very move
-  // (moveItemToDay, the one handleMoveDay makes) passes the gate.
-  const daysNow = editingItem ? currentDays() : [];
-  const cannotMoveTo = (dayId: string) =>
-    !!editingItem && !tryEdit(daysNow, moveItemToDay(daysNow, editingItem.id, dayId), dayId, places, startFrom).ok;
 
   return (
     <View style={styles.safeArea}>
@@ -1093,23 +1115,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
         ) : null}
       </View>
 
-      <EditItemModal
-        item={editingItem}
-        currentDayId={activeDay?.id ?? ""}
-        availableDays={localTrip.days.map((d, idx) => ({
-          id: d.id,
-          label: `Day ${idx + 1}`,
-          full: d.id !== activeDay?.id && cannotMoveTo(d.id),
-        }))}
-        onClose={() => setEditingItem(null)}
-        onSave={handleSaveEdit}
-        onRemove={handleRemoveItem}
-        onMoveDay={handleMoveDay}
-        moveLocked={!isEntitled}
-        moveUnverified={entitlementsUnknown}
-        onRecheck={recheckEntitlements}
-        onUnlock={() => requestBuy(PREMIUM_PRODUCT_ID)}
-      />
+      {editor}
 
       {paywall}
 

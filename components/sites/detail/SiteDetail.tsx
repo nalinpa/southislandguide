@@ -39,6 +39,19 @@ import { logEvent } from "@/lib/analytics";
 // bar that fades in on scroll is this tall under the status bar.
 const SCROLLED_BAR_ROW = 60;
 
+// The paywall page's words, by the way in: + Add to Trip without Premium, or the locked place's own card, whose title,
+// line and button ("Unlock", then the price) the page keeps (A-5).
+type PaywallWords = { title: string; message: string; buyLabel?: string };
+const ADD_PAYWALL: PaywallWords = {
+  title: "Planning trips is a Premium feature",
+  message: "Unlock Premium to add places and plan your trip.",
+};
+const PLACE_PAYWALL: PaywallWords = {
+  title: "Unlock This Place",
+  message: "This is a Premium place. Unlock Premium to see its details and leave a review.",
+  buyLabel: "Unlock",
+};
+
 // The newest review not written by someone this user has blocked. The date is the API's
 // text ("2026-11-03T…"); one with no date sorts last.
 export function latestReview<T extends { userId: string; reviewCreatedAt?: string | null }>(
@@ -74,6 +87,11 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
   } = useEntitlementGate(uid);
   const { requestBuy, prices, purchasingProductId, pendingProductId, error: purchaseError } = usePurchaseContext();
   const [showPaywall, setShowPaywall] = useState(false);
+  const [paywallWords, setPaywallWords] = useState(ADD_PAYWALL);
+  const openPaywall = (words: PaywallWords) => {
+    setPaywallWords(words);
+    setShowPaywall(true);
+  };
   // The paywall stays up through the purchase to report it; retire it once the unlock lands.
   useEffect(() => {
     if (premium) setShowPaywall(false);
@@ -208,11 +226,15 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       visible={showPaywall}
       from="place"
       onClose={() => setShowPaywall(false)}
-      title="Planning trips is a Premium feature"
-      message="Unlock Premium to add places and plan your trip."
+      {...paywallWords}
       unverified={entitlementsUnknown}
       onRetry={recheck}
-      onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+      // A guest is asked to sign in (the provider's ask, then the login screen): the page shuts first, so that isn't
+      // under it (Part A point 1).
+      onBuy={() => {
+        if (!uid) setShowPaywall(false);
+        requestBuy(PREMIUM_PRODUCT_ID);
+      }}
     />
   );
 
@@ -247,7 +269,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
   const buying = purchasingProductId === PREMIUM_PRODUCT_ID || pendingProductId === PREMIUM_PRODUCT_ID;
   const price = prices[PREMIUM_PRODUCT_ID];
   // Someone without premium asks for it instead of adding. While unknown the paywall is the "can't check" card.
-  const startAdd = () => (premium ? startAddToItinerary() : setShowPaywall(true));
+  const startAdd = () => (premium ? startAddToItinerary() : openPaywall(ADD_PAYWALL));
 
   const lockedBlocks = (
     <>
@@ -276,13 +298,15 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
               </AppButton>
             </CardShell>
           ) : (
+            // Its Unlock opens the page, never a purchase of its own (A-5). Not on screen while what the account owns
+            // loads (the loading screen) or can't be checked (the card above).
             <components.RequirePurchaseCard
               productId={PREMIUM_PRODUCT_ID}
               entitledProductIds={entitledProductIds}
-              title="Unlock This Place"
-              message="This is a Premium place. Unlock Premium to see its details and leave a review."
-              buyLabel={price ? `Unlock · ${price}` : "Unlock"}
-              onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+              title={PLACE_PAYWALL.title}
+              message={PLACE_PAYWALL.message}
+              buyLabel={price ? `${PLACE_PAYWALL.buyLabel} · ${price}` : PLACE_PAYWALL.buyLabel}
+              onBuy={() => openPaywall(PLACE_PAYWALL)}
             >
               {null}
             </components.RequirePurchaseCard>

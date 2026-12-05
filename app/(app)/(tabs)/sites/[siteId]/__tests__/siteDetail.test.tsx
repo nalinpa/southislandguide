@@ -171,8 +171,10 @@ import { fireEvent, renderRouter, screen, within } from "expo-router/testing-lib
 
 import SiteDetailRoute from "@/app/(app)/(tabs)/sites/[siteId]/index";
 import { logEvent } from "@/lib/analytics";
+import { includedIn } from "@/lib/constants/paywall";
 import type { Site } from "@/lib/models";
 import { darkEdge, tokens } from "@/lib/ui/tokens";
+import { outline, unnamed } from "@/test/a11y";
 
 const makeSite = (over: Partial<Site> = {}): Site => ({
   id: "site-1",
@@ -472,8 +474,12 @@ describe("without premium", () => {
     expect(screen.getAllByText("Riccarton Bush").length).toBeGreaterThan(0);
     expect(screen.getByText("Unlock This Place")).toBeTruthy();
     expect(screen.queryByText("+ Add to Trip")).toBeNull();
+    // A-5: the card's Unlock opens the page; only the page's own button buys, and the page stays up to report it.
     await fireEvent.press(screen.getByText("Unlock"));
+    expect(mockBuy).not.toHaveBeenCalled();
+    await fireEvent.press(within(screen.getByTestId("paywall-bar")).getByText("Unlock"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+    expect(screen.getByTestId("paywall-page")).toBeTruthy();
 
     // Can't tell what they own: never offer a purchase; ask to look again.
     mockGate.unknown = true;
@@ -587,6 +593,108 @@ describe("without premium", () => {
     await fireEvent.press(within(screen.getByTestId("paywall-top")).getByRole("button", { name: "Close" }));
 
     expect(screen.queryByTestId("paywall-top")).toBeNull();
+    expect(mockBuy).not.toHaveBeenCalled();
+  });
+});
+
+// A-5 (Task 12): the locked place's own Unlock opens the paywall page with the card's title, line and price label,
+// over the locked place; the page's button is the only one that buys.
+describe("the locked place's paywall page", () => {
+  const TITLE = "Unlock This Place";
+  const LINE = "This is a Premium place. Unlock Premium to see its details and leave a review.";
+  const scroll = () => within(screen.getByTestId("paywall-scroll"));
+  const bar = () => within(screen.getByTestId("paywall-bar"));
+  const openPage = async () => {
+    await openDetail();
+    await fireEvent.press(screen.getByText(mockPurchase.prices.kiwiguide_premium ? "Unlock · NZ$24.99" : "Unlock"));
+  };
+  beforeEach(() => {
+    mockGate.premium = false;
+    mockBag.site = makeSite({ isPremium: true, description: "", hoursNote: undefined });
+  });
+
+  it("has the card's own title, line and price label, Premium's list, and buys only from its button", async () => {
+    mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
+    await openPage();
+
+    expect(scroll().getByRole("header", { name: TITLE })).toBeTruthy();
+    expect(scroll().getByText(LINE)).toBeTruthy();
+    expect(scroll().getByText("What's included")).toBeTruthy();
+    expect(scroll().getByText("Every place in the guide")).toBeTruthy();
+    for (const words of ["You also get all of this:", "Your trip, day by day", "Questions"]) expect(screen.queryByText(words)).toBeNull();
+    expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "place", product: "kiwiguide_premium" });
+    expect(mockBuy).not.toHaveBeenCalled();
+
+    await fireEvent.press(bar().getByText("Unlock · NZ$24.99"));
+    expect(mockBuy).toHaveBeenCalledTimes(1);
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+  });
+
+  it("reads, top to bottom: the card's title and line, Premium's list, the card's button", async () => {
+    mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
+    await openPage();
+    const items = includedIn("kiwiguide_premium").map(({ name, line }) => `paywall > paywall-scroll > paywall-included > line "${name}. ${line}"`);
+
+    expect(outline(screen.getByTestId("paywall") as never).split("\n")).toEqual([
+      'paywall > paywall-top > button "Close"',
+      `paywall > paywall-scroll > header "${TITLE}"`,
+      `paywall > paywall-scroll > line "${LINE}"`,
+      `paywall > paywall-scroll > header "What's included"`,
+      ...items,
+      'paywall > paywall-bar > paywall-column > button "Unlock · NZ$24.99"',
+      'paywall > paywall-bar > paywall-column > line "One payment. No subscription."',
+      'paywall > paywall-bar > paywall-column > button "Not now"',
+    ]);
+    expect(unnamed(screen.getByTestId("paywall") as never)).toEqual([]);
+  });
+
+  it("shuts itself once Premium shows", async () => {
+    await openPage();
+    expect(screen.getByTestId("paywall-page")).toBeTruthy();
+
+    await setGate({ premium: true });
+
+    expect(screen.queryByTestId("paywall-page")).toBeNull();
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  // Part A point 1: the provider asks a guest to sign in and opens the login screen, which would be under the page.
+  it("a guest's Unlock shuts the page, then asks them to sign in", async () => {
+    mockSession.status = "guest";
+    mockSession.uid = undefined;
+    await openPage();
+    expect(scroll().getByText(LINE)).toBeTruthy();
+
+    await fireEvent.press(bar().getByText("Unlock"));
+
+    expect(screen.queryByTestId("paywall-page")).toBeNull();
+    expect(mockBuy).toHaveBeenCalledTimes(1);
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+  });
+
+  it("says a failed purchase in its bar, and on the place once it's shut", async () => {
+    await openPage();
+    mockPurchase.error = { productId: "kiwiguide_premium", message: "linked to another account" };
+    await setGate({});
+    expect(bar().getByText("linked to another account")).toBeTruthy();
+
+    await fireEvent.press(within(screen.getByTestId("paywall-top")).getByRole("button", { name: "Close" }));
+
+    expect(screen.queryByTestId("paywall-page")).toBeNull();
+    expect(screen.getByText("linked to another account")).toBeTruthy();
+  });
+
+  it("shows the purchase under way in its bar, and in place of the card once it's shut", async () => {
+    await openPage();
+    mockPurchase.pendingProductId = "kiwiguide_premium";
+    await setGate({});
+    expect(bar().getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+
+    await fireEvent.press(bar().getByText("Not now"));
+
+    expect(screen.queryByTestId("paywall-page")).toBeNull();
+    expect(screen.getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+    expect(screen.queryByText(TITLE)).toBeNull();
     expect(mockBuy).not.toHaveBeenCalled();
   });
 });

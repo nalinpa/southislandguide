@@ -91,19 +91,31 @@ jest.mock("@/components/itinerary/EditItemModal", () => {
       React.createElement(Text, null, label),
     );
   // Stands in for the stop editor's three ways out, and offers the same days the real
-  // one does: every day but the open one that isn't marked full.
+  // one does: every day but the open one that isn't marked full. It keeps what it was handed, counts its mounts, and
+  // holds a note not yet saved, as the real one does (its own paywall page, A-5: editItemModal.test.tsx).
   return {
-    EditItemModal: ({ item, moveLocked, moveUnverified, availableDays, currentDayId, onSave, onRemove, onMoveDay, onUnlock, onRecheck }: any) =>
-      item
+    EditItemModal: (props: any) => {
+      const { item, moveLocked, moveUnverified, moveChecking, availableDays, currentDayId, onSave, onRemove, onMoveDay, onRecheck } = props;
+      mockEditor.props = props;
+      React.useEffect(() => {
+        mockEditor.mounts++;
+      }, []);
+      const [draft, setDraft] = React.useState("");
+      return item
         ? React.createElement(
             View,
             null,
             // Its "can't check" row retries, as the real one's Retry does; it never buys.
             moveUnverified
               ? press("Edit Modal (can't check)", onRecheck)
-              : React.createElement(Text, null, moveLocked ? "Edit Modal (move locked)" : "Edit Modal"),
+              : React.createElement(
+                  Text,
+                  null,
+                  moveChecking ? "Edit Modal (checking)" : moveLocked ? "Edit Modal (move locked)" : "Edit Modal",
+                ),
+            press("Type a note", () => setDraft("bring cash")),
+            React.createElement(Text, null, `Draft: ${draft}`),
             press("Remove stop", () => onRemove(item.id)),
-            moveLocked && press("Unlock moving", onUnlock),
             // Ten hours, with a note; and thirteen, more than a day after a long drive has.
             press("Longer visit", () => onSave(item.id, 20, "bring cash")),
             press("Much longer visit", () => onSave(item.id, 26, "bring cash")),
@@ -111,9 +123,11 @@ jest.mock("@/components/itinerary/EditItemModal", () => {
               .filter((d: any) => d.id !== currentDayId && !d.full)
               .map((d: any) => press("Move to " + d.label, () => onMoveDay(item.id, d.id))),
           )
-        : null,
+        : null;
+    },
   };
 });
+const mockEditor = { props: {} as any, mounts: 0 };
 
 // Where a trip that starts in Christchurch sets off: the Gardens stand in for the town's hub. A trip records its
 // start town only when it came from the trip quiz; no other trip here has one.
@@ -525,15 +539,42 @@ describe("tier gating", () => {
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
-  it("passes the move lock down to the stop editor", async () => {
+  // A-5: the editor's rows open its own paywall page, whose button is the only one that buys (editItemModal.test.tsx);
+  // the trip hands it no way to buy of its own.
+  it("passes the move lock down to the stop editor, and no way to buy", async () => {
     const view = await openTrip();
 
     await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
 
     expect(view.getByText("Edit Modal (move locked)")).toBeTruthy();
+    expect(mockEditor.props).toMatchObject({ moveLocked: true, moveUnverified: false, moveChecking: false });
+    expect(Object.keys(mockEditor.props).filter((k) => /buy|unlock/i.test(k))).toEqual([]);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
 
-    await fireEvent.press(view.getByText("Unlock moving"));
-    expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
+  // Part A point 2: the editor's Retry asks for what the account owns again, and with no answer saved that is the
+  // trip's loading screen. The editor stays up through it, the same one, with the edits not yet saved.
+  it("keeps the stop editor up, with its edits, while what the account owns reloads", async () => {
+    mockGate.unknown = true;
+    const view = await openTrip();
+    await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
+    await fireEvent.press(view.getByText("Type a note"));
+    await fireEvent.press(view.getByText("Edit Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+    const mounts = mockEditor.mounts;
+
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Edit Modal (checking)")).toBeTruthy();
+    expect(view.getByText("Draft: bring cash")).toBeTruthy();
+
+    mockGate.loading = false;
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Edit Modal (move locked)")).toBeTruthy();
+    expect(view.getByText("Draft: bring cash")).toBeTruthy();
+    expect(mockEditor.mounts).toBe(mounts);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
   it("unlocks the editor's move row for an entitled user", async () => {

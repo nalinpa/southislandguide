@@ -1,8 +1,9 @@
-// Editing one stop: duration, note, move-to-another-day, remove. The premium-unlock path
-// out of this same modal is covered in premiumUnlockFromModal.test.tsx and is not repeated
-// here.
+// Editing one stop: duration, note, move-to-another-day, remove. Without Premium its two locked rows open the paywall
+// page inside the editor (A-5, Task 12, below); the page itself is covered in paywallPage.test.tsx and
+// premiumUnlockFromModal.test.tsx.
 
 jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
+jest.mock("@/lib/analytics", () => ({ logEvent: jest.fn() }));
 
 jest.mock("expo-image", () => {
   const React = require("react");
@@ -10,7 +11,13 @@ jest.mock("expo-image", () => {
   return { Image: (props: any) => React.createElement(View, props) };
 });
 
-const mockIap = { error: null as { productId: string; message: string } | null };
+const mockIap = {
+  error: null as { productId: string; message: string } | null,
+  requestBuy: jest.fn(),
+  prices: {} as Record<string, string>,
+  purchasingProductId: null as string | null,
+  pendingProductId: null as string | null,
+};
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockIap }));
 
 jest.mock("@/lib/hooksBag", () => ({
@@ -25,12 +32,15 @@ jest.mock("expo-router", () => ({
 }));
 
 import React from "react";
-import { Alert, StyleSheet } from "react-native";
-import { fireEvent, render } from "@testing-library/react-native";
+import { Alert, Keyboard, StyleSheet } from "react-native";
+import { fireEvent, render, within } from "@testing-library/react-native";
 
 import { EditItemModal } from "@/components/itinerary/EditItemModal";
+import { logEvent } from "@/lib/analytics";
 import { PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { PLANNER } from "@/lib/constants/gameplay";
+import { includedIn } from "@/lib/constants/paywall";
+import { outline, unnamed } from "@/test/a11y";
 import type { ItineraryItem } from "@/lib/models";
 
 // The first ancestor of a node whose flattened style sets `key`.
@@ -59,13 +69,15 @@ const days = [
   { id: "day-3", label: "Day 3", full: true },
 ];
 
-const open = (over: Record<string, unknown> = {}) =>
-  render(<EditItemModal item={item} currentDayId="day-1" availableDays={days} {...handlers} {...(over as any)} />);
+const editor = (over: Record<string, unknown> = {}) => (
+  <EditItemModal item={item} currentDayId="day-1" availableDays={days} {...handlers} {...(over as any)} />
+);
+const open = (over: Record<string, unknown> = {}) => render(editor(over));
 
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
-  mockIap.error = null;
+  Object.assign(mockIap, { error: null, prices: {}, purchasingProductId: null, pendingProductId: null });
   alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   // Runs the queued navigation straight away instead of waiting for an idle frame.
   global.requestIdleCallback = ((cb: any) => {
@@ -103,42 +115,74 @@ describe("a failed purchase", () => {
     [TRIP_PRODUCT_ID, false],
   ])("of %s shows: %s", async (productId, shows) => {
     mockIap.error = { productId, message: "linked to another account" };
-    const view = await open({ moveLocked: true, onUnlock: jest.fn() });
+    const view = await open({ moveLocked: true });
 
     expect(!!view.queryByText("linked to another account")).toBe(shows);
   });
 });
 
 // The editor shows the stop to everyone, but changing the trip is premium's (spec call 16).
+const CHANGE = "Changing a trip is a Premium feature";
+const MOVE = "Moving stops between days is a Premium feature";
+// The page's line under either row's title (ruling R38).
+const LINE = "Unlock Premium to change your trip any way you like.";
+const page = (view: any) => view.queryByTestId("paywall-page");
+const pageScroll = (view: any) => within(view.getByTestId("paywall-scroll"));
+const pageBar = (view: any) => within(view.getByTestId("paywall-bar"));
+// The page's own Close, in its top row: the editor has a Close of its own, over the photo.
+const pageClose = (view: any) => within(view.getByTestId("paywall-top")).getByRole("button", { name: "Close" });
+
 describe("without premium", () => {
-  const locked = { moveLocked: true, onUnlock: jest.fn(), onRecheck: jest.fn() };
+  const locked = { moveLocked: true, onRecheck: jest.fn() };
   const changes = async (view: any) => {
     await fireEvent.press(view.getByText("Save Changes"));
     await fireEvent.press(view.getByText("Remove from Trip"));
   };
 
-  it("Save Changes and Remove from Trip change nothing, and the unlock row buys premium", async () => {
+  it("Save Changes and Remove from Trip change nothing, and the unlock row opens the page, whose button buys premium", async () => {
     const view = await open({ ...locked, availableDays: [] });
     await changes(view);
 
     expect(handlers.onSave).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
     expect(handlers.onRemove).not.toHaveBeenCalled();
-    expect(view.getByText("Changing a trip is a Premium feature")).toBeTruthy();
-    await fireEvent.press(view.getByText("Changing a trip is a Premium feature"));
-    expect(locked.onUnlock).toHaveBeenCalledTimes(1);
+    expect(view.getByText(CHANGE)).toBeTruthy();
+    expect(page(view)).toBeNull();
+    await fireEvent.press(view.getByText(CHANGE));
+    expect(page(view)).toBeTruthy();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+
+    await fireEvent.press(pageBar(view).getByText("Unlock Trip Planning"));
+    expect(mockIap.requestBuy).toHaveBeenCalledTimes(1);
+    expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
   });
 
-  it("while purchases can't be checked: no purchase, nothing saved or removed, a retry instead", async () => {
-    const view = await open({ ...locked, moveUnverified: true, availableDays: [] });
+  it("while purchases can't be checked: no page, no purchase, nothing saved or removed, a retry instead", async () => {
+    const view = await open({ ...locked, moveUnverified: true });
     await changes(view);
 
     expect(handlers.onSave).not.toHaveBeenCalled();
     expect(handlers.onRemove).not.toHaveBeenCalled();
-    expect(view.queryByText("Changing a trip is a Premium feature")).toBeNull();
-    await fireEvent.press(view.getByText("Can't check your purchases right now"));
-    expect(locked.onRecheck).toHaveBeenCalledTimes(1);
-    expect(locked.onUnlock).not.toHaveBeenCalled();
+    expect(view.queryByText(CHANGE)).toBeNull();
+    expect(view.queryByText(MOVE)).toBeNull();
+    // Both rows say so, and each looks again.
+    for (const row of view.getAllByText("Can't check your purchases right now")) await fireEvent.press(row);
+    expect(locked.onRecheck).toHaveBeenCalledTimes(2);
+    expect(page(view)).toBeNull();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  it("while what the account owns loads: neither row opens the page, looks again or buys", async () => {
+    const view = await open({ ...locked, moveChecking: true });
+
+    for (const title of [MOVE, CHANGE]) {
+      expect(view.getByRole("button", { name: `${title} Unlock` })).toBeDisabled();
+      await fireEvent.press(view.getByText(title));
+    }
+
+    expect(page(view)).toBeNull();
+    expect(locked.onRecheck).not.toHaveBeenCalled();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
   it("with premium both work as before, with no unlock row", async () => {
@@ -148,6 +192,139 @@ describe("without premium", () => {
     expect(handlers.onSave).toHaveBeenCalledTimes(1);
     await fireEvent.press(view.getByText("Remove from Trip"));
     expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A-5 (Task 12): each locked row opens the paywall page inside the editor's own Modal, as New Trip does, so the edits
+// not yet saved are still there when it shuts.
+describe("the paywall page", () => {
+  const locked = { moveLocked: true, onRecheck: jest.fn() };
+
+  it.each([
+    [MOVE, days],
+    [CHANGE, []],
+  ])("the row %s opens it with the row's words as its title, Premium's list and the editor's button", async (title, availableDays) => {
+    mockIap.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
+    const view = await open({ ...locked, availableDays });
+
+    await fireEvent.press(view.getByText(title));
+
+    expect(pageScroll(view).getByRole("header", { name: title })).toBeTruthy();
+    expect(pageScroll(view).getByText(LINE)).toBeTruthy();
+    expect(pageScroll(view).getByText("What's included")).toBeTruthy();
+    expect(pageScroll(view).getByText("Change anything")).toBeTruthy();
+    // Another caller's page: no trip, no lead-in, no days or questions, and the button's words as they were.
+    for (const words of ["You also get all of this:", "Your trip, day by day", "Questions"]) expect(view.queryByText(words)).toBeNull();
+    expect(pageBar(view).getByText("Unlock Trip Planning · NZ$24.99")).toBeTruthy();
+    expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "trip", product: PREMIUM_PRODUCT_ID });
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  it("reads, top to bottom, as another caller's page: the row's title, the line, Premium's list, the bar", async () => {
+    mockIap.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
+    const view = await open(locked);
+    await fireEvent.press(view.getByText(MOVE));
+    const items = includedIn(PREMIUM_PRODUCT_ID).map(({ name, line }) => `paywall > paywall-scroll > paywall-included > line "${name}. ${line}"`);
+
+    expect(outline(view.getByTestId("paywall") as never).split("\n")).toEqual([
+      'paywall > paywall-top > button "Close"',
+      `paywall > paywall-scroll > header "${MOVE}"`,
+      `paywall > paywall-scroll > line "${LINE}"`,
+      `paywall > paywall-scroll > header "What's included"`,
+      ...items,
+      'paywall > paywall-bar > paywall-column > button "Unlock Trip Planning · NZ$24.99"',
+      'paywall > paywall-bar > paywall-column > line "One payment. No subscription."',
+      'paywall > paywall-bar > paywall-column > button "Not now"',
+    ]);
+    expect(unnamed(view.getByTestId("paywall") as never)).toEqual([]);
+  });
+
+  it.each([
+    ["its own Close, in its top row", pageClose],
+    ["Not now", (view: any) => pageBar(view).getByText("Not now")],
+  ])("%s shuts only the page: the editor stays up with its edits", async (_way, way) => {
+    const view = await open(locked);
+    await fireEvent.changeText(view.getByPlaceholderText("Add a note for this stop (optional)"), "Park early");
+    await fireEvent.press(stepper(view, "1 Hour").plus);
+
+    await fireEvent.press(view.getByText(CHANGE));
+    await fireEvent.press(way(view));
+
+    expect(page(view)).toBeNull();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(view.getByDisplayValue("Park early")).toBeTruthy();
+    expect(view.getByText("1.5 Hours")).toBeTruthy();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  // The note's keyboard would otherwise stay up over the page's bar, its button and Not now.
+  it("puts the keyboard away as it opens", async () => {
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    const view = await open(locked);
+
+    await fireEvent.press(view.getByText(CHANGE));
+
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
+  });
+
+  it("shuts itself once Premium shows, and the edits not yet saved are kept and saved", async () => {
+    const view = await open(locked);
+    await fireEvent.changeText(view.getByPlaceholderText("Add a note for this stop (optional)"), "Park early");
+    await fireEvent.press(view.getByText(MOVE));
+    await fireEvent.press(pageBar(view).getByText("Unlock Trip Planning"));
+    expect(page(view)).toBeTruthy();
+
+    await view.rerender(editor({ ...locked, moveLocked: false }));
+
+    expect(page(view)).toBeNull();
+    expect(view.getByDisplayValue("Park early")).toBeTruthy();
+    await fireEvent.press(view.getByText("Save Changes"));
+    expect(handlers.onSave).toHaveBeenCalledWith("item-1", 2, "Park early");
+    expect(mockIap.requestBuy).toHaveBeenCalledTimes(1);
+  });
+
+  // Part A point 2: a reload of what the account owns keeps the page (and the editor) up; if it lands on can't check,
+  // the page is that short card, which looks again and never sells.
+  it("stays up through a reload of what the account owns, shown once, and turns to Can't check if that's the answer", async () => {
+    const view = await open(locked);
+    await fireEvent.press(view.getByText(CHANGE));
+
+    await view.rerender(editor({ ...locked, moveChecking: true }));
+    expect(pageBar(view).getByText("Unlock Trip Planning")).toBeTruthy();
+
+    await view.rerender(editor({ ...locked, moveUnverified: true }));
+    expect(page(view)).toBeNull();
+    expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();
+    await fireEvent.press(view.getByText("Try Again"));
+    expect(locked.onRecheck).toHaveBeenCalledTimes(1);
+
+    await view.rerender(editor(locked));
+    expect(page(view)).toBeTruthy();
+    expect((logEvent as jest.Mock).mock.calls.filter((c) => c[0] === "paywall_shown")).toHaveLength(1);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  it("says a failed purchase in its bar, and under the row once it's shut", async () => {
+    const view = await open(locked);
+    await fireEvent.press(view.getByText(CHANGE));
+
+    mockIap.error = { productId: PREMIUM_PRODUCT_ID, message: "linked to another account" };
+    await view.rerender(editor(locked));
+    expect(pageBar(view).getByText("linked to another account")).toBeTruthy();
+
+    await fireEvent.press(pageClose(view));
+    expect(view.getByText("linked to another account")).toBeTruthy();
+  });
+
+  it("starts shut for the next stop", async () => {
+    const view = await open(locked);
+    await fireEvent.press(view.getByText(CHANGE));
+
+    await view.rerender(editor({ ...locked, item: null }));
+    await view.rerender(editor({ ...locked, item: { ...item, id: "item-2" } }));
+
+    expect(page(view)).toBeNull();
   });
 });
 

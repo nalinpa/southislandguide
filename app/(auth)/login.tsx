@@ -318,6 +318,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 24,
   },
-  // components/auth/SignInForm.tsx's "or".
-  webTrip: { fontSize: 14, color: tokens.colors.textMuted },
+  // components/auth/SignInForm.tsx's "or". Centred, as the form's links are; 10 on top of the guest link's own 10 of
+  // padding makes the 20 between the links' words.
+  webTrip: { fontSize: 14, color: tokens.colors.textMuted, textAlign: "center", marginTop: 10 },
 });

@@ -104,6 +104,9 @@ const mockSignUp = createUserWithEmailAndPassword as jest.Mock;
 const mockResetEmail = sendPasswordResetEmail as jest.Mock;
 
 const WEB_TRIP = "Made your trip on kiwiguide.app? Sign in with the same account and it's waiting in Trips.";
+// The "or" line's look in its light/dark pair, centred as the form's links are (the engine's stacked links column), and
+// 10 pt down, which with the guest link's own 10 of padding makes the 20 between the links' words.
+const WEB_TRIP_LOOK = { fontSize: 14, color: tokens.colors.textMuted, textAlign: "center", marginTop: 10 } as const;
 // The words in the form's panel, top to bottom.
 const panelWords = (view: any) =>
   within(view.getByTestId("login-panel"))
@@ -198,8 +201,21 @@ describe("render", () => {
     expect(lines[0].props.children).toBe(WEB_TRIP);
     expect(view.queryByRole("button", { name: WEB_TRIP })).toBeNull();
     expect(view.queryByRole("link")).toBeNull();
-    // The "or" line's look, in its light/dark pair.
-    expect(lines[0]).toHaveStyle({ fontSize: 14, color: tokens.colors.textMuted });
+    expect(lines[0]).toHaveStyle(WEB_TRIP_LOOK);
+    expect(panelWords(view).slice(-2)).toEqual(["Continue as guest", WEB_TRIP]);
+  });
+
+  // It goes with the guest link, which every form has: on Create an account it also catches a buyer about to make a
+  // second account.
+  it.each([
+    ["Create an account", "Create account"],
+    ["Forgot password?", "Send reset link"],
+  ])("keeps the website buyers' line under the guest way in after %s", async (link, submit) => {
+    const view = await render(<LoginScreen />);
+    await fireEvent.press(view.getByText(link));
+
+    expect(view.getByRole("button", { name: submit })).toBeTruthy();
+    expect(view.getByText(WEB_TRIP)).toHaveStyle(WEB_TRIP_LOOK);
     expect(panelWords(view).slice(-2)).toEqual(["Continue as guest", WEB_TRIP]);
   });
 
@@ -497,7 +513,7 @@ describe("wide", () => {
     ui().__setWide(true, win);
     const view = await render(<LoginScreen />);
 
-    expect(view.getByText(WEB_TRIP)).toHaveStyle({ fontSize: 14, color: tokens.colors.textMuted });
+    expect(view.getByText(WEB_TRIP)).toHaveStyle(WEB_TRIP_LOOK);
     expect(panelWords(view).slice(-2)).toEqual(["Continue as guest", WEB_TRIP]);
   });
 

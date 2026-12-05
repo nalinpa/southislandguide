@@ -29,6 +29,9 @@ export type TourStep = {
   opens?: string;
   // A quiet second button that ends the tour too, where Skip Tour is on the other steps.
   closeLabel?: string;
+  // For a guest only (TourContext): a quiet link under the buttons that ends the tour, opens this screen, and is
+  // logged as `button`.
+  guestLink?: { label: string; opens: string; button: string };
   title: string;
   body: string;
 };
@@ -97,6 +100,9 @@ export const TOUR_STEPS: TourStep[] = [
     // The way in, for the quiz's analytics (quiz_start).
     opens: "/build-trip?from=tour",
     closeLabel: "Not Now",
+    // A trip made on kiwiguide.app is on their account, not the guest's phone (owner, 2026-12-05). Opened as the app's
+    // other Sign In buttons open it.
+    guestLink: { label: "Bought a trip online? Sign in", opens: "/(auth)/login", button: "signin" },
     title: "Build Your Trip",
     body: "Answer a few questions and we'll plan your days.",
   },

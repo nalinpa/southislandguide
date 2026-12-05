@@ -190,6 +190,51 @@ describe("SpotlightOverlay", () => {
       expect(screen.getByText("Build My Trip").props.numberOfLines).toBeUndefined();
     });
 
+    // Website buyers (owner, 2026-12-05): a guest's trip from kiwiguide.app is on their account, so a quiet link under
+    // the buttons signs them in.
+    const SIGN_IN = "Bought a trip online? Sign in";
+
+    it("gives a guest a quiet sign-in link under the buttons, 44pt tall, read out as its words", async () => {
+      await toLast();
+      const link = within(screen.getByTestId("tour-card")).getByRole("button", { name: SIGN_IN });
+      const skipText = StyleSheet.flatten(screen.getByText("Not Now").props.style);
+
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(44);
+      expect(StyleSheet.flatten(screen.getByText(SIGN_IN).props.style)).toEqual(skipText);
+      // Under the row with Not Now and Build My Trip: the card's last part.
+      const card = screen.getByTestId("tour-card");
+      expect(card.children[card.children.length - 1]).toBe(link);
+    });
+
+    it("ends the tour from the sign-in link and opens sign-in, logged as signin", async () => {
+      await toLast();
+      const { router } = require("expo-router");
+      router.push.mockClear();
+
+      await fireEvent.press(screen.getByRole("button", { name: SIGN_IN }));
+
+      expect(screen.toJSON()).toBeNull();
+      expect(router.push).toHaveBeenCalledWith("/(auth)/login");
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(logEvent().mock.calls).toEqual([["tour_finished", { button: "signin" }]]);
+    });
+
+    it("has no sign-in link for someone signed in with no trip, or on a guest's other steps", async () => {
+      await show();
+      await act(async () => tour.start("guest"));
+      for (let i = 0; i < 7; i++) {
+        expect(screen.queryByRole("button", { name: SIGN_IN })).toBeNull();
+        await act(async () => tour.next());
+      }
+      expect(screen.getByRole("button", { name: SIGN_IN })).toBeTruthy();
+
+      await act(async () => tour.start("free"));
+      for (let i = 0; i < 8; i++) await act(async () => tour.next());
+      expect(screen.getByRole("header", { name: "Build Your Trip" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: SIGN_IN })).toBeNull();
+      expect(screen.queryByText(SIGN_IN)).toBeNull();
+    });
+
     it("keeps Not Now at least 44pt tall, in Skip Tour's quiet look", async () => {
       await show();
       await act(async () => tour.start("guest"));

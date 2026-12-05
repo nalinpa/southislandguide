@@ -30,6 +30,8 @@ describe("tourSteps", () => {
         // the way in, for analytics (quiz_start)
         opens: "/build-trip?from=tour",
         closeLabel: "Not Now",
+        // Shown to a guest only (TourContext decides it).
+        guestLink: { label: "Bought a trip online? Sign in", opens: "/(auth)/login", button: "signin" },
         title: "Build Your Trip",
         body: "Answer a few questions and we'll plan your days.",
       });
@@ -37,6 +39,12 @@ describe("tourSteps", () => {
       expect(map.id).toBe("map");
       expect(map.nextLabel).toBeUndefined();
     }
+  });
+
+  // Website buyers (owner, 2026-12-05): a trip made on kiwiguide.app is on their account, so a guest is offered sign-in
+  // on the last step. It opens sign-in as the app's other Sign In buttons do, and is logged as "signin".
+  it("has a guest's sign-in link on the trip quiz's step, and on no other", () => {
+    expect(TOUR_STEPS.filter((s) => s.guestLink).map((s) => s.id)).toEqual(["buildTrip"]);
   });
 
   it("gives each person the words in the plan", () => {

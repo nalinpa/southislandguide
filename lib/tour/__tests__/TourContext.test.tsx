@@ -114,6 +114,47 @@ describe("TourContext", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  // Website buyers (owner, 2026-12-05): their trip is on their account, so a guest's last step has a way to sign in.
+  describe("the guest's sign-in link", () => {
+    const toLast = async (who: "guest" | "free" | "paid") => {
+      const { result } = await renderHook(() => useTour(), { wrapper });
+      await act(async () => result.current.start(who));
+      while (result.current.step?.id !== "buildTrip") await act(async () => result.current.next());
+      mockPush.mockClear();
+      (logEvent as jest.Mock).mockClear();
+      return result;
+    };
+
+    it("is on a guest's last step, and on none of their other steps", async () => {
+      const { result } = await renderHook(() => useTour(), { wrapper });
+      await act(async () => result.current.start("guest"));
+      const links: (string | undefined)[] = [];
+      while (result.current.active) {
+        links.push(result.current.guestLink?.label);
+        await act(async () => result.current.next());
+      }
+      expect(links).toEqual([...Array(7).fill(undefined), "Bought a trip online? Sign in"]);
+    });
+
+    it("isn't there for someone signed in with no trip", async () => {
+      for (const who of ["free", "paid"] as const) {
+        const result = await toLast(who);
+        expect(result.current.guestLink).toBeNull();
+      }
+    });
+
+    it("ends the tour as Not Now does, opens sign-in, and logs the button as signin", async () => {
+      const result = await toLast("guest");
+
+      await act(async () => result.current.followGuestLink());
+
+      expect(result.current.active).toBe(false);
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith("/(auth)/login");
+      expect((logEvent as jest.Mock).mock.calls).toEqual([["tour_finished", { button: "signin" }]]);
+    });
+  });
+
   // The trip quiz's step is for someone with no trip: a trip they have would be replaced by the one they pick. Decided
   // as the tour reaches its end, from the trips the app has then.
   describe("the trip quiz's step", () => {

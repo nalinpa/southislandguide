@@ -85,7 +85,7 @@ jest.mock("expo-router", () => ({
 }));
 
 import React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -102,6 +102,13 @@ import { StyleSheet } from "react-native";
 const mockSignIn = signInWithEmailAndPassword as jest.Mock;
 const mockSignUp = createUserWithEmailAndPassword as jest.Mock;
 const mockResetEmail = sendPasswordResetEmail as jest.Mock;
+
+const WEB_TRIP = "Made your trip on kiwiguide.app? Sign in with the same account and it's waiting in Trips.";
+// The words in the form's panel, top to bottom.
+const panelWords = (view: any) =>
+  within(view.getByTestId("login-panel"))
+    .getAllByText(/./)
+    .map((t: any) => t.props.children);
 
 const fill = async (view: any, fields: Record<string, string>) => {
   for (const [label, value] of Object.entries(fields)) await fireEvent.changeText(view.getByLabelText(label), value);
@@ -177,6 +184,23 @@ describe("render", () => {
     expect(view.getByText("Email")).toHaveStyle({ color: tokens.colors.text });
     expect(view.getByText("Create an account")).toHaveStyle({ color: tokens.colors.selected });
     expect(view.getByText("Continue as guest")).toHaveStyle({ color: tokens.colors.selected });
+  });
+
+  // Website buyers (owner, 2026-12-05): a trip made on kiwiguide.app is on their account, so they're told to sign in
+  // rather than carry on as a guest. The guest link is the engine form's last row (AuthPanel, stacked), so the line
+  // goes straight under it, the nearest the app can put it.
+  it("tells website buyers to sign in, in a plain quiet line straight after the guest way in", async () => {
+    const view = await render(<LoginScreen />);
+
+    // One element, so VoiceOver reads it as one line; no part of it a link.
+    const lines = view.getAllByText(WEB_TRIP);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].props.children).toBe(WEB_TRIP);
+    expect(view.queryByRole("button", { name: WEB_TRIP })).toBeNull();
+    expect(view.queryByRole("link")).toBeNull();
+    // The "or" line's look, in its light/dark pair.
+    expect(lines[0]).toHaveStyle({ fontSize: 14, color: tokens.colors.textMuted });
+    expect(panelWords(view).slice(-2)).toEqual(["Continue as guest", WEB_TRIP]);
   });
 
   it("puts the form on a white sheet with rounded top corners", async () => {
@@ -463,6 +487,18 @@ describe("wide", () => {
     ui().__setWide(true, { width: 669, height: 951 });
     const wide = await render(<LoginScreen />);
     expect(wide.getByRole("button", { name: "Create an account" })).toHaveStyle({ borderWidth: 1.5, height: 52 });
+  });
+
+  it.each([
+    ["the open Duo upright", { width: 669, height: 951 }],
+    ["the open Duo sideways", { width: 951, height: 669 }],
+    ["an iPad", { width: 1376, height: 1032 }],
+  ])("keeps the website buyers' line on the card, after the guest way in, on %s", async (_name, win) => {
+    ui().__setWide(true, win);
+    const view = await render(<LoginScreen />);
+
+    expect(view.getByText(WEB_TRIP)).toHaveStyle({ fontSize: 14, color: tokens.colors.textMuted });
+    expect(panelWords(view).slice(-2)).toEqual(["Continue as guest", WEB_TRIP]);
   });
 
   it("keeps the typed form across a fold", async () => {

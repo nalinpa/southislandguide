@@ -200,6 +200,23 @@ describe("TourAutoStart", () => {
       expect(mockRequestReview).not.toHaveBeenCalled();
     });
 
+    // A guest's last step can open sign-in instead (a trip bought on kiwiguide.app): nor over that.
+    it("doesn't ask over sign-in the tour ended in", async () => {
+      const view = await render(<TourAutoStart />);
+      await settle();
+      jest.useFakeTimers();
+      mockActive = true;
+      await view.rerender(<TourAutoStart />);
+      mockActive = false;
+      mockSegments = ["(auth)", "login"];
+      await view.rerender(<TourAutoStart />);
+
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(mockRequestReview).not.toHaveBeenCalled();
+    });
+
     it("doesn't ask when the tour is replayed from Profile", async () => {
       await act(async () => {
         await AsyncStorage.setItem(TOUR_SEEN_KEY, "1");

@@ -22,11 +22,18 @@ type TourContextValue = {
   skip: () => void;
   // The last step's quiet second button (its closeLabel): ends the tour as its main button does, opening nothing.
   close: () => void;
+  // The step's guest link (its guestLink), on a guest's tour only; null otherwise.
+  guestLink: TourStep["guestLink"] | null;
+  // Ends the tour as close does, logged with the link's button, and opens its screen.
+  followGuestLink: () => void;
   registerTarget: (id: string, rect: TourRect) => void;
   registerStepRoute: (key: string, route: string | undefined) => void;
 };
 
 const TourContext = createContext<TourContextValue | null>(null);
+
+// A button's words as the id tour_finished logs: "Build My Trip" is "build_my_trip".
+const buttonId = (label?: string) => label?.toLowerCase().replace(/ /g, "_");
 
 function rectsEqual(a: TourRect | undefined, b: TourRect): boolean {
   return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -97,10 +104,10 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
   const skip = useCallback(() => setActive(false), []);
 
   // Finished, from the last step's button or its quiet second one: logged with the button's words as an id
-  // ("build_my_trip", "not_now"), or with none for an unnamed Done, as before the quiz's step. The screen the step
-  // leads to is opened once the tour is down.
-  const finish = useCallback((label?: string, opens?: string) => {
-    if (label) logEvent("tour_finished", { button: label.toLowerCase().replace(/ /g, "_") });
+  // ("build_my_trip", "not_now"), or the guest link's own ("signin"), or with none for an unnamed Done, as before the
+  // quiz's step. The screen the step leads to is opened once the tour is down.
+  const finish = useCallback((button?: string, opens?: string) => {
+    if (button) logEvent("tour_finished", { button });
     else logEvent("tour_finished");
     setActive(false);
     if (opens) router.push(opens as never);
@@ -110,16 +117,21 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     const nextIndex = stepIndex + 1;
     if (nextIndex >= shown.length) {
       const last = shown[stepIndex];
-      finish(last?.nextLabel, last?.opens);
+      finish(buttonId(last?.nextLabel), last?.opens);
       return;
     }
     goToStep(shown, nextIndex);
   }, [shown, stepIndex, goToStep, finish]);
 
-  const close = useCallback(() => finish(shown[stepIndex]?.closeLabel), [shown, stepIndex, finish]);
+  const close = useCallback(() => finish(buttonId(shown[stepIndex]?.closeLabel)), [shown, stepIndex, finish]);
 
   const step = active ? shown[stepIndex] ?? null : null;
   const targetRect = step ? targets[step.id] ?? null : null;
+
+  const guestLink = audience === "guest" ? step?.guestLink ?? null : null;
+  const followGuestLink = useCallback(() => {
+    if (guestLink) finish(guestLink.button, guestLink.opens);
+  }, [guestLink, finish]);
 
   const value = useMemo<TourContextValue>(
     () => ({
@@ -132,10 +144,12 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
       next,
       skip,
       close,
+      guestLink,
+      followGuestLink,
       registerTarget,
       registerStepRoute,
     }),
-    [active, step, stepIndex, shown.length, targetRect, start, next, skip, close, registerTarget, registerStepRoute],
+    [active, step, stepIndex, shown.length, targetRect, start, next, skip, close, guestLink, followGuestLink, registerTarget, registerStepRoute],
   );
 
   return <TourContext.Provider value={value}>{children}</TourContext.Provider>;

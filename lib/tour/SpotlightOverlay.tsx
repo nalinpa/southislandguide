@@ -46,7 +46,7 @@ const TAB_BAR = 64;
 const DIM_RGB = "3,38,43";
 
 export function SpotlightOverlay() {
-  const { active, step, stepIndex, stepCount, targetRect, next, skip, close } = useTour();
+  const { active, step, stepIndex, stepCount, targetRect, next, skip, close, guestLink, followGuestLink } = useTour();
   const win = useWindowDimensions();
   const wide = useWide();
   const { foldY, upright, ...halves } = useHalves();
@@ -251,6 +251,18 @@ export function SpotlightOverlay() {
             <Text style={styles.nextText}>{step.nextLabel ?? (isLast ? "Done" : "Next")}</Text>
           </Pressable>
         </View>
+        {/* A guest's way to sign in (a trip bought on kiwiguide.app), under the buttons in Not Now's quiet look. No
+            hitSlop: it is 44 tall already, and right under Not Now. */}
+        {guestLink ? (
+          <Pressable
+            style={({ pressed }) => [styles.skipBtn, pressed && styles.pressed]}
+            onPress={followGuestLink}
+            accessibilityRole="button"
+            accessibilityLabel={guestLink.label}
+          >
+            <Text style={styles.skipText}>{guestLink.label}</Text>
+          </Pressable>
+        ) : null}
       </Animated.View>
     </Pressable>
   );

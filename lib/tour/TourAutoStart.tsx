@@ -52,10 +52,10 @@ export function TourAutoStart() {
   // Typed routes narrow the segments to the route being typed; any route can be current.
   const segments = useSegments() as string[];
   const onTabs = segments[1] === "(tabs)";
-  // Read when the rating is due: the tour's last step can open the trip quiz, and the
-  // rating card isn't put over its first question.
+  // Read when the rating is due: the tour's last step can open the trip quiz (or, for a guest,
+  // sign-in), and the rating card isn't put over its first question (or the sign-in form).
   const onQuiz = useRef(false);
-  onQuiz.current = segments[0] === "build-trip";
+  onQuiz.current = segments[0] === "build-trip" || segments[0] === "(auth)";
   const locationAnswered = useLocationAnswered();
 
   // Null until read. A store that can't be read counts as seen: better no tour than one

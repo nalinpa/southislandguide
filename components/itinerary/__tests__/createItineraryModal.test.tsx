@@ -237,6 +237,21 @@ describe("New Trip without premium", () => {
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
+  // The lock comes on with a Premium trip picked (briefly, after Premium is bought in the sheet while the answer
+  // reloads): the trip is kept on screen but not saved.
+  it("keeps a Premium trip picked when it locks while open, and won't save it", async () => {
+    const view = await openModal({ showTemplateOption: true });
+    await fireEvent.press(view.getByText("Blank"));
+    await fireEvent.press(view.getByText(locked.label));
+
+    await view.rerender(sheet({ locked: true }));
+
+    expect(view.getByText(locked.label)).toBeTruthy();
+    await fireEvent.press(view.getByText("Create Trip"));
+    await waitFor(() => expect(view.getByText("Premium — unlock to start a blank trip.")).toBeTruthy());
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+  });
+
   it("starts fresh each time it opens, by the lock it opens with", async () => {
     const view = await openModal({ showTemplateOption: true });
     await fireEvent.changeText(view.getByPlaceholderText(NAME), "Hot Pools Weekend");
@@ -563,6 +578,22 @@ describe("editing a trip", () => {
     await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
     expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", startDate: "2027-03-10", endDate: "2027-03-12" });
     expect(view.queryByText("Premium — unlock to start a blank trip.")).toBeNull();
+  });
+
+  // After 1.7: the form is kept when the lock changes while it's open, so a count of days changed before a lock came
+  // on (a refund landing on a refetch) is still there, greyed. It isn't saved: the save says why, in the banner's words.
+  it("Edit Trip that locks while open won't save the days changed before it locked", async () => {
+    const view = await openModal({ trip });
+    await fireEvent.press(view.getByLabelText("More days"));
+    expect(view.getByText("4 days")).toBeTruthy();
+
+    await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
+    expect(view.getByText("4 days")).toBeTruthy();
+    await fireEvent.press(view.getByText("Save Changes"));
+
+    // the line by the button, the banner's words over the form
+    expect(view.getAllByText("Premium — unlock to change the number of days")).toHaveLength(2);
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
   it("Edit Trip can't check purchases: says so with a retry, never offers to unlock", async () => {

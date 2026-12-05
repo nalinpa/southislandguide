@@ -134,7 +134,7 @@ export default function ItineraryListPage() {
   // A single trip (below) doesn't wait here on what the account owns: the trip view waits on that itself, keeping its
   // stop editor, the edits not yet saved and the paywall page up through a reload (the editor's Retry, Task 12). Nor
   // does New Trip's sheet while it's open: its "can't check" card's Try again is such a reload, and the sheet keeps
-  // what was typed in it and its card up through it.
+  // what was typed in it through it. The card itself hides while it checks, and comes back if it still can't.
   if (session.status === "loading" || loading || (entitlementsLoading && itineraries.length !== 1 && !isCreating)) {
     return (
       <Screen>

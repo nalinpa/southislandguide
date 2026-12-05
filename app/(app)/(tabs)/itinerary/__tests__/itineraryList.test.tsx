@@ -320,11 +320,15 @@ describe("loading and failure", () => {
       expect(view.getByText("Loading your trips...")).toBeTruthy();
     });
 
-    it("still waits on the session and the trips with the sheet open", async () => {
+    it.each([
+      ["the session", () => (mockSession.status = "loading")],
+      ["the trips", () => (mockTrips.loading = true)],
+    ])("still waits on %s with the sheet open", async (_n, loads) => {
       const view = await render(<ItineraryListPage />);
       await fireEvent.press(view.getByText("Create a Trip"));
+      expect(view.getByText("Create Modal")).toBeTruthy();
 
-      mockTrips.loading = true;
+      loads();
       await view.rerender(<ItineraryListPage />);
       expect(view.getByText("Loading your trips...")).toBeTruthy();
       expect(view.queryByText("Create Modal")).toBeNull();

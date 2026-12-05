@@ -66,6 +66,9 @@ function isoDate(d: Date): string {
 // so it's correct for any user, not just NZ testers.
 const DEVICE_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+// Editing without premium: the banner over the form, and the save's line if the days changed before the lock came on.
+const LOCKED_DAYS = "Premium — unlock to change the number of days";
+
 export function CreateItineraryModal({
   visible,
   locked = false,
@@ -147,6 +150,12 @@ export function CreateItineraryModal({
   // Every day moves with a new start and keeps its places; a longer trip gets empty days
   // at the end, a shorter one loses its last days, after asking if they hold places.
   const handleSave = async (editing: Itinerary) => {
+    // The form is kept if the lock comes on while it's open (a refund landing on a refetch), with the days changed
+    // before it: those aren't saved. Locked from the start, the stepper never moves.
+    if (locked && numDays !== editing.days.length) {
+      setErrorMsg(LOCKED_DAYS);
+      return;
+    }
     const newStart = isoDate(startDate);
     const days = redateTrip(editing.days, newStart, numDays, () => `day_${randomUUID()}`);
     const newEnd = days[days.length - 1].date;
@@ -327,7 +336,7 @@ export function CreateItineraryModal({
                   <View style={styles.lockBanner}>
                     <Lock size={14} color={tokens.colors.textMuted} />
                     <AppText style={styles.lockBannerText}>
-                      {trip ? "Premium — unlock to change the number of days" : "Premium — unlock to customize your trip"}
+                      {trip ? LOCKED_DAYS : "Premium — unlock to customize your trip"}
                     </AppText>
                   </View>
                 ))}

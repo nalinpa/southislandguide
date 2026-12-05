@@ -19,6 +19,8 @@ type Props = {
   onTap: () => void;
   /** Above the trip's name, inside the scroll. */
   header?: ReactNode;
+  /** After the last day, inside the scroll (the builder's trip page: where each activity is, the season tip). */
+  below?: ReactNode;
   /** In a bar fixed under the trip: the guest's sign-in row, the builder's Unlock button. */
   footer?: ReactNode;
   /** Wide: a tap on a row opens that day beside the list, and a tap on a stop opens its place (the guest's sample).
@@ -30,7 +32,7 @@ type Props = {
 // and the builder's taste of a trip not paid for yet (docs/plans/1.7-design.md, call 1). No dates, as it isn't booked.
 // On the open Duo or an iPad the list sits on the list side with a day beside it (the signed-in trip's split,
 // ItineraryDetailView). Same tree on every width, so a fold keeps the list's scroll and the open day.
-export function LockedTrip({ title, days, onTap, header, footer, browse = false }: Props) {
+export function LockedTrip({ title, days, onTap, header, below, footer, browse = false }: Props) {
   const { places, list } = usePlaceLookup();
   const imageFor = useCallback((areaId: string) => areaImage(areaId, list), [list]);
   const wide = useWide();
@@ -67,6 +69,7 @@ export function LockedTrip({ title, days, onTap, header, footer, browse = false 
             onOpenDay={onTap}
             locked
             header={header}
+            footer={below}
           />
         </View>
         {wide ? (

@@ -81,8 +81,7 @@ jest.mock("@/lib/hooks/useAuthForm", () => ({
     ...mockForm,
   }),
 }));
-// The taste of a trip (1.7): the store's price, the app's places (none here), and the day's drives (the engine's).
-jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => ({ prices: { kiwiguide_trip_premium: "$25.00" } }) }));
+// The trip page (1.7): the app's places (none here), and the day's drives (the engine's).
 jest.mock("@/lib/hooks/usePlaceLookup", () => ({
   usePlaceLookup: () => ({ places: () => undefined, list: [], ready: true, count: 0, err: "", refresh: () => {} }),
 }));
@@ -309,18 +308,30 @@ describe("the quiz in dark", () => {
     expect(lightColours(view.toJSON())).toEqual([]);
   });
 
-  // 1.7: the taste of a trip not paid for yet, on a phone and on a wide screen: its button and a message under the
-  // trip, and a purchase under way.
-  it("draws a trip's taste in dark colours only, on a phone and on a wide screen", async () => {
+  // 1.7: the trip page of a trip not paid for yet, on a phone and on a wide screen: its card, its Why rows, what the
+  // route has nothing for, the season tip and Start again; its button, the line under it and a message over it, and a
+  // purchase under way.
+  it("draws a trip's page in dark colours only, on a phone and on a wide screen", async () => {
     const trips = quizTrips(ALL, TODAY);
     expect(trips.length).toBeGreaterThan(0);
     for (const wide of [false, true]) {
       require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
       for (const props of [{ message: "Couldn't start purchase. Please try again." }, { busy: true }]) {
         const view = await render(
-          <TripTaste trip={trips[0]} offer={{ kind: "buy", productId: "kiwiguide_trip_premium" }} onUnlock={noop} {...props} />,
+          <TripTaste
+            trip={trips[0]}
+            trips={trips}
+            state={ALL}
+            today={TODAY}
+            line="Save it, change anything, get every place in the guide."
+            onUnlock={noop}
+            onAgain={noop}
+            {...props}
+          />,
         );
         expect(view.getAllByText(/Day 1/).length).toBeGreaterThan(0);
+        expect(view.getByText("Why this trip?")).toBeTruthy();
+        expect(view.getByText(/^Summer: /)).toBeTruthy();
         expect(lightColours(view.toJSON())).toEqual([]);
         await view.unmount();
       }

@@ -2,7 +2,10 @@
 // account.js's tripDates), which the copy (quizLogic.js) leaves out, as quizFlow.ts has its clicks. Plain functions
 // over the copied lists and rules; their cases are the website's (lib/__tests__/flowWords.test.ts).
 import builderData from "@/assets/data/builder-data.json";
+import { TRIP_PREMIUM_PRODUCT_ID } from "@/lib/constants/commerce";
 import type { QuizState, QuizStep } from "./quizFlow";
+import type { QuizTrip } from "./quizTrips";
+import type { TripOffer } from "./tripOffer";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const site = require("./quizLogic") as {
@@ -12,6 +15,8 @@ const site = require("./quizLogic") as {
   BANDS: { id: string; label: string }[];
   SEASONS: { id: string; label: string }[];
   MONTH_NAMES: string[];
+  ACTIVITIES: { id: string; label: string }[];
+  seasonLine: (season: string | undefined) => string | null;
   whenOf: (st: QuizState, today: Date) => { month: number | null; year: number | null; season: string; date: string | null } | null;
   tripRange: (first: string, days: number) => { first: string; last: string };
 };
@@ -113,3 +118,33 @@ export function breakPhotos(start: string | null): string[] {
     .map((p) => p.thumb as string);
   return [t.img, ...(more.length === 2 ? more : [])];
 }
+
+/**
+ * The line under the trip page's button (quiz.js UNLOCK_LINE, unlockLine): what unlocking the trip adds. Premium comes
+ * with a hand-checked trip and with the bundle; the trip alone (Premium already), or a built trip while the account
+ * isn't known, adds the trip. A free trip, or one theirs already, has no trip page: it saves on pick.
+ */
+export function unlockLine(kind: QuizTrip["kind"], offer: TripOffer | null): string {
+  if (offer?.kind === "credit") return "Save it at no charge: you’ve paid for a trip.";
+  const bundle = offer?.kind === "buy" && offer.productId === TRIP_PREMIUM_PRODUCT_ID;
+  return kind === "suggested" || bundle ? "Save it, change anything, get every place in the guide." : "Save it to Trips and change anything.";
+}
+
+const activityName = (id: string) => site.ACTIVITIES.find((a) => a.id === id)?.label ?? id;
+const or = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
+
+/** What the route has nothing for of the activities asked for ("Nothing for wine on this route."); "" for none. */
+export function missingLine(trip: Pick<QuizTrip, "missing">): string {
+  return trip.missing.length ? `Nothing for ${or(trip.missing.map((a) => activityName(a).toLowerCase()))} on this route.` : "";
+}
+
+/** Where each activity asked for is: "Stargazing: Mt John (Day 2), …", one line each, none for one the trip hasn't. */
+export function activityLines(trip: Pick<QuizTrip, "days">, activities: string[]): string[] {
+  return activities.flatMap((a) => {
+    const at = trip.days.flatMap((d, k) => d.items.filter((i) => i.activities.includes(a)).map((i) => `${i.siteName} (Day ${k + 1})`));
+    return at.length ? [`${activityName(a)}: ${at.join(", ")}`] : [];
+  });
+}
+
+/** The season's tip, for the date picked, else the season chosen; "" when they're not sure when. */
+export const seasonTip = (state: QuizState, today: Date) => site.seasonLine(site.whenOf(state, today)?.season) ?? "";

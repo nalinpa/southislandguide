@@ -62,6 +62,7 @@ import { QuizLayout } from "@/components/tripBuilder/QuizLayout";
 import { accountStep, type Quiz, type QuizAnswer, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
 import { builtTrips, quizTrips, tripBody, tripMeasure, tripSave, tripStart, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
 import { tripOffer, type TripOffer } from "@/lib/tripBuilder/tripOffer";
+import { unlockLine } from "@/lib/tripBuilder/flowWords";
 import { holdsQuiz, oweSpend, owedSpends, settledSpend } from "@/lib/tripBuilder/quizStorage";
 import { markReplaced } from "@/lib/tripReplaced";
 import { useQuiz } from "@/lib/tripBuilder/useQuiz";
@@ -582,7 +583,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting]);
 
-  /** The taste's button and the line over it. saving: a save of the quiz's under way. */
+  /** The trip page's bar: its button, the line over it, and the line under it by offer. saving: a save of the quiz's under way. */
   const tasteFor = (trip: QuizTrip, state: QuizState, saving: boolean) => {
     const offer = offerOf(trip);
     const mine = unlock?.trip.key === trip.key ? unlock : null;
@@ -594,7 +595,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     const stuck = bought && (waitedOut || !!said);
     const cantCheck = owing === "failed" || (!mine?.granted && gate.unknown);
     return {
-      offer,
+      line: unlockLine(trip.kind, offer),
       onUnlock: () => open(trip, state),
       busy: under(product) || (bought && !stuck),
       // Also while an unlock that buys nothing goes on: a kept spend being settled, then the save.
@@ -779,11 +780,20 @@ export default function BuildTripScreen() {
     // current colours"); the status-bar inset is Screen's. The taste: the white page, as the guest's sample trip is drawn.
     <Screen padded={false} background={tasted ? tokens.colors.page : tokens.colors.bgBase}>
       {/* There from the start, Close with it, while the saved quiz and the sign-in are read. */}
-      <QuizHeader progress={step ? QUIZ_PROGRESS[step] : 0} onBack={onBack} onClose={close} />
+      {/* The trip page's top row is Back and Close alone (the website hides its bar there). */}
+      <QuizHeader progress={step ? QUIZ_PROGRESS[step] : 0} onBack={onBack} onClose={close} hideBar={!!tasted} />
       {!shown ? (
         <LoadingState />
       ) : tasted ? (
-        <TripTaste trip={tasted} {...tasteFor(tasted, shown.state, saving !== null)} />
+        <TripTaste
+          trip={tasted}
+          trips={trips ?? undefined}
+          state={shown.state}
+          today={today}
+          // Start again: not while the trip is being unlocked or saved.
+          onAgain={unlocking || saving !== null ? undefined : restart}
+          {...tasteFor(tasted, shown.state, saving !== null)}
+        />
       ) : (
         // The account step's form clear of the keyboard, as the login screen keeps its own: the page shrinks to
         // above it and scrolls, a tap on a button with the keyboard up is the button's, and a drag down puts the

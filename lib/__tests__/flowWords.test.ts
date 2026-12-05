@@ -3,8 +3,22 @@
 // U+2219: test/pagewire.test.js reads the trip so far as its parts joined with " ∙ ") and the no-break space it
 // holds the finish to its arrow with. The website counts from new Date(); here from a fixed day, so its
 // computed strings (the second summer month's dates) are written out for that day.
-import { breakPhotos, routeName, soFarParts, townPhoto, tripDates, tripSpan, whenLabel } from "@/lib/tripBuilder/flowWords";
+import {
+  activityLines,
+  breakPhotos,
+  missingLine,
+  routeName,
+  seasonTip,
+  soFarParts,
+  townPhoto,
+  tripDates,
+  tripSpan,
+  unlockLine,
+  whenLabel,
+} from "@/lib/tripBuilder/flowWords";
 import { blankQuiz, type QuizState, type QuizStep } from "@/lib/tripBuilder/quizFlow";
+import { quizTrips, type QuizTrip } from "@/lib/tripBuilder/quizTrips";
+import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 
 const TODAY = new Date(2026, 10, 27);
 // pagewire.test.js's ANSWERS, CHRIST_QT and CAL, with summer()[1] (the second summer month still to come) for TODAY.
@@ -180,5 +194,76 @@ describe("break 1's photos", () => {
 
   it("are none without a start town", () => {
     expect(breakPhotos(null)).toEqual([]);
+  });
+});
+
+// The trip page's words (quiz.js reveal, its UNLOCK_LINE and unlockLine; pagewire.test.js G-2 and C-3).
+describe("the trip page's words", () => {
+  const MORE = "Save it, change anything, get every place in the guide.";
+  const TRIP = "Save it to Trips and change anything.";
+  const CREDIT = "Save it at no charge: you’ve paid for a trip.";
+
+  // The line under the button, by what unlocking it takes: the bundle or Premium adds every place; the trip alone
+  // (Premium already) and a trip not known yet only the trip, as the website's for an account it hasn't read.
+  it.each([
+    ["a built trip sold with Premium (the bundle)", "built", { kind: "buy", productId: TRIP_PREMIUM_PRODUCT_ID }, MORE],
+    ["a hand-checked trip (Premium)", "suggested", { kind: "buy", productId: PREMIUM_PRODUCT_ID }, MORE],
+    ["a built trip alone (Premium already)", "built", { kind: "buy", productId: TRIP_PRODUCT_ID }, TRIP],
+    ["a paid trip not yet used", "built", { kind: "credit" }, CREDIT],
+    ["a built trip, the account not known yet", "built", null, TRIP],
+    ["a hand-checked trip, the account not known yet", "suggested", null, MORE],
+  ])("under the button for %s", (_what, kind, offer, line) => {
+    expect(unlockLine(kind as "built" | "suggested", offer as never)).toBe(line);
+  });
+
+  // G-2: Christchurch to Queenstown in 4, stargazing and wine asked for; no wine on that route.
+  it("says what the route has nothing for, and where each activity asked for is, for built and hand-checked trips", () => {
+    const answers = { ...CHRIST_QT(), into: ["Scenic", "Walks"], activities: ["stargazing", "wine"] };
+    const trips = quizTrips(answers, TODAY);
+    for (const key of ["built-christchurch-4-oneway", "christchurch-to-queenstown-via-tekapo-and-mount-cook"]) {
+      const t = trips.find((x) => x.key === key) as QuizTrip;
+      expect([key, missingLine(t)]).toEqual([key, "Nothing for wine on this route."]);
+      const lines = activityLines(t, answers.activities);
+      expect([key, lines.length]).toEqual([key, 1]);
+      expect(lines[0]).toMatch(/^Stargazing: [^:]+ \(Day \d\)$/);
+    }
+  });
+
+  it("names each place an activity is at with its day, in the trip's order, and says nothing of one it isn't", () => {
+    const stop = (siteName: string, activities: string[]) => ({ siteName, activities });
+    const t = {
+      missing: [],
+      days: [
+        { items: [stop("Hanmer Springs Thermal Pools", ["hot-pools"]), stop("A café", [])] },
+        { items: [stop("Mt John Observatory", ["stargazing"]), stop("Tekapo Springs", ["hot-pools", "stargazing"])] },
+      ],
+    };
+    expect(activityLines(t as never, ["stargazing", "hot-pools", "wine"])).toEqual([
+      "Stargazing: Mt John Observatory (Day 2), Tekapo Springs (Day 2)",
+      "Hot pools: Hanmer Springs Thermal Pools (Day 1), Tekapo Springs (Day 2)",
+    ]);
+    expect(activityLines(t as never, [])).toEqual([]);
+  });
+
+  it.each([
+    [[], ""],
+    [["wine"], "Nothing for wine on this route."],
+    [["wine", "kayaking"], "Nothing for wine or kayaking on this route."],
+    [["skiing", "wine", "kayaking"], "Nothing for skiing, wine or kayaking on this route."],
+  ])("says the route has nothing for %j as %j", (missing, line) => {
+    expect(missingLine({ missing } as never)).toBe(line);
+  });
+
+  // C-3: the tip is the season of the date picked, else the season chosen; none when not sure.
+  it.each([
+    ["a date in July", CAL({ date: "2027-07-20" }), /^Winter: /],
+    ["a date in January", CAL({ date: "2027-01-10" }), /^Summer: /],
+    ["a season, no date", { ...CHRIST_QT(), season: "autumn", date: "unsure" }, /^Autumn: /],
+  ])("gives the season tip for %s", (_what, state, tip) => {
+    expect(seasonTip(state as QuizState, TODAY)).toMatch(tip);
+  });
+
+  it("gives no season tip when they're not sure when", () => {
+    expect(seasonTip(CHRIST_QT(), TODAY)).toBe("");
   });
 });

@@ -408,6 +408,13 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   // (a guest's before a sign-in, F2) is no answer.
   const known = useRef<(typeof NOTHING & { uid: string | null }) | null>(null);
   if (!gate.loading && !gate.unknown) known.current = { uid, premium: gate.premium, paidTrips: gate.paidTrips };
+  // Whether it couldn't be checked, as of the last settled answer, and whose. Try again asks again, and with no answer
+  // saved that is loading, not unknown: through that reload of the same account's answer it is still can't check, so
+  // the one trip's taste and its paywall stay up instead of the waiting screen drawing between, and the bar keeps its
+  // line (its button held, as for any load). Nothing is bought on it: every way to buy still stops while loading.
+  const lastSettled = useRef<{ uid: string | null; unknown: boolean } | null>(null);
+  if (!gate.loading) lastSettled.current = { uid, unknown: gate.unknown };
+  const cantTell = gate.unknown || (gate.loading && !!lastSettled.current?.unknown && lastSettled.current.uid === uid);
   // A purchase of the product under way, at the App Store or waiting on the server (B14: a level, not a change).
   const under = (productId: string | null) => {
     const now = latest.current;
@@ -425,7 +432,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   // Whether a trip shows its taste before it's saved: one that is paid for. null while that isn't known.
   const tastes = (trip: QuizTrip) => {
     const offer = offerOf(trip);
-    return offer ? offer.kind === "credit" || offer.kind === "buy" : gate.unknown || null;
+    return offer ? offer.kind === "credit" || offer.kind === "buy" : cantTell || null;
   };
 
   // The account's answer, where the app keeps it (useEntitlements' query): its count of paid trips, as the payment
@@ -593,7 +600,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     const bought = !!mine?.granted && !mine.saving;
     // Bought, and still not shown: Try Again only checks again.
     const stuck = bought && (waitedOut || !!said);
-    const cantCheck = owing === "failed" || (!mine?.granted && gate.unknown);
+    const cantCheck = owing === "failed" || (!mine?.granted && cantTell);
     return {
       line: unlockLine(trip.kind, offer),
       onUnlock: () => open(trip, state),

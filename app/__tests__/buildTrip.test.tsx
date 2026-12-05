@@ -2716,6 +2716,101 @@ describe("a trip that is paid for (1.7)", () => {
     expect(sheetButton(view, BUNDLE)).toBeTruthy();
   });
 
+  // After 1.7: purchases that couldn't be checked, and no answer saved. Try again (the bar's or the card's) puts what
+  // the account owns back to loading, not unknown; the one trip's taste and its can't-check card stay up through it,
+  // the waiting screen never drawn between, and nothing can be bought while it checks.
+  describe("Try again with no answer saved", () => {
+    const CANT_CHECK = "Can't check your purchases right now";
+    let waits: jest.SpyInstance;
+    beforeEach(() => {
+      Object.assign(mockGate, { premium: false, unknown: true });
+    });
+    afterEach(() => waits?.mockRestore());
+    // The waiting screen, watched from here on: drawn even once, it shows.
+    const watchWaiting = () => (waits = jest.spyOn(require("@/components/tripBuilder/QuizSteps"), "WaitStep"));
+    // The check asked again, with no answer saved.
+    const reloading = async (view: any) => {
+      Object.assign(mockGate, { loading: true, unknown: false });
+      await redraw(view);
+    };
+
+    it("keeps the one trip's taste and its open card through the card's Try Again; fails again as before", async () => {
+      const view = await openTrips(after(15));
+      await fireEvent.press(view.getByText("Day 1"));
+      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      watchWaiting();
+
+      await fireEvent.press(sheet(view).getByText("Try Again"));
+      expect(mockRecheck).toHaveBeenCalledTimes(1);
+      await reloading(view);
+
+      expect(view.getByText(WEEK.label)).toBeTruthy();
+      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
+      expect(view.queryByText(WAITING)).toBeNull();
+      // the card's Try Again only checks again
+      await fireEvent.press(sheet(view).getByText("Try Again"));
+      expect(mockRecheck).toHaveBeenCalledTimes(2);
+
+      // it fails again
+      Object.assign(mockGate, { loading: false, unknown: true });
+      await redraw(view);
+      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
+      expect(waits).not.toHaveBeenCalled();
+      expect(mockBuy).not.toHaveBeenCalled();
+      expect(logged("paywall_shown")).toEqual([]);
+    });
+
+    it("keeps the one trip's taste through the bar's Try again; nothing opens or buys; a paid trip keeps it after", async () => {
+      const view = await openTrips(after(15));
+      expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
+      watchWaiting();
+
+      await fireEvent.press(foot(view).getByText("Try again"));
+      expect(mockRecheck).toHaveBeenCalledTimes(1);
+      await reloading(view);
+
+      expect(view.getByText(WEEK.label)).toBeTruthy();
+      expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
+      await fireEvent.press(view.getByText("Day 1"));
+      noSheet(view);
+      expect(mockBuy).not.toHaveBeenCalled();
+
+      // the answer, without premium: the trip is paid for, its taste kept, the bundle's price on the paywall
+      Object.assign(mockGate, { loading: false, unknown: false });
+      await redraw(view);
+      expect(view.getByText(WEEK.label)).toBeTruthy();
+      expect(foot(view).getByText(MORE_LINE)).toBeTruthy();
+      expect(foot(view).queryByText(CANT_CHECK)).toBeNull();
+      await fireEvent.press(foot(view).getByText(UNLOCK));
+      expect(sheetButton(view, BUNDLE)).toBeTruthy();
+      expect(waits).not.toHaveBeenCalled();
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    it("takes the one trip once the answer says it's theirs", async () => {
+      onlyChecked();
+      const view = await openTrips(short(15));
+      expect(view.getByText(CHECKED.label)).toBeTruthy();
+      watchWaiting();
+
+      await fireEvent.press(foot(view).getByText("Try again"));
+      await reloading(view);
+      expect(view.getByText(CHECKED.label)).toBeTruthy();
+      expect(waits).not.toHaveBeenCalled();
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+
+      // the answer: premium, so the hand-checked trip is theirs, taken as picked behind the waiting screen
+      Object.assign(mockGate, { loading: false, premium: true });
+      await redraw(view);
+
+      await opened();
+      expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ title: CHECKED.label });
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+  });
+
   // B5: one unlock at a time.
   it("starts one purchase for two taps, and saves and spends once while the gate flips", async () => {
     mockGate.premium = false;

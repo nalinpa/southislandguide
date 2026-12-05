@@ -658,8 +658,9 @@ describe("the locked place's paywall page", () => {
     expect(screen.queryByText(TITLE)).toBeNull();
   });
 
-  // Part A point 1: the provider asks a guest to sign in and opens the login screen, which would be under the page.
-  it("a guest's Unlock shuts the page, then asks them to sign in", async () => {
+  // Part A point 1: the provider (mocked here) asks a guest to sign in and opens the login screen, which would be under
+  // the page; so the page shuts as the buy is handed over.
+  it("a guest's Unlock shuts the page and hands the buy to the provider", async () => {
     mockSession.status = "guest";
     mockSession.uid = undefined;
     await openPage();

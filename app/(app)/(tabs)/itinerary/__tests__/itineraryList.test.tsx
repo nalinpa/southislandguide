@@ -21,13 +21,31 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => {
 });
 
 // Trip editing has its own tests; here it only needs to prove which trip id it was handed, and what it was given
-// to show above the trip (TripOverview's header).
+// to show above the trip (TripOverview's header). It counts its mounts and holds an edit not yet saved (a stop open
+// in its editor, with a note typed), to tell the same view from a fresh one.
+const mockDetail = { mounts: 0 };
 jest.mock("@/components/itinerary/ItineraryDetailView", () => {
   const React = require("react");
-  const { Text, View } = require("react-native");
+  const { Text, TouchableOpacity, View } = require("react-native");
   return {
-    ItineraryDetailView: ({ tripId, header }: any) =>
-      React.createElement(View, null, header, React.createElement(Text, null, "Detail view for " + tripId)),
+    ItineraryDetailView: ({ tripId, header }: any) => {
+      React.useEffect(() => {
+        mockDetail.mounts++;
+      }, []);
+      const [draft, setDraft] = React.useState("");
+      return React.createElement(
+        View,
+        null,
+        header,
+        React.createElement(Text, null, "Detail view for " + tripId),
+        React.createElement(
+          TouchableOpacity,
+          { onPress: () => setDraft("bring cash"), accessibilityRole: "button" },
+          React.createElement(Text, null, "Open a stop and type a note"),
+        ),
+        React.createElement(Text, null, `Draft: ${draft}`),
+      );
+    },
   };
 });
 
@@ -202,10 +220,52 @@ describe("loading and failure", () => {
     expect(view.getByText("Loading your trips...")).toBeTruthy();
   });
 
-  it("waits on what the account owns", async () => {
+  it.each([
+    ["no trips", []],
+    ["more than one trip", [makeTrip("t1"), makeTrip("t2")]],
+  ])("waits on what the account owns, with %s", async (_n, itineraries) => {
     mockGate.loading = true;
+    mockTrips.itineraries = itineraries;
     const view = await render(<ItineraryListPage />);
     expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.queryByText("Christchurch Trip t1")).toBeNull();
+  });
+
+  // Task 12 review: the stop editor's Retry asks again for what the account owns, and with no answer saved that is
+  // loading. A free user's one trip is drawn inline here, so the tab keeps that same trip view through it (the view
+  // waits on what the account owns itself, keeping its stop editor, the edits not yet saved and the paywall page up).
+  it("keeps a single trip's view, and the edits in it, through a reload of what the account owns", async () => {
+    mockGate.premium = false;
+    mockTrips.itineraries = [makeTrip("t1")];
+    const view = await render(<ItineraryListPage />);
+    await fireEvent.press(view.getByText("Open a stop and type a note"));
+    const mounts = mockDetail.mounts;
+
+    mockGate.loading = true;
+    await view.rerender(<ItineraryListPage />);
+    expect(view.queryByText("Loading your trips...")).toBeNull();
+    expect(view.getByText("Draft: bring cash")).toBeTruthy();
+
+    mockGate.loading = false;
+    await view.rerender(<ItineraryListPage />);
+    expect(view.getByText("Detail view for t1")).toBeTruthy();
+    expect(view.getByText("Draft: bring cash")).toBeTruthy();
+    expect(mockDetail.mounts).toBe(mounts);
+  });
+
+  it("still waits on the session and the trips before drawing a single trip", async () => {
+    mockTrips.itineraries = [makeTrip("t1")];
+    mockTrips.loading = true;
+    const view = await render(<ItineraryListPage />);
+    expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.queryByText("Detail view for t1")).toBeNull();
+    await view.unmount();
+
+    mockTrips.loading = false;
+    mockSession.status = "loading";
+    const again = await render(<ItineraryListPage />);
+    expect(again.getByText("Loading your trips...")).toBeTruthy();
+    expect(again.queryByText("Detail view for t1")).toBeNull();
   });
 
   it("offers a retry when the trips couldn't be loaded", async () => {

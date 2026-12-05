@@ -260,12 +260,15 @@ describe("the paywall page", () => {
   // The note's keyboard would otherwise stay up over the page's bar, its button and Not now.
   it("puts the keyboard away as it opens", async () => {
     const dismiss = jest.spyOn(Keyboard, "dismiss");
-    const view = await open(locked);
+    try {
+      const view = await open(locked);
 
-    await fireEvent.press(view.getByText(CHANGE));
+      await fireEvent.press(view.getByText(CHANGE));
 
-    expect(dismiss).toHaveBeenCalled();
-    dismiss.mockRestore();
+      expect(dismiss).toHaveBeenCalled();
+    } finally {
+      dismiss.mockRestore();
+    }
   });
 
   it("shuts itself once Premium shows, and the edits not yet saved are kept and saved", async () => {

@@ -131,7 +131,9 @@ export default function ItineraryListPage() {
 
   if (session.status === "guest") return <GuestTrips />;
 
-  if (session.status === "loading" || loading || entitlementsLoading) {
+  // A single trip (below) doesn't wait here on what the account owns: the trip view waits on that itself, keeping its
+  // stop editor, the edits not yet saved and the paywall page up through a reload (the editor's Retry, Task 12).
+  if (session.status === "loading" || loading || (entitlementsLoading && itineraries.length !== 1)) {
     return (
       <Screen>
         <LoadingState label="Loading your trips..." />

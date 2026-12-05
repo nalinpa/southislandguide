@@ -49,9 +49,13 @@ it("buys only from a paywall page's button, and the trip planner's start", () =>
     expect([f, element.includes("/>")]).toEqual([f, false]);
     expect([f, [...element.matchAll(/(\w+)=\{/g)].pop()?.[1]]).toEqual([f, "onBuy"]);
   }
-  // The planner's: in its pay, which only its start leads to.
-  const [planner] = callsIn(read(PLANNER));
-  expect([...planner.matchAll(/const (\w+) = (?:async )?\(/g)].pop()?.[1]).toBe("pay");
+  // The planner's: in its pay, called once, from its start.
+  const source = read(PLANNER);
+  const [planner] = callsIn(source);
+  const enclosing = (before: string) => [...before.matchAll(/const (\w+) = (?:async )?\(/g)].pop()?.[1];
+  expect(enclosing(planner)).toBe("pay");
+  const pays = [...source.matchAll(/\bpay\(/g)].map((m) => source.slice(0, m.index));
+  expect(pays.map(enclosing)).toEqual(["start"]);
 });
 
 it("never hands requestBuy on under another name, or uncalled", () => {
@@ -63,8 +67,10 @@ it("never hands requestBuy on under another name, or uncalled", () => {
   }
 });
 
+// Nothing in the app uses usePurchase today (its own test is the only other place that names it), so any mention, an
+// import under another name or of its file included, is a way round the page.
 it("never buys through usePurchase", () => {
   for (const f of files.filter((f) => f !== "lib/iap/usePurchase.ts")) {
-    expect([f, /\busePurchase\(/.test(read(f)), /\bbuy\(/.test(read(f))]).toEqual([f, false, false]);
+    expect([f, /\busePurchase\b/.test(read(f)), /\bbuy\(/.test(read(f))]).toEqual([f, false, false]);
   }
 });

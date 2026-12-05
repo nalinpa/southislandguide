@@ -85,8 +85,10 @@ export function PremiumFeatureModal({
       logEvent("paywall_shown", { from, product: productId });
     }
   }, [visible, sells]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The store's own price, when it has answered; the button works without it.
+  // The store's own price, when it has answered; the button works without it. The builder's trip page (the one with a
+  // trip) says it the website's way, "Unlock for $X"; every other caller keeps its label and price as they were (R32).
   const price = paid ? undefined : prices[productId];
+  const label = !price ? buyLabel : trip ? `Unlock for ${price}` : `${buyLabel} · ${price}`;
   const said = purchaseError?.productId === productId ? purchaseError.message : null;
 
   const card = (
@@ -136,7 +138,8 @@ export function PremiumFeatureModal({
           <Text accessibilityRole="header" style={styles.heading}>
             {INCLUDED_HEADING}
           </Text>
-          <Text style={styles.note}>{includedNote(productId)}</Text>
+          {/* Each offer's note leads into the list under a trip only; with none above it there is no lead-in (R32). */}
+          {trip ? <Text style={styles.note}>{includedNote(productId)}</Text> : null}
           <View testID="paywall-included" style={styles.panel}>
             {includedIn(productId).map(({ name, line }) => (
               <View key={name} accessible accessibilityLabel={`${name}. ${line}`} style={styles.item}>
@@ -165,7 +168,7 @@ export function PremiumFeatureModal({
               <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} onPress={onBuy}>
                 {/* The kit's own label, drawn here so it can stop growing: its size, weight and colour. */}
                 <Text style={styles.buyLabel} maxFontSizeMultiplier={BAR_TEXT_MAX}>
-                  {price ? `Unlock for ${price}` : buyLabel}
+                  {label}
                 </Text>
               </AppButton>
             )}

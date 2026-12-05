@@ -186,7 +186,9 @@ describe("the page", () => {
     ]);
   });
 
-  it("says the trip alone's note for a trip alone, and Premium's list for Premium", async () => {
+  // Each offer's note leads into its list only under a trip (the builder's page; ruling R32): the trip alone's, the
+  // bundle's; Premium from another caller has no lead-in, as the draft had none.
+  it("says each offer's note under the builder's trip, and none for another caller", async () => {
     const alone = await open({ ...BUILDER, productId: TRIP_PRODUCT_ID });
     expect(alone.getByText("Your account has Premium already, so you pay for this trip only.")).toBeTruthy();
     expect(within(alone.getByTestId("paywall-included")).getAllByText(/./).map((t) => t.props.children)).toEqual([
@@ -195,22 +197,29 @@ describe("the page", () => {
     ]);
     await alone.unmount();
 
+    const bundle = await open(BUILDER);
+    expect(bundle.getByText("You also get all of this:")).toBeTruthy();
+    await bundle.unmount();
+
     const premium = await open();
-    expect(premium.getByText("You also get all of this:")).toBeTruthy();
+    expect(premium.queryByText("You also get all of this:")).toBeNull();
+    expect(premium.queryByText(/Your account has Premium already/)).toBeNull();
     expect(premium.queryByText("Your custom trip")).toBeNull();
     expect(premium.getByText("Every place on the map")).toBeTruthy();
   });
 
-  // The other callers (map, place, saved trip, New Trip) give no trip and nothing more: nothing of the builder's shows.
+  // The other callers (map, place, saved trip, New Trip) give no trip and nothing more: nothing of the builder's shows,
+  // and no lead-in to the list.
   it("draws nothing of the builder's for another caller", async () => {
     const view = await open();
     const words = capsIn(view.getByTestId("paywall-scroll")).map(([w]: [string]) => w);
 
-    expect(words.slice(0, 4)).toEqual(["Planning trips is a Premium feature", "Unlock Premium to add places and plan your trip.", "What's included", "You also get all of this:"]);
-    expect(words.slice(4)).toEqual(includedIn(PREMIUM_PRODUCT_ID).flatMap(({ name, line }) => [name, line]));
+    expect(words.slice(0, 3)).toEqual(["Planning trips is a Premium feature", "Unlock Premium to add places and plan your trip.", "What's included"]);
+    expect(words.slice(3)).toEqual(includedIn(PREMIUM_PRODUCT_ID).flatMap(({ name, line }) => [name, line]));
   });
 
-  it("buys only from its button: Unlock for the App Store's price, or the plain label before the store answers", async () => {
+  // Ruling R32 (A-7: the price label stays as it is): "Unlock for {price}" is the builder's trip page's alone.
+  it("buys only from its button: on the builder's page Unlock for the App Store's price, or the plain label before the store answers", async () => {
     const view = await open(BUILDER);
     await fireEvent.press(view.getByRole("button", { name: "Unlock this trip" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
@@ -220,6 +229,21 @@ describe("the page", () => {
     await fireEvent.press(view.getByRole("button", { name: "Unlock for NZ$39.99" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(2);
     expect(handlers.onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps another caller's button words as they were: its label, then its price", async () => {
+    const view = await open();
+    expect(view.getByRole("button", { name: "Unlock Trip Planning" })).toBeTruthy();
+
+    mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
+    await view.rerender(draw());
+    await fireEvent.press(view.getByRole("button", { name: "Unlock Trip Planning · NZ$24.99" }));
+    expect(view.queryByText(/Unlock for/)).toBeNull();
+    expect(handlers.onBuy).toHaveBeenCalledTimes(1);
+    // the builder's own product without its trip (no page of its own): its label and price as before too
+    mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "NZ$39.99" };
+    await view.rerender(draw({ from: "builder", productId: TRIP_PREMIUM_PRODUCT_ID, buyLabel: "Unlock This Trip" }));
+    expect(view.getByRole("button", { name: "Unlock This Trip · NZ$39.99" })).toBeTruthy();
   });
 
   it("shows the purchase under way in place of the button, in the bar", async () => {

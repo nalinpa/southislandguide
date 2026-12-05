@@ -79,11 +79,10 @@ it("checks again instead of buying while what's owned can't be checked", async (
 it("the paywall button shows the store's price when known", async () => {
   mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99", [TRIP_PRODUCT_ID]: "NZ$9.99" };
   const view = await open();
-  // (Task 11: the page's button, the website's "Unlock for $X", the App Store's price)
-  expect(view.getByText("Unlock for NZ$24.99")).toBeTruthy();
+  expect(view.getByText("Unlock Trip Planning · NZ$24.99")).toBeTruthy();
 
   await view.rerender(<PremiumFeatureModal visible from="builder" productId={TRIP_PRODUCT_ID} buyLabel="Unlock This Trip" {...handlers} />);
-  expect(view.getByText("Unlock for NZ$9.99")).toBeTruthy();
+  expect(view.getByText("Unlock This Trip · NZ$9.99")).toBeTruthy();
 });
 
 it("keeps the plain button when the store has given no price", async () => {

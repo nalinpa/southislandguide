@@ -2809,6 +2809,21 @@ describe("a trip that is paid for (1.7)", () => {
       expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ title: CHECKED.label });
       expect(mockBuy).not.toHaveBeenCalled();
     });
+
+    // Another account's first load is no reload of this one's answer: it never takes on "can't check", and waits as
+    // any first load does. Straight from one account to the other, as a guest between would forget the answer anyway.
+    it("doesn't hand another account's first load this one's can't-check", async () => {
+      const view = await openTrips(after(15));
+      expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
+
+      mockSession.uid = "uid-2";
+      Object.assign(mockGate, { loading: true, unknown: false });
+      await redraw(view);
+
+      expect(view.getByText(WAITING)).toBeTruthy();
+      expect(view.queryByText(CANT_CHECK)).toBeNull();
+      expect(view.queryByText(WEEK.label)).toBeNull();
+    });
   });
 
   // B5: one unlock at a time.

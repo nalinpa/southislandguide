@@ -175,7 +175,7 @@ describe("New Trip without premium", () => {
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
     expect(view.queryByText("Unlock Trip Planning")).toBeNull();
-    expect(view.queryByText("Can't check your purchases")).toBeNull();
+    expect(view.getByText("Can't check your purchases")).toBeTruthy();
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
 
     mockGate.loading = false;
@@ -197,6 +197,77 @@ describe("New Trip without premium", () => {
 
     expect(view.queryByText("Unlock Trip Planning")).toBeNull();
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+  });
+
+  // Try Again asks again, and with no answer saved the gate says loading, not unknown, until the answer comes or fails
+  // again (react-query's own retries: seconds). The card stays up through that as the can't check card: never shut and
+  // drawn again, never the page with its Buy button.
+  describe("through Try Again's reload", () => {
+    const PAGE_BUY = "Unlock Trip Planning · NZ$24.99";
+    const again = () => <CreateItineraryModal visible {...props} locked showTemplateOption />;
+    const reloading = async () => {
+      mockGate.unknown = true;
+      mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
+      const view = await openModal({ locked: true, showTemplateOption: true });
+      await fireEvent.press(view.getByText("Christchurch in a Day"));
+      await fireEvent.press(view.getByText(locked.label));
+      await fireEvent.press(view.getByText("Try Again"));
+      expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+
+      Object.assign(mockGate, { unknown: false, loading: true });
+      await view.rerender(again());
+      expect(view.getByText("Can't check your purchases")).toBeTruthy();
+      expect(view.getByText("Try Again")).toBeTruthy();
+      expect(view.queryByText(PAGE_BUY)).toBeNull();
+      expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+      return view;
+    };
+
+    it("stays the can't check card when it can't check again", async () => {
+      const view = await reloading();
+
+      Object.assign(mockGate, { unknown: true, loading: false });
+      await view.rerender(again());
+      expect(view.getByText("Can't check your purchases")).toBeTruthy();
+      expect(view.queryByText(PAGE_BUY)).toBeNull();
+      await fireEvent.press(view.getByText("Try Again"));
+      expect(mockGate.recheck).toHaveBeenCalledTimes(2);
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    it("shuts when the answer is Premium", async () => {
+      const view = await reloading();
+
+      Object.assign(mockGate, { loading: false, premium: true });
+      await view.rerender(again());
+      expect(view.queryByTestId("paywall")).toBeNull();
+      expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
+    });
+
+    it("becomes the page when the answer is no Premium", async () => {
+      const view = await reloading();
+
+      mockGate.loading = false;
+      await view.rerender(again());
+      expect(view.queryByText("Can't check your purchases")).toBeNull();
+      await fireEvent.press(view.getByText(PAGE_BUY));
+      expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+      expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "new_trip", product: "kiwiguide_premium" });
+    });
+
+    // Not after a can't check: a reload with the page open draws no page while it loads, as before.
+    it("draws no page while an answer that was known reloads", async () => {
+      mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
+      const view = await openModal({ locked: true, showTemplateOption: true });
+      await fireEvent.press(view.getByText("Christchurch in a Day"));
+      await fireEvent.press(view.getByText(locked.label));
+      expect(view.getByText(PAGE_BUY)).toBeTruthy();
+
+      mockGate.loading = true;
+      await view.rerender(again());
+      expect(view.queryByText(PAGE_BUY)).toBeNull();
+      expect(view.queryByText("Can't check your purchases")).toBeNull();
+    });
   });
 
   // After 1.7: the sheet stays up while what the account owns is asked again (Try again, or Premium bought in it), so

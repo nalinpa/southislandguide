@@ -24,6 +24,7 @@ import { AddToTripModal } from "@/components/itinerary/AddToTripModal";
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import { PurchasePendingBanner } from "@/components/purchase/PurchasePendingBanner";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useCantCheck } from "@/lib/hooks/useCantCheck";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE } from "@/lib/constants/commerce";
 import { Hero, HERO_HEIGHT } from "@/components/sites/detail/Hero";
@@ -85,6 +86,8 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
     recheck,
     isSiteLocked,
   } = useEntitlementGate(uid);
+  // The paywall's "can't check", kept through Try Again's reload (useCantCheck): never the page while that loads.
+  const cantCheck = useCantCheck({ loading: entitlementsLoading, unknown: entitlementsUnknown }, uid);
   const { requestBuy, prices, purchasingProductId, pendingProductId, error: purchaseError } = usePurchaseContext();
   const [showPaywall, setShowPaywall] = useState(false);
   const [paywallWords, setPaywallWords] = useState(ADD_PAYWALL);
@@ -227,7 +230,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       from="place"
       onClose={() => setShowPaywall(false)}
       {...paywallWords}
-      unverified={entitlementsUnknown}
+      unverified={cantCheck}
       onRetry={recheck}
       // A guest is asked to sign in (the provider's ask, then the login screen): the page shuts first, so that isn't
       // under it (Part A point 1).

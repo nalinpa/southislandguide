@@ -585,6 +585,26 @@ describe("without premium", () => {
     expect(shownCount()).toBe(1);
   });
 
+  // Try Again asks again, and with no answer saved the gate says loading, not unknown, until the answer comes: the
+  // paywall stays the can't check card through that reload, never the page with its Buy button.
+  it("stays Can't check, never selling, while Try Again's answer reloads", async () => {
+    mockGate.unknown = true;
+    await openDetail();
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+    await fireEvent.press(screen.getByText("Try Again"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+
+    await setGate({ loading: true, unknown: false });
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(shownCount()).toBe(0);
+
+    await setGate({ loading: false });
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(mockBuy).not.toHaveBeenCalled();
+  });
+
   // A-6: the paywall's Close is its own, in its top row.
   it("closes the paywall with its own Close, in its top row", async () => {
     await openDetail();

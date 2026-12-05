@@ -14,6 +14,7 @@ import { LoadingState, ErrorCard, components } from "@/lib/uiKit";
 import { CARD_SIDES, darkEdge, pair, tokens, SWEEP_COLORS } from "@/lib/ui/tokens";
 import { hooksBag } from "@/lib/hooksBag";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useCantCheck } from "@/lib/hooks/useCantCheck";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { useTripPlaces } from "@/lib/hooks/useTripPlaces";
 import { useOfflineMap } from "@/lib/hooks/useOfflineMap";
@@ -57,6 +58,8 @@ export default function MapScreen() {
     recheck: recheckEntitlements,
     isSiteLocked,
   } = useEntitlementGate(uid);
+  // The paywall's "can't check", kept through Try Again's reload (useCantCheck): never the page while that loads.
+  const cantCheck = useCantCheck({ loading: entitlementsLoading, unknown: entitlementsUnknown }, uid);
   const { requestBuy } = usePurchaseContext();
 
   const { locations, loading, err } = hooksBag.useLocations();
@@ -327,7 +330,7 @@ export default function MapScreen() {
       onClose={() => setShowPremiumAdd(false)}
       title="Planning trips is a Premium feature"
       message="Unlock Premium to add places and plan your trip."
-      unverified={entitlementsUnknown}
+      unverified={cantCheck}
       onRetry={recheckEntitlements}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />

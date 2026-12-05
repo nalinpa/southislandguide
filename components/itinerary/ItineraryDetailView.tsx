@@ -36,6 +36,7 @@ import { slotRangeLabel, tripSummary } from "@/lib/utils/itineraryPhysics";
 import { useSession } from "@/lib/providers/SessionProvider";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useCantCheck } from "@/lib/hooks/useCantCheck";
 import { usePlaceLookup } from "@/lib/hooks/usePlaceLookup";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import {
@@ -114,6 +115,8 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     unknown: entitlementsUnknown,
     recheck: recheckEntitlements,
   } = useEntitlementGate(uid);
+  // The paywall's and the stop editor's "can't check", kept through Try Again's reload (useCantCheck): never the page.
+  const cantCheck = useCantCheck({ loading: entitlementsLoading, unknown: entitlementsUnknown }, uid);
   const { requestBuy } = usePurchaseContext();
   // The planner needs each place's area to know the drive between two of them. Nothing
   // below packs, draws or edits a day until the list is in (placesReady): against an
@@ -725,7 +728,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       onRemove={handleRemoveItem}
       onMoveDay={handleMoveDay}
       moveLocked={!isEntitled}
-      moveUnverified={entitlementsUnknown}
+      moveUnverified={cantCheck}
       onRecheck={recheckEntitlements}
       moveChecking={entitlementsLoading}
     />
@@ -736,7 +739,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       visible={showPremiumMove}
       from="trip"
       onClose={() => setShowPremiumMove(false)}
-      unverified={entitlementsUnknown}
+      unverified={cantCheck}
       onRetry={recheckEntitlements}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />

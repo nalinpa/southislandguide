@@ -14,6 +14,7 @@ import { CARD_SIDES, tokens } from "@/lib/ui/tokens";
 import { useWideSheet, WIDE_CORNERS } from "@/lib/ui/useWideSheet";
 import { useItineraries } from "@/lib/hooks/useItineraries";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useCantCheck } from "@/lib/hooks/useCantCheck";
 import { useSession } from "@/lib/providers/SessionProvider";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT } from "@/lib/constants/commerce";
@@ -80,7 +81,10 @@ export function CreateItineraryModal({
 }: CreateItineraryModalProps) {
   const { itineraries, saveItinerary, isSaving } = useItineraries();
   const { session } = useSession();
-  const { premium, loading: gateLoading, unknown, recheck } = useEntitlementGate(session.status === "authed" ? session.uid : null);
+  const uid = session.status === "authed" ? session.uid : null;
+  const { premium, loading: gateLoading, unknown, recheck } = useEntitlementGate(uid);
+  // The paywall's "can't check", kept through Try Again's reload of the same account's answer (useCantCheck).
+  const cantCheck = useCantCheck({ loading: gateLoading, unknown }, uid);
   const { requestBuy } = usePurchaseContext();
   // A locked trip was tapped. Shown inside this sheet: iOS drops a Modal presented while another dismisses.
   const [paywall, setPaywall] = useState(false);
@@ -603,13 +607,15 @@ export function CreateItineraryModal({
             ) : null}
           </CardShell>
         </View>
+        {/* Never the page while what the account owns loads. Through Try Again's reload after a "can't check" it stays
+            up as that card, not shut and opened again when that fails again (VoiceOver would lose its place). */}
         <PremiumFeatureModal
-          visible={paywall && !gateLoading && !premium}
+          visible={paywall && (!gateLoading || cantCheck) && !premium}
           from="new_trip"
           onClose={() => setPaywall(false)}
           title="That trip is a Premium feature"
           message="Unlock Premium to use every suggested trip and plan your own."
-          unverified={unknown}
+          unverified={cantCheck}
           onRetry={recheck}
           onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
         />

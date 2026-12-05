@@ -539,6 +539,29 @@ describe("tier gating", () => {
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
+  // Try Again asks again, and with no answer saved the gate says loading, not unknown, until the answer comes: the
+  // paywall stays the can't check card through that reload, never the page with its Buy button.
+  it("keeps the paywall can't check, never selling, while Try Again's answer reloads", async () => {
+    mockGate.unknown = true;
+    const view = await openTrip();
+    await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
+    await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
+    await waitFor(() => expect(view.getByText("Premium Modal (can't check)")).toBeTruthy());
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
+    expect(view.queryByText("Premium Modal")).toBeNull();
+
+    mockGate.loading = false;
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Premium Modal")).toBeTruthy();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
   // A-5: the editor's rows open its own paywall page, whose button is the only one that buys (editItemModal.test.tsx);
   // the trip hands it no way to buy of its own.
   it("passes the move lock down to the stop editor, and no way to buy", async () => {
@@ -566,7 +589,8 @@ describe("tier gating", () => {
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<ItineraryDetailView tripId="t1" />);
     expect(view.getByText("Loading your trip...")).toBeTruthy();
-    expect(view.getByText("Edit Modal (checking)")).toBeTruthy();
+    // Still can't check through that reload, so its own paywall card can't turn to the page (useCantCheck); its rows wait.
+    expect(mockEditor.props).toMatchObject({ moveUnverified: true, moveChecking: true });
     expect(view.getByText("Draft: bring cash")).toBeTruthy();
 
     mockGate.loading = false;

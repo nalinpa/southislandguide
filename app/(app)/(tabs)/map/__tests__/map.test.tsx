@@ -734,6 +734,28 @@ describe("adding to an itinerary", () => {
     expect(mockPaywall.mounts).toBe(mounts);
   });
 
+  // Try Again asks again, and with no answer saved the gate says loading, not unknown, until the answer comes: the
+  // paywall stays the can't check card through that reload, never the page with its Buy button.
+  it("keeps the paywall can't check, never selling, while Try Again's answer reloads", async () => {
+    Object.assign(mockGate, { premium: false, unknown: true });
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+    await fireEvent.press(view.getByText("Add to Trip"));
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+
+    Object.assign(mockGate, { loading: true, unknown: false });
+    await view.rerender(<MapScreen />);
+    expect(view.getByText("Loading map...")).toBeTruthy();
+    expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
+    expect(view.queryByText("Premium Modal")).toBeNull();
+
+    mockGate.loading = false;
+    await view.rerender(<MapScreen />);
+    expect(view.getByText("Premium Modal")).toBeTruthy();
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
   // A-6: the real paywall's Close is its own, in its top row, beside the map's.
   it("draws the real paywall's Close in its own top row", async () => {
     mockPaywall.real = true;

@@ -113,6 +113,9 @@ export function CreateItineraryModal({
   // Editing starts from the trip as it is; a template only makes sense for a new one.
   const templatesEnabled = showTemplateOption && !trip;
 
+  // Fresh as it opens, and for the trip it edits, by the lock it opens with. Not when the lock changes while it's open:
+  // what the account owns can be asked again with the sheet up (the card's Try again, Premium bought in it), and that
+  // would wipe what was typed and picked. A lock that comes on meanwhile still holds at the save (handleCreate).
   useEffect(() => {
     if (visible) {
       setTitle(trip ? trip.title : "");
@@ -125,7 +128,8 @@ export function CreateItineraryModal({
       setShowCalendar(false);
       setErrorMsg(null);
     }
-  }, [visible, locked, trip]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, trip]);
 
   // The picker's second step: the trips from the chosen town, shortest first.
   const startTemplates = ITINERARY_TEMPLATES.filter((t) => t.start === start).sort((a, b) => a.days.length - b.days.length);

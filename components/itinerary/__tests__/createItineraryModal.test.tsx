@@ -199,6 +199,63 @@ describe("New Trip without premium", () => {
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
   });
 
+  // After 1.7: the sheet stays up while what the account owns is asked again (Try again, or Premium bought in it), so
+  // its lock can change while it is open. What was typed and picked stays; it starts fresh only as it opens.
+  const sheet = (over: Record<string, unknown>) => <CreateItineraryModal visible {...props} showTemplateOption {...(over as any)} />;
+  const NAME = "Optional. Defaults to South Island Trip";
+
+  it("keeps what was typed and picked when it unlocks while open", async () => {
+    const view = await openModal({ locked: true, showTemplateOption: true });
+    await fireEvent.press(view.getByText("Christchurch in a Day"));
+    await fireEvent.press(view.getByText("Two Days in Christchurch"));
+    await fireEvent.changeText(view.getByPlaceholderText(NAME), "Hot Pools Weekend");
+
+    await view.rerender(sheet({ locked: false }));
+
+    expect(view.getByPlaceholderText(NAME).props.value).toBe("Hot Pools Weekend");
+    expect(view.getByText("Two Days in Christchurch")).toBeTruthy();
+    expect(view.queryByText("Blank")).toBeNull();
+    await fireEvent.press(view.getByText("Create Trip"));
+    await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
+    expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ title: "Hot Pools Weekend" });
+    expect(mockTrips.saveItinerary.mock.calls[0][0].days).toHaveLength(2);
+  });
+
+  it("keeps what was typed when it locks while open, and still won't start a blank trip", async () => {
+    const view = await openModal({ showTemplateOption: true });
+    await fireEvent.changeText(view.getByPlaceholderText(NAME), "Hot Pools Weekend");
+    await fireEvent.press(view.getByLabelText("More days"));
+    await fireEvent.press(view.getByLabelText("More days"));
+
+    await view.rerender(sheet({ locked: true }));
+
+    expect(view.getByPlaceholderText(NAME).props.value).toBe("Hot Pools Weekend");
+    expect(view.getByText("Blank")).toBeTruthy();
+    expect(view.getByText("5 days")).toBeTruthy();
+    await fireEvent.press(view.getByText("Create Trip"));
+    await waitFor(() => expect(view.getByText("Premium — unlock to start a blank trip.")).toBeTruthy());
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+  });
+
+  it("starts fresh each time it opens, by the lock it opens with", async () => {
+    const view = await openModal({ showTemplateOption: true });
+    await fireEvent.changeText(view.getByPlaceholderText(NAME), "Hot Pools Weekend");
+    await fireEvent.press(view.getByLabelText("More days"));
+    expect(view.getByText("4 days")).toBeTruthy();
+
+    await view.rerender(sheet({ visible: false }));
+    await view.rerender(sheet({}));
+    expect(view.getByPlaceholderText(NAME).props.value).toBe("");
+    expect(view.getByText("3 days")).toBeTruthy();
+
+    // locked while it was shut: it opens on the first free trip
+    await view.rerender(sheet({ visible: false }));
+    await view.rerender(sheet({ visible: false, locked: true }));
+    await view.rerender(sheet({ locked: true }));
+    expect(view.getByText(freeTemplate.label)).toBeTruthy();
+    expect(view.queryByText("Blank")).toBeNull();
+  });
+
   it("opens nothing while purchases are still loading", async () => {
     mockGate.loading = true;
     const view = await openModal({ locked: true, showTemplateOption: true });

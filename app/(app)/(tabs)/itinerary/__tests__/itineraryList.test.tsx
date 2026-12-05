@@ -5,18 +5,30 @@
 
 jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
 
+// New Trip's sheet. It counts its mounts and holds a name typed into it, to tell the same sheet from a fresh one.
+const mockSheet = { mounts: 0 };
 jest.mock("@/components/itinerary/CreateItineraryModal", () => {
   const React = require("react");
-  const { Text, TouchableOpacity } = require("react-native");
+  const { Text, TouchableOpacity, View } = require("react-native");
+  const button = (label: string, onPress: () => void) =>
+    React.createElement(TouchableOpacity, { onPress, accessibilityRole: "button" }, React.createElement(Text, null, label));
   return {
-    CreateItineraryModal: ({ visible, locked, onCreated }: any) =>
-      visible
+    CreateItineraryModal: ({ visible, locked, onClose, onCreated }: any) => {
+      React.useEffect(() => {
+        mockSheet.mounts++;
+      }, []);
+      const [name, setName] = React.useState("");
+      return visible
         ? React.createElement(
-            TouchableOpacity,
-            { onPress: () => onCreated("trip-new"), accessibilityRole: "button" },
-            React.createElement(Text, null, locked ? "Create Modal (locked)" : "Create Modal"),
+            View,
+            null,
+            button(locked ? "Create Modal (locked)" : "Create Modal", () => onCreated("trip-new")),
+            button("Type a trip name", () => setName("Hot Pools Weekend")),
+            React.createElement(Text, null, `Trip name: ${name}`),
+            button("Shut the sheet", onClose),
           )
-        : null,
+        : null;
+    },
   };
 });
 
@@ -266,6 +278,57 @@ describe("loading and failure", () => {
     const again = await render(<ItineraryListPage />);
     expect(again.getByText("Loading your trips...")).toBeTruthy();
     expect(again.queryByText("Detail view for t1")).toBeNull();
+  });
+
+  // After 1.7: Try again on the sheet's "can't check" card asks again for what the account owns, and with no answer
+  // saved that is loading. New Trip's sheet stays up through it, with what was typed in it; shut, the tab waits as
+  // before. The list of several has the same sheet: an account from before one trip each, whose Create new trip
+  // shows under a higher cap.
+  describe("with New Trip's sheet open", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+      ["no trips", [], false, "Create a Trip"],
+      ["more than one trip", [makeTrip("t1"), makeTrip("t2")], true, "Create new trip"],
+    ])("keeps the sheet, and what was typed in it, through a reload of what the account owns, with %s", async (_n, itineraries, premium, opens) => {
+      jest.replaceProperty(PLANNER, "MAX_ITINERARIES", 3 as never);
+      mockGate.premium = premium;
+      mockTrips.itineraries = itineraries;
+      const view = await render(<ItineraryListPage />);
+      await fireEvent.press(view.getByText(opens));
+      await fireEvent.press(view.getByText("Type a trip name"));
+      const mounts = mockSheet.mounts;
+
+      // Try again, with no answer saved: loading, and no premium to go on meanwhile
+      Object.assign(mockGate, { loading: true, premium: false });
+      await view.rerender(<ItineraryListPage />);
+      expect(view.queryByText("Loading your trips...")).toBeNull();
+      expect(view.getByText("Create Modal (locked)")).toBeTruthy();
+      expect(view.getByText("Trip name: Hot Pools Weekend")).toBeTruthy();
+
+      // the answer back
+      Object.assign(mockGate, { loading: false, premium: true });
+      await view.rerender(<ItineraryListPage />);
+      expect(view.getByText("Create Modal")).toBeTruthy();
+      expect(view.getByText("Trip name: Hot Pools Weekend")).toBeTruthy();
+      expect(mockSheet.mounts).toBe(mounts);
+
+      // shut: the tab waits on what the account owns, as before
+      await fireEvent.press(view.getByText("Shut the sheet"));
+      mockGate.loading = true;
+      await view.rerender(<ItineraryListPage />);
+      expect(view.getByText("Loading your trips...")).toBeTruthy();
+    });
+
+    it("still waits on the session and the trips with the sheet open", async () => {
+      const view = await render(<ItineraryListPage />);
+      await fireEvent.press(view.getByText("Create a Trip"));
+
+      mockTrips.loading = true;
+      await view.rerender(<ItineraryListPage />);
+      expect(view.getByText("Loading your trips...")).toBeTruthy();
+      expect(view.queryByText("Create Modal")).toBeNull();
+    });
   });
 
   it("offers a retry when the trips couldn't be loaded", async () => {

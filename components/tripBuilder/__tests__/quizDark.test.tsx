@@ -8,8 +8,13 @@
 jest.mock("@/lib/uiKit", () => {
   const kit = require("@/test/uiKitMock");
   const { createAuthPanel } = require("@blacksands/components");
-  const { formTokens } = require("@/lib/ui/tokens");
-  return { ...kit, AuthPanel: createAuthPanel(formTokens, kit) };
+  const { formTokens, tokens: t } = require("@/lib/ui/tokens");
+  const React = require("react");
+  const { View } = require("react-native");
+  // The main button on its orange, as the kit draws it: a label drawn for it (the paywall's, capped) is white on that.
+  const AppButton = (p: any) =>
+    React.createElement(View, { style: { backgroundColor: (p.variant ?? "primary") === "primary" ? t.button.primary.bg : undefined } }, kit.AppButton(p));
+  return { ...kit, AppButton, AuthPanel: createAuthPanel(formTokens, kit) };
 });
 jest.mock("moti", () => {
   const { View } = require("react-native");
@@ -42,7 +47,13 @@ jest.mock("expo-linear-gradient", () => {
 });
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+  // (the paywall's page and card)
+  SafeAreaView: (p: any) => require("react").createElement(require("react-native").View, p),
 }));
+// The paywall (1.7, Task 11): the purchase as the provider has it, as each case sets it.
+const mockPurchase: Record<string, unknown> = {};
+jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
+jest.mock("@/lib/analytics", () => ({ logEvent: () => {} }));
 // Icons are drawn as a plain view carrying their colours, so those are looked at too (the app's own stand-in draws
 // nothing: __mocks__/lucide-react-native.js).
 jest.mock("lucide-react-native", () => {
@@ -89,7 +100,7 @@ jest.mock("@/components/itinerary/DriveBlock", () => ({ DriveBlock: () => null }
 
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import { render } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 
 // Every light side and every dark side, as the colours are made.
 const lights = new Set<string>();
@@ -108,6 +119,9 @@ const Q = require("@/components/tripBuilder/QuizSteps");
 const { QuizHeader } = require("@/components/tripBuilder/quizParts");
 const { AccountStep } = require("@/components/tripBuilder/AccountStep");
 const { TripTaste } = require("@/components/tripBuilder/TripTaste");
+const { PaywallMore, PaywallTrip } = require("@/components/tripBuilder/PaywallTrip");
+const { PremiumFeatureModal } = require("@/components/itinerary/PremiumFeatureModal");
+const { TRIP_PREMIUM_PRODUCT_ID } = require("@/lib/constants/commerce");
 const { blankQuiz } = require("@/lib/tripBuilder/quizFlow");
 const { quizTrips } = require("@/lib/tripBuilder/quizTrips");
 const site = require("@/lib/tripBuilder/quizLogic");
@@ -335,6 +349,50 @@ describe("the quiz in dark", () => {
         expect(lightColours(view.toJSON())).toEqual([]);
         await view.unmount();
       }
+    }
+  });
+
+  // 1.7, Task 11: the paywall's page for the builder's trip, on a phone and on a wide screen: its card, What's included
+  // and its pictures, its days, a question open; its bar with a message over the button, and a purchase under way. And the
+  // short card (can't check).
+  it("draws the paywall's page and its short card in dark colours only", async () => {
+    const trips = quizTrips(ALL, TODAY);
+    expect(trips.length).toBeGreaterThan(0);
+    const paywall = (over: object) => (
+      <PremiumFeatureModal
+        visible
+        from="builder"
+        productId={TRIP_PREMIUM_PRODUCT_ID}
+        title="Unlock this trip"
+        buyLabel="Unlock this trip"
+        message="Pay once and your trip is saved to Trips, ready to change."
+        onClose={noop}
+        onBuy={noop}
+        onRetry={noop}
+        trip={<PaywallTrip trip={trips[0]} trips={trips} state={ALL} today={TODAY} />}
+        more={<PaywallMore trip={trips[0]} />}
+        {...over}
+      />
+    );
+    for (const wide of [false, true]) {
+      require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
+      for (const purchase of [
+        { error: { productId: TRIP_PREMIUM_PRODUCT_ID, message: "Couldn't start purchase. Please try again." } },
+        { pendingProductId: TRIP_PREMIUM_PRODUCT_ID },
+      ]) {
+        Object.assign(mockPurchase, { prices: { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" }, purchasingProductId: null, pendingProductId: null, error: null }, purchase);
+        const view = await render(paywall({}));
+        await fireEvent.press(view.getByRole("button", { name: "Is it a subscription?" }));
+        expect(view.getByText("No. It's one payment, not a subscription.")).toBeTruthy();
+        expect(view.getByText("Your trip, day by day")).toBeTruthy();
+        expect(lightColours(view.toJSON())).toEqual([]);
+        await view.unmount();
+      }
+      Object.assign(mockPurchase, { pendingProductId: null, error: null });
+      const card = await render(paywall({ unverified: true }));
+      expect(card.getByText("Try Again")).toBeTruthy();
+      expect(lightColours(card.toJSON())).toEqual([]);
+      await card.unmount();
     }
   });
 

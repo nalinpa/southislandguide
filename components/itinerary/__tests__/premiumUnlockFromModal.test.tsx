@@ -19,11 +19,12 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 import React from "react";
-import { fireEvent, render } from "@testing-library/react-native";
+import { fireEvent, render, within } from "@testing-library/react-native";
 
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
-import { PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { logEvent } from "@/lib/analytics";
+import { ITINERARY_TEMPLATES } from "@/lib/itineraryTemplates";
 
 const handlers = { onClose: jest.fn(), onBuy: jest.fn(), onRetry: jest.fn() };
 const open = (over: object = {}) => render(<PremiumFeatureModal visible from="trip" {...handlers} {...over} />);
@@ -78,10 +79,11 @@ it("checks again instead of buying while what's owned can't be checked", async (
 it("the paywall button shows the store's price when known", async () => {
   mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99", [TRIP_PRODUCT_ID]: "NZ$9.99" };
   const view = await open();
-  expect(view.getByText("Unlock Trip Planning · NZ$24.99")).toBeTruthy();
+  // (Task 11: the page's button, the website's "Unlock for $X", the App Store's price)
+  expect(view.getByText("Unlock for NZ$24.99")).toBeTruthy();
 
   await view.rerender(<PremiumFeatureModal visible from="builder" productId={TRIP_PRODUCT_ID} buyLabel="Unlock This Trip" {...handlers} />);
-  expect(view.getByText("Unlock This Trip · NZ$9.99")).toBeTruthy();
+  expect(view.getByText("Unlock for NZ$9.99")).toBeTruthy();
 });
 
 it("keeps the plain button when the store has given no price", async () => {
@@ -127,4 +129,78 @@ it("shows the went-through message while purchases can't be checked", async () =
   const view = await open({ unverified: true });
   expect(view.getByText("Your purchase went through.")).toBeTruthy();
   expect(view.getByText("Try Again")).toBeTruthy();
+});
+
+// Task P, the long paywall: what the purchase includes, in a list that scrolls, with the price fixed at the bottom.
+describe("what's included", () => {
+  const NAMES = [
+    "Your custom trip",
+    "Every place in the guide",
+    "Every suggested trip",
+    "Plan your own trips",
+    "Change anything",
+    "Every place on the map",
+  ];
+  const LINES = [
+    "Built from your answers, saved to Trips, yours to change.",
+    "The full write-up, opening hours and reviews for every place, not just Christchurch.",
+    `All ${ITINERARY_TEMPLATES.length} hand-checked trips, from a day in one town to three weeks around the island.`,
+    "Start from scratch or from a suggested trip, and add any place.",
+    "Reorder a day, move stops between days, change how many days.",
+    "See what's near you, wherever you are.",
+  ];
+  const ONE_PAYMENT = "One payment. No subscription.";
+  // The item names on screen, in order.
+  const listed = (view: any) => view.queryAllByText(new RegExp(`^(${NAMES.join("|")})$`)).map((n: any) => n.props.children);
+
+  it.each([
+    ["Premium", PREMIUM_PRODUCT_ID, [1, 2, 3, 4, 5]],
+    ["the bundle", TRIP_PREMIUM_PRODUCT_ID, [0, 1, 2, 3, 4, 5]],
+    ["a custom trip alone", TRIP_PRODUCT_ID, [0]],
+  ])("%s lists exactly its items, each read as its name then its line, and says it's one payment", async (_n, productId, items) => {
+    const view = await open({ productId });
+
+    expect(view.getByRole("header", { name: "What's included" })).toBeTruthy();
+    expect(listed(view)).toEqual(items.map((i) => NAMES[i]));
+    for (const i of items) {
+      const row = within(view.getByLabelText(`${NAMES[i]}. ${LINES[i]}`));
+      expect(row.getByText(NAMES[i])).toBeTruthy();
+      expect(row.getByText(LINES[i])).toBeTruthy();
+    }
+    expect(view.getByText(ONE_PAYMENT)).toBeTruthy();
+  });
+
+  it.each([
+    ["a paid trip not used yet", { paid: true, productId: TRIP_PREMIUM_PRODUCT_ID }],
+    ["can't check", { unverified: true }],
+  ])("%s sells nothing: no list and no one-payment line", async (_n, over) => {
+    const view = await open(over);
+
+    expect(view.queryByText("What's included")).toBeNull();
+    expect(listed(view)).toEqual([]);
+    expect(view.queryByText(ONE_PAYMENT)).toBeNull();
+  });
+
+  it("keeps the button, the purchase message and the pending banner in the fixed bar, out of the part that scrolls", async () => {
+    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "linked to another account" };
+    const view = await open();
+    const bar = () => within(view.getByTestId("paywall-bar"));
+    const scroll = () => within(view.getByTestId("paywall-scroll"));
+
+    for (const words of ["linked to another account", "Unlock Trip Planning", ONE_PAYMENT]) {
+      expect(bar().getByText(words)).toBeTruthy();
+      expect(scroll().queryByText(words)).toBeNull();
+    }
+    // the title, the line and the list scroll
+    for (const words of ["Rearranging is a Premium feature", "What's included", "Every place on the map"]) {
+      expect(scroll().getByText(words)).toBeTruthy();
+      expect(bar().queryByText(words)).toBeNull();
+    }
+
+    mockPurchase.pendingProductId = PREMIUM_PRODUCT_ID;
+    await view.rerender(<PremiumFeatureModal visible from="trip" {...handlers} />);
+    expect(bar().getByText("Finishing your purchase")).toBeTruthy();
+    expect(scroll().queryByText("Finishing your purchase")).toBeNull();
+  });
+  // (the page's layout, the cap on the bar's words and its states: paywallPage.test.tsx)
 });

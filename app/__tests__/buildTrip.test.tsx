@@ -519,7 +519,7 @@ it("walks on through pace, driving, who, age, the vibe, the second photo break, 
   expect(await saved()).toEqual(after(15));
   // the trip alone's price, on the paywall's button
   await fireEvent.press(view.getByText("Unlock this trip"));
-  expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
+  expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
 });
 
 // The whole quiz by hand, with a long weekend's four days: two trips fit, so there are two cards.
@@ -1015,7 +1015,7 @@ describe("the account step", () => {
     expect(view.getByText("Save it to Trips and change anything.")).toBeTruthy();
     // the trip alone's price, on the paywall's button
     await fireEvent.press(view.getByText("Unlock this trip"));
-    expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
+    expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
   });
 
   it("goes Back to the last question", async () => {
@@ -1943,7 +1943,7 @@ describe("a quiz left on the trips", () => {
     expect(view.getByText("Save it to Trips and change anything.")).toBeTruthy();
     // the trip alone's price, on the paywall's button
     await fireEvent.press(view.getByText("Unlock this trip"));
-    expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
+    expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
   });
 });
 
@@ -2207,9 +2207,11 @@ describe("a trip that is paid for (1.7)", () => {
   };
   // The taste's fixed foot: its button, and the line over it.
   const foot = (view: any) => within(view.getByTestId("taste-foot"));
-  const BUNDLE = "Unlock This Trip · $25.00";
-  const ALONE = "Unlock This Trip · $15.00";
-  const NO_CHARGE = "Unlock This Trip";
+  // The paywall's button (Task 11, the website's paywall round 4): Unlock for the App Store's price; the paywall's title
+  // and the button of a paid trip not yet used, the website's sentence case.
+  const BUNDLE = "Unlock for $25.00";
+  const ALONE = "Unlock for $15.00";
+  const NO_CHARGE = "Unlock this trip";
   // The trip page's bar (Task 10): its button, with no price (the paywall's button has it), and the line under it by offer.
   const UNLOCK = "Unlock this trip";
   const MORE_LINE = "Save it, change anything, get every place in the guide.";
@@ -2247,7 +2249,7 @@ describe("a trip that is paid for (1.7)", () => {
   const first = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
   const opened = (id = "trip-new") => waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(id)));
 
-  it("a built trip without premium shows the taste with Unlock This Trip · the bundle's price; nothing is saved", async () => {
+  it("a built trip without premium shows the taste, its paywall with Unlock for the bundle's price; nothing is saved", async () => {
     mockGate.premium = false;
     const view = await tasteOf();
 
@@ -2283,23 +2285,19 @@ describe("a trip that is paid for (1.7)", () => {
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
-  // The plan's call 10 (the owner can reword): one title, and what each product gives, on its one button.
+  // One title, and what each product gives, on its one button. Task 11 (the website's paywall round 4, in the app's
+  // words): the line under the trip is the same for every offer, and each offer's own note leads into its list (the
+  // plan's call 10 words it replaced); a paid trip not yet used keeps its line.
   it.each([
+    ["a built trip, without premium: the bundle", { premium: false, paidTrips: 0 }, BUILT.label, BUNDLE, "You also get all of this:"],
     [
-      "a built trip, without premium: the bundle",
-      { premium: false, paidTrips: 0 },
+      "a built trip, with premium: the trip alone",
+      { premium: true, paidTrips: 0 },
       BUILT.label,
-      BUNDLE,
-      "Your trip, saved to Trips and yours to change. Premium is included: every place in the guide, and every trip feature.",
+      ALONE,
+      "Your account has Premium already, so you pay for this trip only.",
     ],
-    ["a built trip, with premium: the trip alone", { premium: true, paidTrips: 0 }, BUILT.label, ALONE, "Your trip, saved to Trips and yours to change."],
-    [
-      "a hand-checked trip, without premium: premium",
-      { premium: false, paidTrips: 0 },
-      CHECKED.label,
-      "Unlock This Trip · $20.00",
-      "Every place in the guide and every trip feature, this trip included.",
-    ],
+    ["a hand-checked trip, without premium: premium", { premium: false, paidTrips: 0 }, CHECKED.label, "Unlock for $20.00", "You also get all of this:"],
     ["a built trip with a paid trip not yet used", { premium: false, paidTrips: 1 }, BUILT.label, NO_CHARGE, PAID_UNUSED],
   ])("words the paywall for %s", async (_name, owned, label, button, body) => {
     Object.assign(mockGate, owned);
@@ -2310,6 +2308,60 @@ describe("a trip that is paid for (1.7)", () => {
     expect(sheet(view).getAllByText(NO_CHARGE).length).toBeGreaterThan(0);
     expect(sheet(view).getByText(body)).toBeTruthy();
     expect(sheetButton(view, button)).toBeTruthy();
+    // what paying does, under the trip, wherever something is sold
+    expect(sheet(view).queryByText("Pay once and your trip is saved to Trips, ready to change.") !== null).toBe(button !== NO_CHARGE);
+  });
+
+  // Task 11: the paywall's page is for the trip the unlock is for: its card (its photos, its name a step quieter than the
+  // title, where it goes, its days and when), then its days, each named by its best place, and the questions.
+  it("shows the trip the unlock is for on the paywall's page: its card, its days by their best places, the questions", async () => {
+    mockGate.premium = false;
+    const view = await tasteOf();
+    const trip = quizTrips(short(15).state, new Date()).find((t) => t.key === BUILT.key)!;
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+
+    const card = within(sheet(view).getByTestId("paywall-trip"));
+    expect(card.getByText(BUILT.label)).toBeTruthy();
+    expect(card.getByText("Queenstown loop")).toBeTruthy();
+    expect(card.getByText(`4 days · ${MONTH}`)).toBeTruthy();
+    expect(card.getAllByTestId("band-photo").length).toBeGreaterThan(0);
+    // each day by its first stop with a photo of its own that isn't a place to eat or stay (the website's best place),
+    // with that photo
+    const best = trip.days.map((d) => d.items.find((i) => i.thumb && !i.category.includes("Food") && !i.category.includes("Stay")));
+    expect(best.every(Boolean)).toBe(true);
+    const days = within(sheet(view).getByTestId("paywall-days"));
+    expect(sheet(view).getByRole("header", { name: "Your trip, day by day" })).toBeTruthy();
+    best.forEach((stop, n) => {
+      const day = days.getByLabelText(`Day ${n + 1}, ${stop!.siteName}`);
+      expect(within(day).getByTestId("day-photo").props.source).toEqual({ uri: stop!.thumb });
+    });
+    // the questions, each answer shown and hidden by its question
+    expect(sheet(view).getByRole("header", { name: "Questions" })).toBeTruthy();
+    expect(sheet(view).queryByText("Apple, through your App Store account.")).toBeNull();
+    await fireEvent.press(sheet(view).getByRole("button", { name: "Who takes the payment?" }));
+    expect(sheet(view).getByText("Apple, through your App Store account.")).toBeTruthy();
+    await fireEvent.press(sheet(view).getByRole("button", { name: "Who takes the payment?" }));
+    expect(sheet(view).queryByText("Apple, through your App Store account.")).toBeNull();
+    expect(mockBuy).not.toHaveBeenCalled();
+  });
+
+  it("shows on the paywall the trip on screen, after Not now and another pick, never the one before", async () => {
+    mockGate.premium = false;
+    const view = await tasteOf();
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+    expect(within(sheet(view).getByTestId("paywall-trip")).getByText(BUILT.label)).toBeTruthy();
+    await fireEvent.press(sheet(view).getByRole("button", { name: "Not now" }));
+    noSheet(view);
+
+    await fireEvent.press(view.getByLabelText("Back"));
+    await tap(view, CHECKED.label);
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+    expect(within(sheet(view).getByTestId("paywall-trip")).getByText(CHECKED.label)).toBeTruthy();
+    expect(sheet(view).queryByText(BUILT.label)).toBeNull();
+    // the round X puts it away too; nothing was bought
+    await fireEvent.press(within(sheet(view).getByTestId("paywall-top")).getByRole("button", { name: "Close" }));
+    noSheet(view);
+    expect(mockBuy).not.toHaveBeenCalled();
   });
 
   it("a free Christchurch trip saves on pick, with no paywall", async () => {
@@ -2349,7 +2401,7 @@ describe("a trip that is paid for (1.7)", () => {
     expect(foot(view).getByText(UNLOCK)).toBeTruthy();
     expect(foot(view).getByText(MORE_LINE)).toBeTruthy();
 
-    await unlock(view, "Unlock This Trip · $20.00");
+    await unlock(view, "Unlock for $20.00");
     expect(mockBuy.mock.calls).toEqual([[PREMIUM_PRODUCT_ID]]);
     mockPurchase.lastGrant = { productId: PREMIUM_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
     await redraw(view);
@@ -2816,15 +2868,17 @@ describe("a trip that is paid for (1.7)", () => {
     it("asks for no other purchase while one is under way, purchasing and then pending", async () => {
       const view = await tasteOf();
       await unlock(view, ALONE);
+      // The trip page's own days (the paywall's page, still up, has day cards of its own: Task 11).
+      const tasteDay = (words: string) => within(view.getByTestId("trip-list-pane")).getByText(words);
 
-      await fireEvent.press(view.getByText("Day 1"));
+      await fireEvent.press(tasteDay("Day 1"));
       expect(sheet(view).queryByText(ALONE)).toBeNull();
       expect(foot(view).queryByText(UNLOCK)).toBeNull();
       mockPurchase.purchasingProductId = null;
       mockPurchase.pendingProductId = TRIP_PRODUCT_ID;
       await redraw(view);
       expect(foot(view).getByText(FINISHING)).toBeTruthy();
-      await fireEvent.press(view.getByText("Day 2"));
+      await fireEvent.press(tasteDay("Day 2"));
       expect(view.queryByText(ALONE)).toBeNull();
 
       expect(mockBuy).toHaveBeenCalledTimes(1);
@@ -3455,7 +3509,8 @@ describe("a trip that is paid for (1.7)", () => {
       await unlock(view, ALONE);
 
       expect(view.queryByLabelText("Back")).toBeNull();
-      expect(view.getByLabelText("Close")).toBeTruthy();
+      // the screen's own Close, in its top row (the paywall's page, still up, has a Close of its own: A-6)
+      expect(within(view.getByTestId("quiz-top")).getByLabelText("Close")).toBeTruthy();
     });
   });
 

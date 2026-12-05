@@ -39,6 +39,13 @@ type Props = {
 // Each Why row's subject, by its picture (the website's WHY_ICON, the app's icons).
 const WHY_ICON = { Pace: Footprints, Driving: Car, Interests: Camera, Food: Utensils };
 
+/** A trip's card photos (the website's photosOf): its card's photo first, as the cards picked it, then two of its days' own
+ *  (none when its card has a default). trips: the cards it was on; left out, this trip alone. */
+export function heroOf(trip: QuizTrip, trips?: QuizTrip[]): string[] {
+  const list = trips?.includes(trip) ? trips : [trip];
+  return site.heroPhotos(trip, site.tripPhotos(list)[list.indexOf(trip)]);
+}
+
 // The trip page (the website's quiz.js reveal; docs/plans/1.7-app-flow.md, Task 10), built the taste way (owner,
 // 2026-12-04): "Your trip" and its name, the trip's card with "Why this trip?" joined under it, what the route has
 // nothing for, then "Day by day" over the locked day list (the guest's trip view: day 1 beside it on a wide screen),
@@ -52,11 +59,7 @@ export function TripTaste({ trip, trips, state, today, line, onUnlock, busy = fa
     let n = 0;
     return tripBody(trip, "2026-02-01", () => `taste_${++n}`).days;
   }, [trip]);
-  // Its card's photo first, as the cards picked it, then two of its days' own (none when its card has a default).
-  const photos = useMemo(() => {
-    const list = trips?.includes(trip) ? trips : [trip];
-    return site.heroPhotos(trip, site.tripPhotos(list)[list.indexOf(trip)]);
-  }, [trip, trips]);
+  const photos = useMemo(() => heroOf(trip, trips), [trip, trips]);
   // A place by its id, as whyBoxes asks for each of the trip's stops: the stops carry their place's kinds and activities.
   const stops = new Map(trip.days.flatMap((d) => d.items.map((i) => [i.siteId, i] as const)));
   const why = site.whyBoxes(trip, state, (id) => stops.get(id)!);

@@ -21,7 +21,8 @@ import { tokens } from "@/lib/ui/tokens";
 import { logEvent } from "@/lib/analytics";
 import { client } from "@/lib/api";
 import { auth } from "@/lib/firebase";
-import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
+import { PAY_ONCE } from "@/lib/constants/paywall";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
 import { UNCHECKED_MESSAGE, usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { QUERY_KEY_PREFIX } from "@/lib/hooksBag";
@@ -33,6 +34,7 @@ import { clearLocalUserData } from "@/lib/services/userService";
 import type { Itinerary } from "@/lib/models";
 import { AccountStep } from "@/components/tripBuilder/AccountStep";
 import { TripTaste } from "@/components/tripBuilder/TripTaste";
+import { PaywallMore, PaywallTrip } from "@/components/tripBuilder/PaywallTrip";
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import {
   AgeStep,
@@ -344,14 +346,9 @@ function usePickToSave({
   return { saving, saveError, pick, ask, save, forget: () => setSaveError(null) };
 }
 
-// The paywall's words (the build plan's call 10; the owner can reword): one title, and what each product gives.
-const UNLOCK = "Unlock This Trip";
-const GIVES: Record<string, string> = {
-  [TRIP_PREMIUM_PRODUCT_ID]:
-    "Your trip, saved to Trips and yours to change. Premium is included: every place in the guide, and every trip feature.",
-  [TRIP_PRODUCT_ID]: "Your trip, saved to Trips and yours to change.",
-  [PREMIUM_PRODUCT_ID]: "Every place in the guide and every trip feature, this trip included.",
-};
+// The paywall's words (the website's paywall round 4, docs/plans/1.7-app-flow.md section 2): its title, and the button
+// before the store has a price (or for a paid trip not yet used); what each offer gives is the page's own list.
+const UNLOCK = "Unlock this trip";
 const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
 // ponytail: a steady 2 s check, 15 times (30 s), for the payment service's answer to catch up with a grant; then the
 // went-through message, whose Try Again checks once more.
@@ -605,8 +602,12 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     };
   };
 
-  /** The paywall (PremiumFeatureModal, from the builder): one button, with a price only for what is sold. */
-  const paywallFor = (trip: QuizTrip, state: QuizState) => {
+  /**
+   * The paywall (PremiumFeatureModal, from the builder): one button, with a price only for what is sold. Selling, it is
+   * the website's page: this trip on its card, what paying does, what's included, its days and the questions. trips: the
+   * cards it was on (its card photo); today: the quiz's one day (its dates).
+   */
+  const paywallFor = (trip: QuizTrip, state: QuizState, trips: QuizTrip[] | undefined, today: Date) => {
     const offer = offerOf(trip);
     const productId = offer?.kind === "buy" ? offer.productId : trip.kind === "built" ? TRIP_PRODUCT_ID : PREMIUM_PRODUCT_ID;
     return (
@@ -618,10 +619,12 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
         productId={productId}
         title={UNLOCK}
         buyLabel={UNLOCK}
-        message={offer?.kind === "credit" ? PAID_UNUSED : GIVES[productId]}
+        message={offer?.kind === "credit" ? PAID_UNUSED : PAY_ONCE}
         paid={offer?.kind !== "buy"}
         unverified={!offer}
         onRetry={gate.recheck}
+        trip={<PaywallTrip trip={trip} trips={trips} state={state} today={today} />}
+        more={<PaywallMore trip={trip} />}
       />
     );
   };
@@ -824,7 +827,7 @@ export default function BuildTripScreen() {
           )}
         </KeyboardAvoidingView>
       )}
-      {shown && tasted ? paywallFor(tasted, shown.state) : null}
+      {shown && tasted ? paywallFor(tasted, shown.state, trips ?? undefined, today) : null}
     </Screen>
   );
 }

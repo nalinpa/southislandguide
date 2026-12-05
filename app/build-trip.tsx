@@ -350,6 +350,9 @@ function usePickToSave({
 // before the store has a price (or for a paid trip not yet used); what each offer gives is the page's own list.
 const UNLOCK = "Unlock this trip";
 const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
+// The short card's line when nothing is sold: a paid trip not yet used; or, should the offer change while it's open
+// (Premium arriving from elsewhere), a trip of Premium's or a free one, in the website's words for those.
+const NOTHING_SOLD = { credit: PAID_UNUSED, owned: "Included with your Premium, yours to change.", free: "This trip is free." };
 // ponytail: a steady 2 s check, 15 times (30 s), for the payment service's answer to catch up with a grant; then the
 // went-through message, whose Try Again checks once more.
 const RECHECK_MS = 2000;
@@ -619,7 +622,8 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
         productId={productId}
         title={UNLOCK}
         buyLabel={UNLOCK}
-        message={offer?.kind === "credit" ? PAID_UNUSED : PAY_ONCE}
+        // What paying does only over a button that charges. No offer known: the can't-check card, which has its own words.
+        message={offer?.kind === "buy" ? PAY_ONCE : offer ? NOTHING_SOLD[offer.kind] : undefined}
         paid={offer?.kind !== "buy"}
         unverified={!offer}
         onRetry={gate.recheck}

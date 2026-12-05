@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, StatusBar } from "react-native";
+import { AccessibilityInfo, View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, StatusBar } from "react-native";
 import { SafeAreaView, type Edges } from "react-native-safe-area-context";
 import { X, Sparkles } from "lucide-react-native";
 
@@ -90,6 +90,11 @@ export function PremiumFeatureModal({
   const price = paid ? undefined : prices[productId];
   const label = !price ? buyLabel : trip ? `Unlock for ${price}` : `${buyLabel} · ${price}`;
   const said = purchaseError?.productId === productId ? purchaseError.message : null;
+  // Said aloud once as it comes (the website's error line is an alert; iOS has no live region): each new message for this
+  // product while it's open.
+  useEffect(() => {
+    if (visible && said) AccessibilityInfo.announceForAccessibility(said);
+  }, [visible, said]);
 
   const card = (
     <SafeAreaView edges={["left", "right"]} style={[styles.overlay, wide?.overlay]}>

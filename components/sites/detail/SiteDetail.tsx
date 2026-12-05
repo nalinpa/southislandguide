@@ -200,10 +200,27 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
     setReviewOpen(true);
   };
 
+  // The paywall, kept up through the loading screen (keyed, in the same root View): a reload of what the account owns
+  // (Try Again on "can't check", or after a purchase) mustn't shut it and open it afresh (Task 11, open point 2).
+  const paywall = (
+    <PremiumFeatureModal
+      key="paywall"
+      visible={showPaywall}
+      from="place"
+      onClose={() => setShowPaywall(false)}
+      title="Planning trips is a Premium feature"
+      message="Unlock Premium to add places and plan your trip."
+      unverified={entitlementsUnknown}
+      onRetry={recheck}
+      onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+    />
+  );
+
   if (entityLoading || session.status === "loading" || entitlementsLoading) {
     return (
       <View style={styles.container}>
         <LoadingState label="Loading..." />
+        {paywall}
       </View>
     );
   }
@@ -571,16 +588,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
         }}
       />
 
-      <PremiumFeatureModal
-        visible={showPaywall}
-        from="place"
-        onClose={() => setShowPaywall(false)}
-        title="Planning trips is a Premium feature"
-        message="Unlock Premium to add places and plan your trip."
-        unverified={entitlementsUnknown}
-        onRetry={recheck}
-        onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
-      />
+      {paywall}
 
       <ReviewModal
         // The picked drawing: a sheet with no Cancel (the close mark is the way out) and

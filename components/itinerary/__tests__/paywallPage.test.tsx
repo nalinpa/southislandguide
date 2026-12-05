@@ -40,7 +40,7 @@ jest.mock("expo-linear-gradient", () => {
 });
 
 import React from "react";
-import { StatusBar, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, StatusBar, StyleSheet, Text } from "react-native";
 import { fireEvent, render, within } from "@testing-library/react-native";
 
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
@@ -357,6 +357,35 @@ describe("the page", () => {
       for (const c of columns(wide)) expect(c).toMatchObject({ width: "100%", maxWidth: 520, alignSelf: "center" });
       await wide.unmount();
     }
+  });
+});
+
+// The website's error line is an alert (role="alert"); iOS has no live region, so each new message for this product is
+// said aloud once, as it comes.
+describe("the message, to VoiceOver", () => {
+  it("says each new message once, and nothing with none or for another product", async () => {
+    const say = AccessibilityInfo.announceForAccessibility as jest.Mock;
+    say.mockClear();
+    const view = await open();
+    expect(say).not.toHaveBeenCalled();
+
+    mockPurchase.error = { productId: TRIP_PRODUCT_ID, message: "another product's" };
+    await view.rerender(draw());
+    expect(say).not.toHaveBeenCalled();
+
+    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "linked to another account" };
+    await view.rerender(draw());
+    await view.rerender(draw({ title: "Redrawn" }));
+    expect(say.mock.calls).toEqual([["linked to another account"]]);
+
+    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "Couldn't start purchase. Please try again." };
+    await view.rerender(draw());
+    expect(say.mock.calls).toEqual([["linked to another account"], ["Couldn't start purchase. Please try again."]]);
+
+    // shut, nothing is said
+    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "while shut" };
+    await view.rerender(draw({ visible: false }));
+    expect(say).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -99,11 +99,18 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
   CreateItineraryModal: stubModal("Create Trip Modal"),
 }));
 jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stubModal("Add To Trip Modal", "site") }));
-// Pressing it is its buy button.
+// Pressing it is its buy button. mounts: how often the map has mounted it (it stays mounted while the map loads: Task 11,
+// open point 2). real: one test draws the real paywall, for its own Close.
+const mockPaywall = { mounts: 0, real: false };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
-  PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) => {
+  PremiumFeatureModal: (props: any) => {
     const React = require("react");
     const { Text } = require("react-native");
+    React.useEffect(() => {
+      mockPaywall.mounts++;
+    }, []);
+    if (mockPaywall.real) return React.createElement(jest.requireActual("@/components/itinerary/PremiumFeatureModal").PremiumFeatureModal, props);
+    const { visible, onBuy, onRetry, unverified } = props;
     return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
   },
 }));
@@ -704,6 +711,47 @@ describe("adding to an itinerary", () => {
     await fireEvent.press(view.getByText("Premium Modal (can't check)"));
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  // Task 11, open point 2: Try Again on "can't check", the account's answer reloading (the map's loading screen), then the
+  // answer in: the same paywall all along, now selling, never shut and opened afresh (which would log it twice).
+  it("keeps the same paywall up while what the account owns reloads", async () => {
+    Object.assign(mockGate, { premium: false, unknown: true });
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+    await fireEvent.press(view.getByText("Add to Trip"));
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    const mounts = mockPaywall.mounts;
+
+    mockGate.loading = true;
+    await view.rerender(<MapScreen />);
+    expect(view.getByText("Loading map...")).toBeTruthy();
+    expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
+
+    Object.assign(mockGate, { loading: false, unknown: false });
+    await view.rerender(<MapScreen />);
+    expect(view.getByText("Premium Modal")).toBeTruthy();
+    expect(mockPaywall.mounts).toBe(mounts);
+  });
+
+  // A-6: the real paywall's Close is its own, in its top row, beside the map's.
+  it("draws the real paywall's Close in its own top row", async () => {
+    mockPaywall.real = true;
+    Object.assign(mockIap, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
+    mockGate.premium = false;
+    mockMapStore.selectedLocationId = "s3";
+    try {
+      const view = await render(<MapScreen />);
+      await fireEvent.press(view.getByText("Add to Trip"));
+
+      const close = within(view.getByTestId("paywall-top")).getByRole("button", { name: "Close" });
+      expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+      await fireEvent.press(close);
+      expect(view.queryByTestId("paywall-top")).toBeNull();
+      expect(mockIap.requestBuy).not.toHaveBeenCalled();
+    } finally {
+      mockPaywall.real = false;
+    }
   });
 
   it("asks existing-or-new under the trip limit", async () => {

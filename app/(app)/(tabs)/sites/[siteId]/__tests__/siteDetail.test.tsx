@@ -81,7 +81,21 @@ const mockGate = {
   entitledProductIds: new Set<string>(),
   isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium,
 };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+// A test can change what the account owns while the place is up (setGate, below), as a fresh answer would: the screen is
+// drawn again.
+const mockGateStore = { version: 0, listeners: new Set<() => void>() };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({
+  useEntitlementGate: () => {
+    require("react").useSyncExternalStore(
+      (l: () => void) => {
+        mockGateStore.listeners.add(l);
+        return () => mockGateStore.listeners.delete(l);
+      },
+      () => mockGateStore.version,
+    );
+    return mockGate;
+  },
+}));
 const mockBuy = jest.fn();
 const mockPurchase = { prices: {} as Record<string, string>, requestBuy: mockBuy, purchasingProductId: null as string | null, pendingProductId: null as string | null, error: null as any };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
@@ -187,6 +201,14 @@ const openDetail = async (id = "site-1") => {
     { initialUrl: `/sites/${id}` },
   );
 };
+
+const setGate = (changes: Partial<typeof mockGate>) =>
+  act(async () => {
+    Object.assign(mockGate, changes);
+    mockGateStore.version++;
+    mockGateStore.listeners.forEach((l) => l());
+  });
+const shownCount = () => (logEvent as jest.Mock).mock.calls.filter((c) => c[0] === "paywall_shown").length;
 
 // renderRouter switches jest to fake timers and leaves them on.
 afterEach(() => {
@@ -523,6 +545,49 @@ describe("without premium", () => {
     expect(alertSpy).toHaveBeenCalledWith("Sign In Required", "Sign in to plan your trip.", expect.any(Array));
     expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
     alertSpy.mockRestore();
+  });
+
+  // Task 11, open point 2: the place's loading screen while what the account owns reloads keeps the paywall up, the same
+  // one: never shut and opened afresh, so it is logged once for the one opening.
+  it("keeps the same paywall up while what the account owns reloads, logged once", async () => {
+    await openDetail();
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(shownCount()).toBe(1);
+
+    await setGate({ loading: true });
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+
+    await setGate({ loading: false });
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(shownCount()).toBe(1);
+  });
+
+  it("goes from Can't check to the page through the reload, never shut", async () => {
+    mockGate.unknown = true;
+    await openDetail();
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+    await fireEvent.press(screen.getByText("Try Again"));
+
+    await setGate({ loading: true });
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
+
+    await setGate({ loading: false, unknown: false });
+    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(shownCount()).toBe(1);
+  });
+
+  // A-6: the paywall's Close is its own, in its top row.
+  it("closes the paywall with its own Close, in its top row", async () => {
+    await openDetail();
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+
+    await fireEvent.press(within(screen.getByTestId("paywall-top")).getByRole("button", { name: "Close" }));
+
+    expect(screen.queryByTestId("paywall-top")).toBeNull();
+    expect(mockBuy).not.toHaveBeenCalled();
   });
 });
 

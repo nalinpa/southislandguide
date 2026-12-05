@@ -2364,6 +2364,24 @@ describe("a trip that is paid for (1.7)", () => {
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
+  // Premium arriving from elsewhere while the paywall is open: nothing is sold now, so the short card, which never says
+  // what paying does over a button that charges nothing (the website's line for a trip of Premium's instead).
+  it("says nothing of paying once the trip is theirs while the paywall is open", async () => {
+    mockGate.premium = false;
+    const view = await tasteOf(CHECKED.label);
+    await fireEvent.press(foot(view).getByText(UNLOCK));
+    expect(sheet(view).getByText("Pay once and your trip is saved to Trips, ready to change.")).toBeTruthy();
+
+    mockGate.premium = true;
+    await redraw(view);
+
+    expect(sheet(view).queryByTestId("paywall-bar")).toBeNull();
+    expect(sheet(view).queryByText(/Pay once/)).toBeNull();
+    expect(sheet(view).getByText("Included with your Premium, yours to change.")).toBeTruthy();
+    expect(sheetButton(view, NO_CHARGE)).toBeTruthy();
+    expect(mockBuy).not.toHaveBeenCalled();
+  });
+
   it("a free Christchurch trip saves on pick, with no paywall", async () => {
     mockGate.premium = false;
     const view = await openTrips(through(CHCH));

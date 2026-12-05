@@ -52,7 +52,7 @@ import { areaName } from "@/lib/areas";
 import { areaHub } from "@/lib/utils/transitMatrix";
 import { dayRouteUrl } from "@/lib/utils/dayRoute";
 import { openMaps, phoneIsOutsideNZ } from "@/lib/utils/directions";
-import { addTripToCalendar } from "@/lib/tripCalendar";
+import { addTripToCalendar } from "@/lib/tripCalendar";
 import { useReplaced } from "@/lib/tripReplaced";
 import { setPendingSlot } from "@/lib/pendingSlot";
 import { areaImage } from "@/lib/areaImages";
@@ -701,11 +701,28 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     if (saved) hasUnsavedChanges.current = false;
   };
 
+  // The paywall, kept up through the loading screen while what the account owns reloads (Try Again on "can't check", or
+  // after a purchase): keyed, in a View root as the trip's own is, so it isn't shut and opened afresh (Task 11, open point 2).
+  const paywall = (
+    <PremiumFeatureModal
+      key="paywall"
+      visible={showPremiumMove}
+      from="trip"
+      onClose={() => setShowPremiumMove(false)}
+      unverified={entitlementsUnknown}
+      onRetry={recheckEntitlements}
+      onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+    />
+  );
+
   if (loading || entitlementsLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <LoadingState label="Loading your trip..." />
-      </SafeAreaView>
+      <View style={styles.safeArea}>
+        <SafeAreaView style={styles.safeArea}>
+          <LoadingState label="Loading your trip..." />
+        </SafeAreaView>
+        {paywall}
+      </View>
     );
   }
 
@@ -1094,14 +1111,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
         onUnlock={() => requestBuy(PREMIUM_PRODUCT_ID)}
       />
 
-      <PremiumFeatureModal
-        visible={showPremiumMove}
-        from="trip"
-        onClose={() => setShowPremiumMove(false)}
-        unverified={entitlementsUnknown}
-        onRetry={recheckEntitlements}
-        onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
-      />
+      {paywall}
 
       <NoteCard item={viewingNote} onClose={() => setViewingNote(null)} />
 

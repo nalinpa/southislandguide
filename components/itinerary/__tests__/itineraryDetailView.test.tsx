@@ -155,13 +155,19 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => {
 // The calendar export has its own tests (lib/__tests__/tripCalendar.test.ts).
 const mockAddTripToCalendar = jest.fn();
 jest.mock("@/lib/tripCalendar", () => ({ addTripToCalendar: (...args: any[]) => mockAddTripToCalendar(...args) }));
+// How often the trip has mounted its paywall: it stays mounted while the trip's purchases reload (Task 11, open point 2).
+const mockPaywallMounts = { n: 0 };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return {
     // Pressing it is its buy button.
-    PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) =>
-      visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null,
+    PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) => {
+      React.useEffect(() => {
+        mockPaywallMounts.n++;
+      }, []);
+      return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
+    },
   };
 });
 
@@ -470,6 +476,26 @@ describe("tier gating", () => {
 
     await fireEvent.press(view.getByText("Premium Modal"));
     expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
+  });
+
+  // Task 11, open point 2: the trip's loading screen while what the account owns reloads (after a purchase, say) keeps the
+  // paywall up, the same one: never shut and opened afresh.
+  it("keeps the same paywall up while what the account owns reloads", async () => {
+    const view = await openTrip();
+    await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
+    await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
+    await waitFor(() => expect(view.getByText("Premium Modal")).toBeTruthy());
+    const mounts = mockPaywallMounts.n;
+
+    mockGate.loading = true;
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Premium Modal")).toBeTruthy();
+
+    mockGate.loading = false;
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Premium Modal")).toBeTruthy();
+    expect(mockPaywallMounts.n).toBe(mounts);
   });
 
   it("moves the stop for an entitled user, with no upsell", async () => {

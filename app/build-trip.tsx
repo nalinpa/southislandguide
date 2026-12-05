@@ -24,6 +24,7 @@ import { auth } from "@/lib/firebase";
 import { PREMIUM_PRODUCT_ID, PURCHASE_CHECK_MESSAGE_SHORT, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { PAY_ONCE } from "@/lib/constants/paywall";
 import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
+import { useCantCheck } from "@/lib/hooks/useCantCheck";
 import { UNCHECKED_MESSAGE, usePurchaseContext } from "@/lib/iap/PurchaseProvider";
 import { QUERY_KEY_PREFIX } from "@/lib/hooksBag";
 import { useItineraries } from "@/lib/hooks/useItineraries";
@@ -412,9 +413,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   // saved that is loading, not unknown: through that reload of the same account's answer it is still can't check, so
   // the one trip's taste and its paywall stay up instead of the waiting screen drawing between, and the bar keeps its
   // line (its button held, as for any load). Nothing is bought on it: every way to buy still stops while loading.
-  const lastSettled = useRef<{ uid: string | null; unknown: boolean } | null>(null);
-  if (!gate.loading) lastSettled.current = { uid, unknown: gate.unknown };
-  const cantTell = gate.unknown || (gate.loading && !!lastSettled.current?.unknown && lastSettled.current.uid === uid);
+  const cantTell = useCantCheck(gate, uid);
   // A purchase of the product under way, at the App Store or waiting on the server (B14: a level, not a change).
   const under = (productId: string | null) => {
     const now = latest.current;

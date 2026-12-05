@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { AppText, AuthPanel } from "@/lib/uiKit";
 import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
 import { useAuthForm } from "@/lib/hooks/useAuthForm";
@@ -30,6 +30,13 @@ export function SignInForm({
   // Not on password reset: that screen is about the email.
   const social = Platform.OS === "ios" && f.mode !== "reset";
   const busy = f.busy || socialBusy || session.status === "loading";
+  // Said aloud as it shows: iOS has no live region, and the engine's error and notice line only has Android's, so a
+  // wrong password seemed to do nothing (as the trip builder's account step). Each new line once, queued; the same line
+  // drawn again not. A try empties the line first (Apple's and Google's too), so another try's line is said again.
+  const said = f.err ?? f.notice;
+  useEffect(() => {
+    if (said) AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
+  }, [said]);
   return (
     <>
       {social ? (

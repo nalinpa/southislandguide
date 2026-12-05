@@ -97,7 +97,7 @@ import * as Sentry from "@sentry/react-native";
 import LoginScreen from "@/app/(auth)/login";
 import { EMAIL_OPT_IN_LABEL } from "@/lib/hooks/useEmailOptIn";
 import { tokens, cardEdge, photoDim } from "@/lib/ui/tokens";
-import { StyleSheet } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 
 const mockSignIn = signInWithEmailAndPassword as jest.Mock;
 const mockSignUp = createUserWithEmailAndPassword as jest.Mock;
@@ -274,6 +274,18 @@ describe("email sign-in", () => {
 
     await waitFor(() => expect(view.getByText("Incorrect email or password.")).toBeTruthy());
     expect(view.queryByText(/Firebase/)).toBeNull();
+  });
+
+  // iOS has no live region, and the form's line only has Android's: the line is said aloud as it shows (SignInForm).
+  it("says a wrong password's line aloud to VoiceOver", async () => {
+    mockSignIn.mockRejectedValue(Object.assign(new Error("Firebase: Error (auth/wrong-password)."), { code: "auth/wrong-password" }));
+    const view = await render(<LoginScreen />);
+
+    await fill(view, { Email: "kia@ora.nz", Password: "wrong" });
+    await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => expect(view.getByText("Incorrect email or password.")).toBeTruthy());
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Incorrect email or password.", { queue: true });
   });
 });
 

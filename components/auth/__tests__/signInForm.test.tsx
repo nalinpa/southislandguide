@@ -50,8 +50,8 @@ const mockSession = { status: "guest" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
 import React from "react";
-import { Platform } from "react-native";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { AccessibilityInfo, Platform } from "react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 import { SignInForm } from "@/components/auth/SignInForm";
 import { useAuthForm } from "@/lib/hooks/useAuthForm";
@@ -145,6 +145,75 @@ describe("SignInForm", () => {
       await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
       expect(view.getByText("Social disabled")).toBeTruthy();
       await act(async () => release({}));
+    });
+  });
+
+  // The engine's error and notice line has only Android's live region, and iOS has none: each new line is said aloud
+  // once as it shows, queued, on the login screen and the open Duo's Profile card alike (as the trip builder's account
+  // step: accountStep.test.tsx).
+  describe("what went wrong, to VoiceOver", () => {
+    const say = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+    const auth = require("firebase/auth");
+    const WRONG = "Incorrect email or password.";
+    const signIn = async (view: any, password: string) => {
+      await fireEvent.changeText(view.getByLabelText("Email"), "kia@ora.nz");
+      await fireEvent.changeText(view.getByLabelText("Password"), password);
+      await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
+    };
+    beforeEach(() => {
+      say.mockClear();
+      (auth.signInWithEmailAndPassword as jest.Mock).mockRejectedValue(
+        Object.assign(new Error("Firebase: Error (auth/wrong-password)."), { code: "auth/wrong-password" }),
+      );
+    });
+
+    it("says an error once as it shows, queued, and not again as it's drawn again", async () => {
+      const view = await render(<Form />);
+
+      await signIn(view, "hunter22");
+      await waitFor(() => expect(view.getByText(WRONG)).toBeTruthy());
+      expect(say.mock.calls).toEqual([[WRONG, { queue: true }]]);
+
+      await view.rerender(<Form wide />);
+      expect(say).toHaveBeenCalledTimes(1);
+    });
+
+    it("says the same error again for another try, which clears the line first", async () => {
+      const view = await render(<Form />);
+      await signIn(view, "hunter22");
+      await waitFor(() => expect(say).toHaveBeenCalledTimes(1));
+
+      await signIn(view, "hunter23");
+
+      await waitFor(() => expect(say).toHaveBeenCalledTimes(2));
+      expect(say.mock.calls[1]).toEqual([WRONG, { queue: true }]);
+    });
+
+    it("says the reset email's notice", async () => {
+      (auth.sendPasswordResetEmail as jest.Mock).mockResolvedValue(undefined);
+      const view = await render(<Form />);
+      await fireEvent.press(view.getByText("Forgot password?"));
+      await fireEvent.changeText(view.getByLabelText("Email"), "kia@ora.nz");
+
+      await fireEvent.press(view.getByRole("button", { name: "Send reset link" }));
+
+      await waitFor(() => expect(say.mock.calls).toEqual([["Check your email for a reset link.", { queue: true }]]));
+    });
+
+    it("says Apple's and Google's errors, which come into the same line", async () => {
+      const view = await render(<Form />);
+
+      await fireEvent.press(view.getByText("Social fail"));
+
+      expect(say.mock.calls).toEqual([["Apple sign-in failed.", { queue: true }]]);
+    });
+
+    it("says nothing with nothing gone wrong", async () => {
+      const view = await render(<Form />);
+      await fireEvent.changeText(view.getByLabelText("Email"), "kia@ora.nz");
+      await fireEvent.press(view.getByText("Forgot password?"));
+
+      expect(say).not.toHaveBeenCalled();
     });
   });
 });

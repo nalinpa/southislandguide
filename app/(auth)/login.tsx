@@ -246,7 +246,7 @@ export default function LoginScreen() {
                   than carry on as a guest (owner, 2026-12-05). Straight under the guest link, the engine form's
                   last row: the nearest the app can put it without an engine change. In the "or" line's look. */}
               <AppText style={styles.webTrip}>
-                Made your trip on kiwiguide.app? Sign in with the same account and it's waiting in Trips.
+                Have a Kiwi Guide account? Sign in and your trip is waiting in Trips.
               </AppText>
             </View>
           </ScrollView>

@@ -192,7 +192,7 @@ describe("SpotlightOverlay", () => {
 
     // Website buyers (owner, 2026-12-05): a guest's trip from kiwiguide.app is on their account, so a quiet link under
     // the buttons signs them in.
-    const SIGN_IN = "Bought a trip online? Sign in";
+    const SIGN_IN = "Have an account? Sign in";
 
     it("gives a guest a quiet sign-in link under the buttons, 44pt tall, read out as its words", async () => {
       await toLast();

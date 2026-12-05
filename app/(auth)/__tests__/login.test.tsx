@@ -103,7 +103,7 @@ const mockSignIn = signInWithEmailAndPassword as jest.Mock;
 const mockSignUp = createUserWithEmailAndPassword as jest.Mock;
 const mockResetEmail = sendPasswordResetEmail as jest.Mock;
 
-const WEB_TRIP = "Made your trip on kiwiguide.app? Sign in with the same account and it's waiting in Trips.";
+const WEB_TRIP = "Have a Kiwi Guide account? Sign in and your trip is waiting in Trips.";
 // The "or" line's look in its light/dark pair, centred as the form's links are (the engine's stacked links column), and
 // 10 pt down, which with the guest link's own 10 of padding makes the 20 between the links' words.
 const WEB_TRIP_LOOK = { fontSize: 14, color: tokens.colors.textMuted, textAlign: "center", marginTop: 10 } as const;

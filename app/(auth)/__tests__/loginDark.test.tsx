@@ -35,7 +35,7 @@ describe("LoginScreen in dark", () => {
 
     // textMuted's dark side (lib/ui/tokens.ts), as the "or" line over the form has it.
     expect(
-      view.getByText("Made your trip on kiwiguide.app? Sign in with the same account and it's waiting in Trips."),
+      view.getByText("Have a Kiwi Guide account? Sign in and your trip is waiting in Trips."),
     ).toHaveStyle({ fontSize: 14, color: "#9DB5AF", textAlign: "center", marginTop: 10 });
   });
 });

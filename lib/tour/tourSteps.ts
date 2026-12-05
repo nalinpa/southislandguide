@@ -102,7 +102,7 @@ export const TOUR_STEPS: TourStep[] = [
     closeLabel: "Not Now",
     // A trip made on kiwiguide.app is on their account, not the guest's phone (owner, 2026-12-05). Opened as the app's
     // other Sign In buttons open it.
-    guestLink: { label: "Bought a trip online? Sign in", opens: "/(auth)/login", button: "signin" },
+    guestLink: { label: "Have an account? Sign in", opens: "/(auth)/login", button: "signin" },
     title: "Build Your Trip",
     body: "Answer a few questions and we'll plan your days.",
   },

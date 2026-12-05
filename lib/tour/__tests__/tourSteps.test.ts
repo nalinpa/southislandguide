@@ -31,7 +31,7 @@ describe("tourSteps", () => {
         opens: "/build-trip?from=tour",
         closeLabel: "Not Now",
         // Shown to a guest only (TourContext decides it).
-        guestLink: { label: "Bought a trip online? Sign in", opens: "/(auth)/login", button: "signin" },
+        guestLink: { label: "Have an account? Sign in", opens: "/(auth)/login", button: "signin" },
         title: "Build Your Trip",
         body: "Answer a few questions and we'll plan your days.",
       });
@@ -99,5 +99,15 @@ describe("tourSteps", () => {
         .map((s) => s.id)
         .sort(),
     );
+  });
+
+  // App Review: the app never names the website or buying online.
+  it("keeps the website and 'online' out of the sign-in line and the tour link", () => {
+    for (const f of ["app/(auth)/login.tsx", "lib/tour/tourSteps.ts"]) {
+      const code = readFileSync(join(__dirname, "../../..", f), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "");
+      expect(code).not.toMatch(/kiwiguide\.app|online/i);
+    }
   });
 });

@@ -133,7 +133,7 @@ describe("TourContext", () => {
         links.push(result.current.guestLink?.label);
         await act(async () => result.current.next());
       }
-      expect(links).toEqual([...Array(7).fill(undefined), "Bought a trip online? Sign in"]);
+      expect(links).toEqual([...Array(7).fill(undefined), "Have an account? Sign in"]);
     });
 
     it("isn't there for someone signed in with no trip", async () => {

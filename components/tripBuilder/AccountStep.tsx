@@ -6,8 +6,8 @@
 // with an eye on it, the email box just above Build my trip. The Terms line on Create. Sideways, a book: the band and
 // the card on the left page, the ways in and the form on the right. Nothing here moves the quiz on: once the session is
 // signed in, the screen does (quizFlow's accountStep).
-import { useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Image } from "expo-image";
 import { Mail } from "lucide-react-native";
 
@@ -57,6 +57,14 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
   const [opened, setOpened] = useState(false);
   if (form.err && !opened) setOpened(true);
   const open = opened || form.mode === "reset" || !!form.email;
+  // Said aloud as it shows: the website's error line is an alert, the reset's line in it too (quiz.js setErr); iOS has
+  // no live region (the engine's line only has Android's). Each new line once, the same line drawn again not; a try
+  // empties the line first, so another try's line is said again. Queued behind the title a switch of way sends the
+  // screen reader to (the taken email's). The step is only drawn while it shows, so nothing is said from behind.
+  const said = form.err ?? form.notice;
+  useEffect(() => {
+    if (said) AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
+  }, [said]);
   // Every way in is held while one is under way (quiz.js setDisabled).
   const busy = form.busy || socialBusy;
   // The way to the other mode, in the line under the title (.q-link): the line's own colour, bolder, underlined.

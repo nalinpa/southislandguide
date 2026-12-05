@@ -63,7 +63,7 @@ jest.mock("firebase/auth", () => ({
 import React from "react";
 import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 
 import { AccountStep } from "@/components/tripBuilder/AccountStep";
 import { EMAIL_OPT_IN_LABEL } from "@/lib/hooks/useEmailOptIn";
@@ -385,6 +385,84 @@ it("holds the other ways in while the email form is signing up", async () => {
   expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: false });
   expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(false);
   expect(mockSocial.props.disabled).toBe(false);
+});
+
+// The website's error line is an alert (role="alert", the reset's line in it too); iOS has no live region, and the
+// engine's line only has Android's, so each new line is said aloud once as it shows, queued behind the title a switch
+// of way sends the screen reader to. (As the paywall's message: paywallPage.test.tsx.)
+describe("what went wrong, to VoiceOver", () => {
+  const say = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+  const signInWith = async (view: any, password: string) => {
+    await fireEvent.changeText(view.getByLabelText("Password"), password);
+    await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
+  };
+  const signingIn = async () => {
+    const view = await render(step());
+    await openMail(view);
+    await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+    await fireEvent.changeText(view.getByLabelText("Email"), "kia@ora.nz");
+    return view;
+  };
+
+  it("says a wrong password once as it shows, and again for another try", async () => {
+    (signInWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/invalid-credential" });
+    const view = await signingIn();
+
+    await signInWith(view, "hunter22");
+    await waitFor(() => expect(view.getByText("The email or password is wrong.")).toBeTruthy());
+    expect(say.mock.calls).toEqual([["The email or password is wrong.", { queue: true }]]);
+
+    // the same line drawn again: not said again
+    await view.rerender(step());
+    expect(say).toHaveBeenCalledTimes(1);
+
+    // another try that fails the same way: its line went while it tried, and is said as it comes back
+    await signInWith(view, "hunter23");
+    await waitFor(() => expect(say).toHaveBeenCalledTimes(2));
+    expect(say.mock.calls[1]).toEqual(["The email or password is wrong.", { queue: true }]);
+  });
+
+  it("says the taken email's line, queued behind the new title it goes to", async () => {
+    (createUserWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/email-already-in-use" });
+    (signInWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/invalid-credential" });
+    const view = await render(step());
+    await openMail(view);
+    await fireEvent.changeText(view.getByLabelText("Email"), "has@ora.nz");
+    await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+
+    await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+
+    await waitFor(() => expect(heading(view)).toBe(SIGN_IN));
+    expect(sent).toEqual([CREATE, SIGN_IN]);
+    expect(say.mock.calls).toEqual([[TAKEN, { queue: true }]]);
+  });
+
+  it("says the reset's line as it shows", async () => {
+    (sendPasswordResetEmail as jest.Mock).mockResolvedValue(undefined);
+    const view = await signingIn();
+    await fireEvent.press(view.getByText("Forgot password?"));
+
+    await fireEvent.press(view.getByRole("button", { name: "Send reset email" }));
+
+    await waitFor(() => expect(say).toHaveBeenCalledTimes(1));
+    expect(say.mock.calls).toEqual([["If that email has an account, a reset link is on its way.", { queue: true }]]);
+  });
+
+  it("says the line why when it opens after the sign-in ran out", async () => {
+    await render(step({ again: { email: "kia@ora.nz" } }));
+
+    expect(say.mock.calls).toEqual([["Please sign in again to save your trip.", { queue: true }]]);
+  });
+
+  it("says nothing with nothing gone wrong", async () => {
+    const view = await signingIn();
+    await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+    await fireEvent.press(view.getByText("Forgot password?"));
+    await fireEvent.press(view.getByText("Back to sign in"));
+
+    expect(say).not.toHaveBeenCalled();
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+  });
 });
 
 // VoiceOver: every part a finger can tap, on each way, has a role and a name (test/a11y.ts; the kit's own buttons are

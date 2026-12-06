@@ -554,8 +554,9 @@ describe("without premium", () => {
   });
 
   // Task 11, open point 2: the place's loading screen while what the account owns reloads keeps the paywall up, the same
-  // one: never shut and opened afresh, so it is logged once for the one opening.
-  it("keeps the same paywall up while what the account owns reloads, logged once", async () => {
+  // one: never shut and opened afresh, so it is logged once for the one opening. Its button is held while it checks
+  // (Task S: a reload after a known answer, as the provider's forgetOwned makes, sells nothing), then live again.
+  it("keeps the same paywall up while what the account owns reloads, its button held, logged once", async () => {
     await openDetail();
     await fireEvent.press(screen.getByText("+ Add to Trip"));
     expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
@@ -563,10 +564,15 @@ describe("without premium", () => {
 
     await setGate({ loading: true });
     expect(screen.getByText("Loading...")).toBeTruthy();
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    const held = within(screen.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
+    expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(held);
+    expect(mockBuy).not.toHaveBeenCalled();
 
     await setGate({ loading: false });
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Unlock Trip Planning"));
+    expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
     expect(shownCount()).toBe(1);
   });
 

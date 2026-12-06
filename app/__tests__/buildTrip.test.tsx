@@ -3120,8 +3120,9 @@ describe("a trip that is paid for (1.7)", () => {
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
     });
 
-    // M4(a): the paywall's own button, open with a price, while the account's answer reloads.
-    it("starts nothing from the paywall's button while what the account owns is loading", async () => {
+    // M4(a): the paywall's own button, open with a price, while the account's answer reloads: held (Task S), so a tap
+    // starts nothing (start's own refusal stays behind it); live again once the answer is in.
+    it("holds the paywall's button while what the account owns is loading: a tap starts nothing", async () => {
       mockGate.premium = false;
       mockTrips.itineraries = [MINE];
       const view = await tasteOf();
@@ -3130,10 +3131,18 @@ describe("a trip that is paid for (1.7)", () => {
       Object.assign(mockGate, { loading: true });
       await redraw(view);
 
-      await fireEvent.press(sheetButton(view, BUNDLE));
+      expect(sheet(view).queryByText(BUNDLE)).toBeNull();
+      const held = within(sheet(view).getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
+      expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(held);
 
       expect(alertSpy).not.toHaveBeenCalled();
       expect(mockBuy).not.toHaveBeenCalled();
+
+      mockGate.loading = false;
+      await redraw(view);
+      await fireEvent.press(sheetButton(view, BUNDLE));
+      expect(alertSpy).toHaveBeenCalledTimes(1);
     });
 
     // M4(b): two taps before the first alert is answered: two alerts, each Continued.

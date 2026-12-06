@@ -10,6 +10,12 @@ const mockPurchase = {
   error: null as { productId: string; message: string } | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
+// What the account owns, which the page reads itself (Task S), and for whom.
+const mockGate = { loading: false };
+const mockGateFor = jest.fn((_uid: string | null) => mockGate);
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: (uid: string | null) => mockGateFor(uid) }));
+const mockSession = { status: "authed", uid: "uid-1" } as { status: string; uid?: string };
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 jest.mock("@/components/purchase/PurchasePendingBanner", () => ({
   PurchasePendingBanner: () =>
     require("react").createElement(require("react-native").Text, null, "Finishing your purchase"),
@@ -35,6 +41,8 @@ beforeEach(() => {
   mockPurchase.pendingProductId = null;
   mockPurchase.error = null;
   mockPurchase.prices = {};
+  mockGate.loading = false;
+  Object.assign(mockSession, { status: "authed", uid: "uid-1" });
 });
 
 it("buys without closing itself", async () => {
@@ -128,6 +136,70 @@ it("shows the went-through message while purchases can't be checked", async () =
   const view = await open({ unverified: true });
   expect(view.getByText("Your purchase went through.")).toBeTruthy();
   expect(view.getByText("Try Again")).toBeTruthy();
+});
+
+// Task S (owner, 2026-12-06): nothing on a paywall can be bought while what the account owns is being checked. A reload
+// after a known answer (the provider's forgetOwned, after a trip's grant or a restore) is no "can't check", so the page
+// reads the gate itself and holds its button, as the builder's trip page holds its own.
+describe("while what the account owns is being checked", () => {
+  const bar = (view: any) => within(view.getByTestId("paywall-bar"));
+
+  it("asks for the signed-in account's, and a guest's as no account's", async () => {
+    await open();
+    expect(mockGateFor).toHaveBeenLastCalledWith("uid-1");
+
+    Object.assign(mockSession, { status: "guest", uid: undefined });
+    await open();
+    expect(mockGateFor).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds the page's button: still there, saying Loading…, dimmed to VoiceOver, and a tap buys nothing", async () => {
+    mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
+    mockGate.loading = true;
+    const view = await open();
+
+    const held = bar(view).getByRole("button", { name: "Loading…" });
+    expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(view.queryByText(/Unlock Trip Planning/)).toBeNull();
+    await fireEvent.press(held);
+    expect(handlers.onBuy).not.toHaveBeenCalled();
+  });
+
+  it("is live again once the answer is known and not owned", async () => {
+    mockGate.loading = true;
+    const view = await open();
+
+    mockGate.loading = false;
+    await view.rerender(<PremiumFeatureModal visible from="trip" {...handlers} />);
+    expect(bar(view).queryByText("Loading…")).toBeNull();
+    await fireEvent.press(bar(view).getByRole("button", { name: "Unlock Trip Planning" }));
+    expect(handlers.onBuy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still shows a purchase under way in place of the button", async () => {
+    mockGate.loading = true;
+    mockPurchase.pendingProductId = PREMIUM_PRODUCT_ID;
+    const view = await open();
+
+    expect(bar(view).getByText("Finishing your purchase")).toBeTruthy();
+    expect(view.queryByText("Loading…")).toBeNull();
+  });
+
+  it("leaves the can't-check card and the paid card as they are", async () => {
+    mockGate.loading = true;
+    const card = await open({ unverified: true });
+    expect(card.queryByText("Loading…")).toBeNull();
+    await fireEvent.press(card.getByText("Try Again"));
+    expect(handlers.onRetry).toHaveBeenCalledTimes(1);
+    expect(handlers.onBuy).not.toHaveBeenCalled();
+    await card.unmount();
+
+    // The builder's paid trip not yet used: nothing is sold, and its own start waits while loading.
+    const paid = await open({ paid: true, from: "builder", buyLabel: "Unlock this trip" });
+    expect(paid.queryByText("Loading…")).toBeNull();
+    await fireEvent.press(paid.getByText("Unlock this trip"));
+    expect(handlers.onBuy).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Task P, the long paywall: what the purchase includes, in a list that scrolls, with the price fixed at the bottom.

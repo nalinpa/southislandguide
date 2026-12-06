@@ -12,6 +12,10 @@ const mockPurchase = {
   error: null as { productId: string; message: string } | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
+// What the account owns, which the page reads itself (Task S): loading holds its button.
+const mockGate = { loading: false };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: (props: any) => require("react").createElement(require("react-native").View, props),
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
@@ -82,6 +86,7 @@ const capsIn = (node: any) =>
 beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(mockPurchase, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
+  mockGate.loading = false;
 });
 
 describe("page or card", () => {
@@ -285,6 +290,24 @@ describe("the page", () => {
 
     expect(style(label)).toEqual({ fontSize: 18, fontWeight: "800", textAlign: "center", color: tokens.button.primary.text });
     expect(label.props.maxFontSizeMultiplier).toBe(1.35);
+  });
+
+  // Task S: while what the account owns is being checked, the button is held as the builder's trip page holds its own
+  // (the kit's "Loading…", dimmed), in the same capped label; VoiceOver reads it dimmed, and the rest of the bar is as it was.
+  it("holds its button while what the account owns is being checked, in the same label", async () => {
+    mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" };
+    mockGate.loading = true;
+    const view = await open(BUILDER);
+    const label = within(view.getByTestId("paywall-bar")).getByText("Loading…");
+
+    expect(style(label)).toEqual({ fontSize: 18, fontWeight: "800", textAlign: "center", color: tokens.button.primary.text });
+    expect(label.props.maxFontSizeMultiplier).toBe(1.35);
+    expect(outline(view.getByTestId("paywall-bar") as never).split("\n")).toEqual([
+      'paywall-bar > paywall-column > button "Loading…" disabled',
+      'paywall-bar > paywall-column > line "One payment. No subscription."',
+      'paywall-bar > paywall-column > button "Not now"',
+    ]);
+    expect(unnamed(view.getByTestId("paywall") as never)).toEqual([]);
   });
 
   // A store error has no length limit: the whole of it in its own box, which scrolls; the button stays on screen.

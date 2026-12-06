@@ -795,6 +795,36 @@ describe("adding to an itinerary", () => {
     }
   });
 
+  // Task S: a reload after a known answer (the provider's forgetOwned, after a trip's grant or a restore) keeps the real
+  // paywall up with its button held, so a tap buys nothing; the answer in and not owned, it's live again.
+  it("holds the real paywall's button while a known answer reloads", async () => {
+    mockPaywall.real = true;
+    Object.assign(mockIap, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
+    mockGate.premium = false;
+    mockMapStore.selectedLocationId = "s3";
+    try {
+      const view = await render(<MapScreen />);
+      await fireEvent.press(view.getByText("Add to Trip"));
+      expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+
+      mockGate.loading = true;
+      await view.rerender(<MapScreen />);
+      expect(view.getByText("Loading map...")).toBeTruthy();
+      expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+      const held = within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
+      expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(held);
+      expect(mockIap.requestBuy).not.toHaveBeenCalled();
+
+      mockGate.loading = false;
+      await view.rerender(<MapScreen />);
+      await fireEvent.press(view.getByText("Unlock Trip Planning"));
+      expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
+    } finally {
+      mockPaywall.real = false;
+    }
+  });
+
   it("asks existing-or-new under the trip limit", async () => {
     mockMapStore.selectedLocationId = "s3";
     mockTrips.itineraries = [{ id: "t1", days: [] }];

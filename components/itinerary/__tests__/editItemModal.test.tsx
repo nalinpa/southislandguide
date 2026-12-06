@@ -19,6 +19,11 @@ const mockIap = {
   pendingProductId: null as string | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockIap }));
+// What the account owns, which the paywall page reads itself (Task S): loading holds its button. The trip hands the
+// editor the same gate's loading as moveChecking, so a test sets both.
+const mockGate = { loading: false };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 
 jest.mock("@/lib/hooksBag", () => ({
   hooksBag: { useLocation: () => ({ location: null }) },
@@ -93,6 +98,7 @@ let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(mockIap, { error: null, prices: {}, purchasingProductId: null, pendingProductId: null });
+  mockGate.loading = false;
   alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   // Runs the queued navigation straight away instead of waiting for an idle frame.
   global.requestIdleCallback = ((cb: any) => {
@@ -302,15 +308,22 @@ describe("the paywall page", () => {
     expect(mockIap.requestBuy).toHaveBeenCalledTimes(1);
   });
 
-  // Part A point 2: a reload of what the account owns keeps the page (and the editor) up; if it lands on can't check,
-  // the page is that short card, which looks again and never sells.
-  it("stays up through a reload of what the account owns, shown once, and turns to Can't check if that's the answer", async () => {
+  // Part A point 2: a reload of what the account owns keeps the page (and the editor) up, its button held while it checks
+  // (Task S: nothing is bought then); if it lands on can't check, the page is that short card, which looks again and
+  // never sells.
+  it("stays up through a reload of what the account owns, its button held, shown once, and turns to Can't check if that's the answer", async () => {
     const view = await open(locked);
     await fireEvent.press(view.getByText(CHANGE));
 
+    mockGate.loading = true;
     await view.rerender(editor({ ...locked, moveChecking: true }));
-    expect(pageBar(view).getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(pageBar(view).queryByText("Unlock Trip Planning")).toBeNull();
+    const held = pageBar(view).getByRole("button", { name: "Loading…" });
+    expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(held);
+    expect(mockIap.requestBuy).not.toHaveBeenCalled();
 
+    mockGate.loading = false;
     await view.rerender(editor({ ...locked, moveUnverified: true }));
     expect(page(view)).toBeNull();
     expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();

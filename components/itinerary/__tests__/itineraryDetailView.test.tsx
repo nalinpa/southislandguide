@@ -181,16 +181,19 @@ const mockAddTripToCalendar = jest.fn();
 jest.mock("@/lib/tripCalendar", () => ({ addTripToCalendar: (...args: any[]) => mockAddTripToCalendar(...args) }));
 // How often the trip has mounted its paywall: it stays mounted while the trip's purchases reload (Task 11, open point 2).
 // And how often it has been drawn as the page (selling), which counts a draw the screen's last one no longer shows.
-const mockPaywallMounts = { n: 0, selling: 0 };
+// real: one test draws the real paywall, for its held button.
+const mockPaywallMounts = { n: 0, selling: 0, real: false };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return {
     // Pressing it is its buy button.
-    PremiumFeatureModal: ({ visible, onBuy, onRetry, unverified }: any) => {
+    PremiumFeatureModal: (props: any) => {
+      const { visible, onBuy, onRetry, unverified } = props;
       React.useEffect(() => {
         mockPaywallMounts.n++;
       }, []);
+      if (mockPaywallMounts.real) return React.createElement(jest.requireActual("@/components/itinerary/PremiumFeatureModal").PremiumFeatureModal, props);
       if (visible && !unverified) mockPaywallMounts.selling++;
       return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
     },
@@ -522,6 +525,35 @@ describe("tier gating", () => {
     await view.rerender(<ItineraryDetailView tripId="t1" />);
     expect(view.getByText("Premium Modal")).toBeTruthy();
     expect(mockPaywallMounts.n).toBe(mounts);
+  });
+
+  // Task S: the real paywall through a reload after a known answer (the provider's forgetOwned, after a trip's grant or
+  // a restore): its button held, so a tap buys nothing; the answer in and not owned, it's live again.
+  it("holds the real paywall's button while a known answer reloads", async () => {
+    mockPaywallMounts.real = true;
+    Object.assign(mockIap, { prices: {}, purchasingProductId: null, pendingProductId: null });
+    try {
+      const view = await openTrip();
+      await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
+      await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
+      await waitFor(() => expect(view.getByText("Unlock Trip Planning")).toBeTruthy());
+
+      mockGate.loading = true;
+      await view.rerender(<ItineraryDetailView tripId="t1" />);
+      expect(view.getByText("Loading your trip...")).toBeTruthy();
+      expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+      const held = within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
+      expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(held);
+      expect(mockIap.requestBuy).not.toHaveBeenCalled();
+
+      mockGate.loading = false;
+      await view.rerender(<ItineraryDetailView tripId="t1" />);
+      await fireEvent.press(view.getByText("Unlock Trip Planning"));
+      expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
+    } finally {
+      mockPaywallMounts.real = false;
+    }
   });
 
   it("moves the stop for an entitled user, with no upsell", async () => {

@@ -83,7 +83,8 @@ export function CreateItineraryModal({
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
   const { premium, loading: gateLoading, unknown, recheck } = useEntitlementGate(uid);
-  // The paywall's "can't check", kept through Try Again's reload of the same account's answer (useCantCheck).
+  // "Can't check", kept through a reload of the same account's answer (useCantCheck): the paywall's Try Again, or Edit
+  // Trip's Retry. The card, the banner and the save's words all read it, so none of them blink to the Premium ones.
   const cantCheck = useCantCheck({ loading: gateLoading, unknown }, uid);
   const { requestBuy } = usePurchaseContext();
   // A locked trip was tapped. Shown inside this sheet: iOS drops a Modal presented while another dismisses.
@@ -158,7 +159,7 @@ export function CreateItineraryModal({
     // before it: those aren't saved. Locked from the start, the stepper never moves. Why it's locked, in the banner's
     // words: purchases that can't be checked may be theirs, so that never offers to unlock.
     if (locked && numDays !== editing.days.length) {
-      setErrorMsg(unknown ? PURCHASE_CHECK_MESSAGE_SHORT : LOCKED_DAYS);
+      setErrorMsg(cantCheck ? PURCHASE_CHECK_MESSAGE_SHORT : LOCKED_DAYS);
       return;
     }
     const newStart = isoDate(startDate);
@@ -331,7 +332,7 @@ export function CreateItineraryModal({
             >
               {locked &&
                 // Editing, with purchases that can't be checked: they may own it, so no "unlock", a retry.
-                (trip && unknown ? (
+                (trip && cantCheck ? (
                   <TouchableOpacity style={styles.lockBanner} onPress={recheck} accessibilityRole="button">
                     <Lock size={14} color={tokens.colors.textMuted} />
                     <AppText style={styles.lockBannerText}>{PURCHASE_CHECK_MESSAGE_SHORT}</AppText>

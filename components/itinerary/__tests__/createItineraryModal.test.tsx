@@ -693,6 +693,27 @@ describe("editing a trip", () => {
     expect(view.getByText("Retry")).toBeTruthy();
   });
 
+  // Retry asks again, and with no answer saved the gate says loading, not unknown, until the answer comes (the trip view
+  // keeps the sheet up through that). The banner and a refused save keep saying can't check, never the Premium words.
+  it("Edit Trip keeps saying can't check through Retry's reload, in the banner and at a refused save", async () => {
+    const view = await openModal({ trip });
+    await fireEvent.press(view.getByLabelText("More days"));
+    mockGate.unknown = true;
+    await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
+    await fireEvent.press(view.getByText("Retry"));
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
+    expect(view.getByText("Retry")).toBeTruthy();
+    await fireEvent.press(view.getByText("Save Changes"));
+
+    // the line by the button, the banner's words over the form
+    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
+    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
+    expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+  });
+
   it("opens on the trip as it is, with no template picker", async () => {
     const view = await openEdit();
 

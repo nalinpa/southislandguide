@@ -101,7 +101,8 @@ jest.mock("@/components/itinerary/CreateItineraryModal", () => ({
 jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stubModal("Add To Trip Modal", "site") }));
 // Pressing it is its buy button. mounts: how often the map has mounted it (it stays mounted while the map loads: Task 11,
 // open point 2). real: one test draws the real paywall, for its own Close.
-const mockPaywall = { mounts: 0, real: false };
+// `selling`: how often it has been drawn as the page, which counts a draw the screen's last one no longer shows.
+const mockPaywall = { mounts: 0, real: false, selling: 0 };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
   PremiumFeatureModal: (props: any) => {
     const React = require("react");
@@ -111,6 +112,7 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
     }, []);
     if (mockPaywall.real) return React.createElement(jest.requireActual("@/components/itinerary/PremiumFeatureModal").PremiumFeatureModal, props);
     const { visible, onBuy, onRetry, unverified } = props;
+    if (visible && !unverified) mockPaywall.selling++;
     return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
   },
 }));
@@ -754,6 +756,23 @@ describe("adding to an itinerary", () => {
     await view.rerender(<MapScreen />);
     expect(view.getByText("Premium Modal")).toBeTruthy();
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  // The answer is Premium: the paywall shuts as it comes, never drawn as the page first (a Buy button for one draw).
+  it("never draws the paywall as the page when Try Again's answer is Premium", async () => {
+    Object.assign(mockGate, { premium: false, unknown: true });
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+    await fireEvent.press(view.getByText("Add to Trip"));
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    Object.assign(mockGate, { loading: true, unknown: false });
+    await view.rerender(<MapScreen />);
+    const selling = mockPaywall.selling;
+
+    Object.assign(mockGate, { loading: false, premium: true });
+    await view.rerender(<MapScreen />);
+    expect(mockPaywall.selling).toBe(selling);
+    expect(view.queryByText(/Premium Modal/)).toBeNull();
   });
 
   // A-6: the real paywall's Close is its own, in its top row, beside the map's.

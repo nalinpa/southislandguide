@@ -226,7 +226,9 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
   const paywall = (
     <PremiumFeatureModal
       key="paywall"
-      visible={showPaywall}
+      // Not once it's theirs: the effect above shuts it a draw later, and that draw would be the page (a Buy button,
+      // and paywall_shown) for someone who owns Premium.
+      visible={showPaywall && !premium}
       from="place"
       onClose={() => setShowPaywall(false)}
       {...paywallWords}

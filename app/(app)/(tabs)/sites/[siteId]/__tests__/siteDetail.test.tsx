@@ -605,6 +605,19 @@ describe("without premium", () => {
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
+  // The answer is Premium: the paywall shuts as it comes, never drawn (and logged) as the page first.
+  it("never draws or logs the page when Try Again's answer is Premium", async () => {
+    mockGate.unknown = true;
+    await openDetail();
+    await fireEvent.press(screen.getByText("+ Add to Trip"));
+    await fireEvent.press(screen.getByText("Try Again"));
+    await setGate({ loading: true, unknown: false });
+
+    await setGate({ loading: false, premium: true });
+    expect(shownCount()).toBe(0);
+    expect(screen.queryByTestId("paywall")).toBeNull();
+  });
+
   // A-6: the paywall's Close is its own, in its top row.
   it("closes the paywall with its own Close, in its top row", async () => {
     await openDetail();

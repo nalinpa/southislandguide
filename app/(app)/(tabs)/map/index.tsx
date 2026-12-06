@@ -325,7 +325,9 @@ export default function MapScreen() {
   const paywall = (
     <PremiumFeatureModal
       key="paywall"
-      visible={showPremiumAdd}
+      // Not once it's theirs: the effect above shuts it a draw later, and that draw would be the page (a Buy button,
+      // and paywall_shown) for someone who owns Premium.
+      visible={showPremiumAdd && !premium}
       from="map"
       onClose={() => setShowPremiumAdd(false)}
       title="Planning trips is a Premium feature"

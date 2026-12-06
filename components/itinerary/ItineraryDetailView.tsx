@@ -736,12 +736,40 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
   const paywall = (
     <PremiumFeatureModal
       key="paywall"
-      visible={showPremiumMove}
+      // Not once it's theirs: the effect above shuts it a draw later, and that draw would be the page (a Buy button,
+      // and paywall_shown) for someone who owns Premium.
+      visible={showPremiumMove && !isEntitled}
       from="trip"
       onClose={() => setShowPremiumMove(false)}
       unverified={cantCheck}
       onRetry={recheckEntitlements}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
+    />
+  );
+  // Edit Trip and Start a New Trip, kept up the same way: their "can't check" card's Try Again, or Edit Trip's Retry,
+  // is such a reload, and what was typed and picked in them stays. The saved trip arrives through useItineraries'
+  // refetch, like any other save. Only while editing: kept mounted, it flipped to "New Trip" as it slid closed, and its
+  // hooks ran on every redraw of this screen.
+  const editSheet = editingTrip && (
+    <CreateItineraryModal
+      key="editTrip"
+      visible
+      // Name and start date change for everyone; the day stepper is premium's.
+      locked={!isEntitled}
+      trip={editingTrip}
+      onClose={() => setEditingTrip(null)}
+      onCreated={() => setEditingTrip(null)}
+    />
+  );
+  const newSheet = startingNew && localTrip && (
+    <CreateItineraryModal
+      key="newTrip"
+      visible
+      showTemplateOption
+      locked={!isEntitled}
+      replaceId={localTrip.id}
+      onClose={() => setStartingNew(false)}
+      onCreated={() => setStartingNew(false)}
     />
   );
 
@@ -753,6 +781,8 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
         </SafeAreaView>
         {editor}
         {paywall}
+        {editSheet}
+        {newSheet}
       </View>
     );
   }
@@ -1124,29 +1154,8 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
 
       <NoteCard item={viewingNote} onClose={() => setViewingNote(null)} />
 
-      {/* The saved trip arrives through useItineraries' refetch, like any other save. Only
-          while editing: kept mounted, it flipped to "New Trip" as it slid closed, and its
-          hooks ran on every redraw of this screen. */}
-      {editingTrip && (
-        <CreateItineraryModal
-          visible
-          // Name and start date change for everyone; the day stepper is premium's.
-          locked={!isEntitled}
-          trip={editingTrip}
-          onClose={() => setEditingTrip(null)}
-          onCreated={() => setEditingTrip(null)}
-        />
-      )}
-      {startingNew && (
-        <CreateItineraryModal
-          visible
-          showTemplateOption
-          locked={!isEntitled}
-          replaceId={localTrip.id}
-          onClose={() => setStartingNew(false)}
-          onCreated={() => setStartingNew(false)}
-        />
-      )}
+      {editSheet}
+      {newSheet}
 
       <DeleteTripModal
         visible={showDeleteConfirm}

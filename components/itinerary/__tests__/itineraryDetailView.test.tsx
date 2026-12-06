@@ -153,24 +153,35 @@ const mockLookup = {
   refresh: jest.fn(),
 };
 jest.mock("@/lib/hooks/usePlaceLookup", () => ({ usePlaceLookup: () => mockLookup }));
-// The trip editor (Edit Trip in the menu) has its own tests; here only what it's handed.
+// The trip editor (Edit Trip in the menu) has its own tests; here only what it's handed. It counts its mounts and holds
+// a name typed, as the real one keeps what was typed while it's up.
+const mockSheet = { mounts: 0 };
 jest.mock("@/components/itinerary/CreateItineraryModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return {
-    CreateItineraryModal: ({ visible, trip, replaceId, showTemplateOption, locked }: any) =>
-      !visible
-        ? null
-        : replaceId
-          ? React.createElement(Text, null, `New trip over ${replaceId}${showTemplateOption ? ", with suggested trips" : ""}${locked ? ", locked" : ""}`)
-          : React.createElement(Text, null, `Editing ${trip.title}, ${trip.days.length} days${locked ? ", locked" : ""}`),
+    CreateItineraryModal: ({ visible, trip, replaceId, showTemplateOption, locked }: any) => {
+      const [typed, setTyped] = React.useState("");
+      React.useEffect(() => {
+        mockSheet.mounts++;
+      }, []);
+      if (!visible) return null;
+      return [
+        replaceId
+          ? React.createElement(Text, { key: "what" }, `New trip over ${replaceId}${showTemplateOption ? ", with suggested trips" : ""}${locked ? ", locked" : ""}`)
+          : React.createElement(Text, { key: "what" }, `Editing ${trip.title}, ${trip.days.length} days${locked ? ", locked" : ""}`),
+        React.createElement(Text, { key: "type", onPress: () => setTyped("Coast Loop") }, "Type a trip name"),
+        React.createElement(Text, { key: "typed" }, `Name: ${typed}`),
+      ];
+    },
   };
 });
 // The calendar export has its own tests (lib/__tests__/tripCalendar.test.ts).
 const mockAddTripToCalendar = jest.fn();
 jest.mock("@/lib/tripCalendar", () => ({ addTripToCalendar: (...args: any[]) => mockAddTripToCalendar(...args) }));
 // How often the trip has mounted its paywall: it stays mounted while the trip's purchases reload (Task 11, open point 2).
-const mockPaywallMounts = { n: 0 };
+// And how often it has been drawn as the page (selling), which counts a draw the screen's last one no longer shows.
+const mockPaywallMounts = { n: 0, selling: 0 };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
@@ -180,6 +191,7 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
       React.useEffect(() => {
         mockPaywallMounts.n++;
       }, []);
+      if (visible && !unverified) mockPaywallMounts.selling++;
       return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
     },
   };
@@ -562,6 +574,24 @@ describe("tier gating", () => {
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
+  // The answer is Premium: the paywall shuts as it comes, never drawn as the page first (a Buy button for one draw).
+  it("never draws the paywall as the page when Try Again's answer is Premium", async () => {
+    mockGate.unknown = true;
+    const view = await openTrip();
+    await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
+    await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
+    await waitFor(() => expect(view.getByText("Premium Modal (can't check)")).toBeTruthy());
+    await fireEvent.press(view.getByText("Premium Modal (can't check)"));
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    const selling = mockPaywallMounts.selling;
+
+    Object.assign(mockGate, { loading: false, premium: true });
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(mockPaywallMounts.selling).toBe(selling);
+    expect(view.queryByText(/Premium Modal/)).toBeNull();
+  });
+
   // A-5: the editor's rows open its own paywall page, whose button is the only one that buys (editItemModal.test.tsx);
   // the trip hands it no way to buy of its own.
   it("passes the move lock down to the stop editor, and no way to buy", async () => {
@@ -830,6 +860,33 @@ describe("the trip menu", () => {
     expect(view.queryByText(/New trip over/)).toBeNull();
     await act(async () => takeAlertButton("Continue"));
     expect(view.getByText("New trip over t1, with suggested trips, locked")).toBeTruthy();
+  });
+
+  // Their "can't check" card's Try Again (or Edit Trip's Retry) asks again, and with no answer saved that is the trip's
+  // loading screen. The sheet stays up through it, the same one, with what was typed in it.
+  it.each([
+    ["Start a New Trip", "New trip over t1, with suggested trips, locked"],
+    ["Edit Trip", "Editing Hot Pools Weekend, 3 days, locked"],
+  ])("keeps %s up, with what was typed, while what the account owns reloads", async (row, sheet) => {
+    mockGate.unknown = true;
+    const view = await openTrip();
+    await fireEvent.press(view.getByLabelText("Trip options"));
+    await fireEvent.press(view.getByText(row));
+    if (row === "Start a New Trip") await act(async () => takeAlertButton("Continue"));
+    await fireEvent.press(view.getByText("Type a trip name"));
+    const mounts = mockSheet.mounts;
+
+    Object.assign(mockGate, { unknown: false, loading: true });
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText(sheet)).toBeTruthy();
+    expect(view.getByText("Name: Coast Loop")).toBeTruthy();
+
+    mockGate.loading = false;
+    await view.rerender(<ItineraryDetailView tripId="t1" />);
+    expect(view.getByText(sheet)).toBeTruthy();
+    expect(view.getByText("Name: Coast Loop")).toBeTruthy();
+    expect(mockSheet.mounts).toBe(mounts);
   });
 
   it("offers Switch Trip only when there is another trip to switch to", async () => {

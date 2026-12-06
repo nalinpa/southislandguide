@@ -291,7 +291,9 @@ export function EditItemModal({
             </CardShell>
           </View>
           <PremiumFeatureModal
-            visible={paywall}
+            // Not once it's unlocked: the effect above shuts it a draw later, and that draw would be the page (a Buy
+            // button, and paywall_shown) for someone who owns Premium.
+            visible={paywall && moveLocked}
             from="trip"
             onClose={() => setPaywall(false)}
             title={paywallTitle}

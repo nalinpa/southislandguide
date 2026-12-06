@@ -24,6 +24,21 @@ jest.mock("@/lib/hooksBag", () => ({
   hooksBag: { useLocation: () => ({ location: null }) },
 }));
 
+// How often the paywall's page has been drawn (its title is drawn only on the page), which counts a draw the editor's
+// last one no longer shows. The title itself is the real one.
+const mockPageDraws = { n: 0 };
+jest.mock("@/components/tripBuilder/quizParts", () => {
+  const React = require("react");
+  const actual = jest.requireActual("@/components/tripBuilder/quizParts");
+  return {
+    ...actual,
+    QuizHead: (props: any) => {
+      mockPageDraws.n++;
+      return React.createElement(actual.QuizHead, props);
+    },
+  };
+});
+
 const mockRouter = { push: jest.fn() };
 jest.mock("expo-router", () => ({
   get router() {
@@ -306,6 +321,22 @@ describe("the paywall page", () => {
     expect(page(view)).toBeTruthy();
     expect((logEvent as jest.Mock).mock.calls.filter((c) => c[0] === "paywall_shown")).toHaveLength(1);
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  // Can't check, Try Again, and the answer (after the reload, as the trip hands it: still can't check while it loads) is
+  // Premium: the page shuts as it comes, never drawn first (a Buy button for one draw).
+  it("never draws the page when Try Again's answer is Premium", async () => {
+    const view = await open(locked);
+    await fireEvent.press(view.getByText(CHANGE));
+    await view.rerender(editor({ ...locked, moveUnverified: true }));
+    await fireEvent.press(view.getByText("Try Again"));
+    await view.rerender(editor({ ...locked, moveUnverified: true, moveChecking: true }));
+    expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();
+    const draws = mockPageDraws.n;
+
+    await view.rerender(editor({ ...locked, moveLocked: false }));
+    expect(mockPageDraws.n).toBe(draws);
+    expect(view.queryByTestId("paywall")).toBeNull();
   });
 
   it("says a failed purchase in its bar, and under the row once it's shut", async () => {

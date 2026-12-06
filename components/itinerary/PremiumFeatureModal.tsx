@@ -11,8 +11,6 @@ import { PURCHASE_CHECK_MESSAGE, PURCHASE_CHECK_TITLE, PREMIUM_PRODUCT_ID } from
 import { INCLUDED_HEADING, ONE_PAYMENT, includedIn, includedNote } from "@/lib/constants/paywall";
 import { logEvent } from "@/lib/analytics";
 import { usePurchaseContext } from "@/lib/iap/PurchaseProvider";
-import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
-import { useSession } from "@/lib/providers/SessionProvider";
 import { PurchasePendingBanner } from "@/components/purchase/PurchasePendingBanner";
 import { IncludedIcon } from "@/components/itinerary/IncludedIcon";
 import { QUIZ_BUTTON, QUIZ_COLUMN, QuizHead, RoundButton } from "@/components/tripBuilder/quizParts";
@@ -27,6 +25,10 @@ type PremiumFeatureModalProps = {
   // instead of a second purchase.
   unverified?: boolean;
   onRetry?: () => void;
+  // What the account owns is being checked (the host's gate loading): nothing is bought then (owner, 2026-12-06), so the
+  // button waits. Required, from the gate the host already reads: one read here would mount later than the host's (an
+  // editor's stop, a sheet's opening, the builder's taste) and, with no answer saved, ask for it again each time.
+  checking: boolean;
   // What it sells and which screen asked, for the paywall_shown event (never a place's name or an id of the user's).
   productId?: string;
   from: "place" | "trip" | "new_trip" | "map" | "builder";
@@ -57,6 +59,7 @@ export function PremiumFeatureModal({
   message = "Unlock Premium to drag and reorder your day exactly how you want it.",
   unverified = false,
   onRetry,
+  checking,
   productId = PREMIUM_PRODUCT_ID,
   from,
   buyLabel = "Unlock Trip Planning",
@@ -74,11 +77,10 @@ export function PremiumFeatureModal({
   const { purchasingProductId, pendingProductId, error: purchaseError, prices } = usePurchaseContext();
   const wide = useWideSheet("dialog");
   const busy = purchasingProductId === productId || pendingProductId === productId;
-  // What the account owns, read here the same way: nothing is bought while it's being checked (owner, 2026-12-06). A reload
-  // after a known answer (the provider forgets it after a trip's grant or a restore) is no "can't check", so the page would
-  // sell through it: its button is held instead, there but taking no tap, as the builder's trip page holds its own.
-  const { session } = useSession();
-  const held = useEntitlementGate(session.status === "authed" ? session.uid : null).loading;
+  // While it's checked, a reload after a known answer (the provider forgets it after a trip's grant or a restore) is no
+  // "can't check", so the page would sell through it: its button is held instead, there but taking no tap, as the
+  // builder's trip page holds its own. So is the paid card's. The can't-check card's Try Again only looks again.
+  const held = checking && !unverified;
   // The "can't check" card is no paywall: nothing is offered. Nor is one for what's paid for. Either way it is the short
   // card; anything sold is the page. One Modal for both, see-through, with the page drawn opaque inside it: iOS doesn't
   // reliably change how a Modal is presented while it's open, and this can go from one to the other while it is.
@@ -123,7 +125,7 @@ export function PremiumFeatureModal({
           {busy ? (
             <PurchasePendingBanner />
           ) : (
-            <AppButton variant="primary" onPress={unverified ? onRetry : onBuy} fullWidth>
+            <AppButton variant="primary" onPress={unverified ? onRetry : onBuy} fullWidth disabled={held} loading={held}>
               {unverified ? "Try Again" : buyLabel}
             </AppButton>
           )}

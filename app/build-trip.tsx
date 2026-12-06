@@ -633,6 +633,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
         paid={offer?.kind !== "buy"}
         unverified={!offer}
         onRetry={gate.recheck}
+        checking={gate.loading}
         trip={<PaywallTrip trip={trip} trips={trips} state={state} today={today} />}
         more={<PaywallMore trip={trip} />}
       />

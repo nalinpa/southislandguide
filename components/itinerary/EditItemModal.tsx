@@ -300,6 +300,7 @@ export function EditItemModal({
             message={LOCKED_LINE}
             unverified={moveUnverified}
             onRetry={onRecheck}
+            checking={moveChecking}
             onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
           />
         </SafeAreaView>

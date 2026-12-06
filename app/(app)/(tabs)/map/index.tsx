@@ -334,6 +334,7 @@ export default function MapScreen() {
       message="Unlock Premium to add places and plan your trip."
       unverified={cantCheck}
       onRetry={recheckEntitlements}
+      checking={entitlementsLoading}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />
   );

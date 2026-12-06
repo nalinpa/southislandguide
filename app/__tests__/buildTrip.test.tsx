@@ -3145,6 +3145,33 @@ describe("a trip that is paid for (1.7)", () => {
       expect(alertSpy).toHaveBeenCalledTimes(1);
     });
 
+    // The same for the paid card (a paid trip not used yet), open while the account's answer reloads: its button is
+    // held too (Task S, fix round 1), so start is never reached: no ask, no save, no spend. The answer in, it asks.
+    it("holds the paid card's button while what the account owns is loading: no ask, no spend", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1 });
+      mockTrips.itineraries = [MINE];
+      const view = await tasteOf();
+      await fireEvent.press(foot(view).getByText(UNLOCK));
+      expect(sheet(view).getByText(PAID_UNUSED)).toBeTruthy();
+      Object.assign(mockGate, { loading: true });
+      await redraw(view);
+
+      expect(sheet(view).getByText(PAID_UNUSED)).toBeTruthy();
+      const held = sheet(view).getByRole("button", { name: NO_CHARGE });
+      expect(held).toBeDisabled();
+      await fireEvent.press(held);
+
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
+      expect(mockSpend).not.toHaveBeenCalled();
+      expect(mockBuy).not.toHaveBeenCalled();
+
+      mockGate.loading = false;
+      await redraw(view);
+      await fireEvent.press(sheet(view).getByRole("button", { name: NO_CHARGE }));
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+    });
+
     // M4(b): two taps before the first alert is answered: two alerts, each Continued.
     it("buys once for two Start a New Trip? alerts, both Continued", async () => {
       mockGate.premium = false;

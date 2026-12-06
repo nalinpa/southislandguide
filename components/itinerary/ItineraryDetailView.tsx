@@ -743,6 +743,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       onClose={() => setShowPremiumMove(false)}
       unverified={cantCheck}
       onRetry={recheckEntitlements}
+      checking={entitlementsLoading}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />
   );

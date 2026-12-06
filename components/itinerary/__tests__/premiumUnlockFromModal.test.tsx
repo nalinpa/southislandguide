@@ -1,7 +1,13 @@
 // The premium paywall buys with itself still on screen, and shows how the purchase goes. Ported from rotorua-guide:
 // closing first made every outcome invisible. StoreKit shows no sheet when the Apple ID already owns the product, and
 // the 403 that follows (a purchase bound to another account) had nowhere to show.
-jest.mock("@/lib/uiKit", () => require("@/test/uiKitMock"));
+// The kit's button held (loading) puts its own "Loading…" in place of a string label, as the real one does
+// (@blacksands/ui's AppButton loadingLabel): the stand-in draws the label as given otherwise.
+jest.mock("@/lib/uiKit", () => {
+  const kit = require("@/test/uiKitMock");
+  const AppButton = (p: any) => kit.AppButton({ ...p, children: p.loading && typeof p.children === "string" ? "Loading…" : p.children });
+  return { ...kit, AppButton };
+});
 jest.mock("@/lib/analytics", () => ({ logEvent: jest.fn() }));
 const mockPurchase = {
   prices: {} as Record<string, string>,
@@ -10,12 +16,6 @@ const mockPurchase = {
   error: null as { productId: string; message: string } | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
-// What the account owns, which the page reads itself (Task S), and for whom.
-const mockGate = { loading: false };
-const mockGateFor = jest.fn((_uid: string | null) => mockGate);
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: (uid: string | null) => mockGateFor(uid) }));
-const mockSession = { status: "authed", uid: "uid-1" } as { status: string; uid?: string };
-jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 jest.mock("@/components/purchase/PurchasePendingBanner", () => ({
   PurchasePendingBanner: () =>
     require("react").createElement(require("react-native").Text, null, "Finishing your purchase"),
@@ -32,7 +32,8 @@ import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/
 import { logEvent } from "@/lib/analytics";
 import { ITINERARY_TEMPLATES } from "@/lib/itineraryTemplates";
 
-const handlers = { onClose: jest.fn(), onBuy: jest.fn(), onRetry: jest.fn() };
+// checking: what the account owns is being checked (the host's gate loading); not, unless a test says so.
+const handlers = { onClose: jest.fn(), onBuy: jest.fn(), onRetry: jest.fn(), checking: false };
 const open = (over: object = {}) => render(<PremiumFeatureModal visible from="trip" {...handlers} {...over} />);
 
 beforeEach(() => {
@@ -41,8 +42,6 @@ beforeEach(() => {
   mockPurchase.pendingProductId = null;
   mockPurchase.error = null;
   mockPurchase.prices = {};
-  mockGate.loading = false;
-  Object.assign(mockSession, { status: "authed", uid: "uid-1" });
 });
 
 it("buys without closing itself", async () => {
@@ -139,24 +138,14 @@ it("shows the went-through message while purchases can't be checked", async () =
 });
 
 // Task S (owner, 2026-12-06): nothing on a paywall can be bought while what the account owns is being checked. A reload
-// after a known answer (the provider's forgetOwned, after a trip's grant or a restore) is no "can't check", so the page
-// reads the gate itself and holds its button, as the builder's trip page holds its own.
+// after a known answer (the provider's forgetOwned, after a trip's grant or a restore) is no "can't check", so the host
+// says it's checking (its own gate loading) and the page holds its button, as the builder's trip page holds its own.
 describe("while what the account owns is being checked", () => {
   const bar = (view: any) => within(view.getByTestId("paywall-bar"));
 
-  it("asks for the signed-in account's, and a guest's as no account's", async () => {
-    await open();
-    expect(mockGateFor).toHaveBeenLastCalledWith("uid-1");
-
-    Object.assign(mockSession, { status: "guest", uid: undefined });
-    await open();
-    expect(mockGateFor).toHaveBeenLastCalledWith(null);
-  });
-
   it("holds the page's button: still there, saying Loading…, dimmed to VoiceOver, and a tap buys nothing", async () => {
     mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
-    mockGate.loading = true;
-    const view = await open();
+    const view = await open({ checking: true });
 
     const held = bar(view).getByRole("button", { name: "Loading…" });
     expect(held.props.accessibilityState).toMatchObject({ disabled: true });
@@ -166,38 +155,47 @@ describe("while what the account owns is being checked", () => {
   });
 
   it("is live again once the answer is known and not owned", async () => {
-    mockGate.loading = true;
-    const view = await open();
+    const view = await open({ checking: true });
 
-    mockGate.loading = false;
-    await view.rerender(<PremiumFeatureModal visible from="trip" {...handlers} />);
+    await view.rerender(<PremiumFeatureModal visible from="trip" {...handlers} checking={false} />);
     expect(bar(view).queryByText("Loading…")).toBeNull();
     await fireEvent.press(bar(view).getByRole("button", { name: "Unlock Trip Planning" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
   });
 
   it("still shows a purchase under way in place of the button", async () => {
-    mockGate.loading = true;
     mockPurchase.pendingProductId = PREMIUM_PRODUCT_ID;
-    const view = await open();
+    const view = await open({ checking: true });
 
     expect(bar(view).getByText("Finishing your purchase")).toBeTruthy();
     expect(view.queryByText("Loading…")).toBeNull();
   });
 
-  it("leaves the can't-check card and the paid card as they are", async () => {
-    mockGate.loading = true;
-    const card = await open({ unverified: true });
-    expect(card.queryByText("Loading…")).toBeNull();
-    await fireEvent.press(card.getByText("Try Again"));
+  it("leaves the can't-check card's Try Again live: it only looks again", async () => {
+    const view = await open({ unverified: true, checking: true });
+
+    expect(view.queryByText("Loading…")).toBeNull();
+    expect(view.getByRole("button", { name: "Try Again" })).not.toBeDisabled();
+    await fireEvent.press(view.getByRole("button", { name: "Try Again" }));
     expect(handlers.onRetry).toHaveBeenCalledTimes(1);
     expect(handlers.onBuy).not.toHaveBeenCalled();
-    await card.unmount();
+  });
 
-    // The builder's paid trip not yet used: nothing is sold, and its own start waits while loading.
-    const paid = await open({ paid: true, from: "builder", buyLabel: "Unlock this trip" });
-    expect(paid.queryByText("Loading…")).toBeNull();
-    await fireEvent.press(paid.getByText("Unlock this trip"));
+  // The builder's paid trip not yet used: nothing is sold, but its button spends that trip, so it waits as the page's
+  // does, in the kit's own held look, and is live again once the answer is in.
+  it("holds the paid card's button too, and gives it back when the answer is in", async () => {
+    const paid = { paid: true, from: "builder" as const, buyLabel: "Unlock this trip" };
+    const view = await open({ ...paid, checking: true });
+
+    expect(view.queryByRole("button", { name: "Unlock this trip" })).toBeNull();
+    const held = view.getByRole("button", { name: "Loading…" });
+    expect(held.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(held);
+    expect(handlers.onBuy).not.toHaveBeenCalled();
+
+    await view.rerender(<PremiumFeatureModal visible {...handlers} {...paid} checking={false} />);
+    expect(view.queryByText("Loading…")).toBeNull();
+    await fireEvent.press(view.getByRole("button", { name: "Unlock this trip" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
   });
 });

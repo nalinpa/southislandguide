@@ -70,9 +70,6 @@ jest.mock("@/components/auth/SocialSignInButtons", () => ({ SocialSignInButtons:
 // (the email box's words come from useEmailOptIn, which reaches Firebase as it loads)
 jest.mock("@/lib/firebase", () => ({ auth: {}, db: {} }));
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "guest" } }) }));
-// What the account owns, which the paywall reads itself (Task S): loading holds its button.
-const mockGate = { loading: false };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 const mockForm: Record<string, unknown> = {};
 jest.mock("@/lib/hooks/useAuthForm", () => ({
   useAuthForm: (mode: string, start?: { email?: string; err?: string }) => ({
@@ -357,7 +354,8 @@ describe("the quiz in dark", () => {
 
   // 1.7, Task 11: the paywall's page for the builder's trip, on a phone and on a wide screen: its card, What's included
   // and its pictures, its days, a question open; its bar with a message over the button, a purchase under way, and its
-  // button held while what the account owns is checked (Task S). And the short card (can't check).
+  // button held while what the account owns is checked (Task S). And the short cards: can't check, and paid with its
+  // button held.
   it("draws the paywall's page and its short card in dark colours only", async () => {
     const trips = quizTrips(ALL, TODAY);
     expect(trips.length).toBeGreaterThan(0);
@@ -372,6 +370,7 @@ describe("the quiz in dark", () => {
         onClose={noop}
         onBuy={noop}
         onRetry={noop}
+        checking={false}
         trip={<PaywallTrip trip={trips[0]} trips={trips} state={ALL} today={TODAY} />}
         more={<PaywallMore trip={trips[0]} />}
         {...over}
@@ -379,27 +378,30 @@ describe("the quiz in dark", () => {
     );
     for (const wide of [false, true]) {
       require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
-      for (const [purchase, loading] of [
+      for (const [purchase, checking] of [
         [{ error: { productId: TRIP_PREMIUM_PRODUCT_ID, message: "Couldn't start purchase. Please try again." } }, false],
         [{ pendingProductId: TRIP_PREMIUM_PRODUCT_ID }, false],
         [{}, true],
       ] as const) {
         Object.assign(mockPurchase, { prices: { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" }, purchasingProductId: null, pendingProductId: null, error: null }, purchase);
-        mockGate.loading = loading;
-        const view = await render(paywall({}));
+        const view = await render(paywall({ checking }));
         await fireEvent.press(view.getByRole("button", { name: "Is it a subscription?" }));
         expect(view.getByText("No. It's one payment, not a subscription.")).toBeTruthy();
         expect(view.getByText("Your trip, day by day")).toBeTruthy();
-        if (loading) expect(view.getByText("Loading…")).toBeTruthy();
+        if (checking) expect(view.getByText("Loading…")).toBeTruthy();
         expect(lightColours(view.toJSON())).toEqual([]);
         await view.unmount();
       }
-      mockGate.loading = false;
       Object.assign(mockPurchase, { pendingProductId: null, error: null });
       const card = await render(paywall({ unverified: true }));
       expect(card.getByText("Try Again")).toBeTruthy();
       expect(lightColours(card.toJSON())).toEqual([]);
       await card.unmount();
+      // The paid card, its button held while what the account owns is checked.
+      const paid = await render(paywall({ paid: true, checking: true }));
+      expect(paid.getByRole("button", { name: "Unlock this trip" })).toBeDisabled();
+      expect(lightColours(paid.toJSON())).toEqual([]);
+      await paid.unmount();
     }
   });
 

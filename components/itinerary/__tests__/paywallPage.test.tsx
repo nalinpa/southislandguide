@@ -12,10 +12,6 @@ const mockPurchase = {
   error: null as { productId: string; message: string } | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockPurchase }));
-// What the account owns, which the page reads itself (Task S): loading holds its button.
-const mockGate = { loading: false };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
-jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: (props: any) => require("react").createElement(require("react-native").View, props),
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
@@ -69,7 +65,8 @@ const BUILDER = {
   trip: <Text>The trip's card</Text>,
   more: <Text>Its days and the questions</Text>,
 };
-const draw = (over: object = {}) => <PremiumFeatureModal visible {...MAP} {...handlers} {...over} />;
+// Not checking what the account owns, unless a test says so.
+const draw = (over: object = {}) => <PremiumFeatureModal visible checking={false} {...MAP} {...handlers} {...over} />;
 const open = (over: object = {}) => render(draw(over));
 // The Modal itself (the preset draws it as a host "Modal").
 const modalOf = (view: any) => view.container.queryAll((n: any) => n.type === "Modal")[0];
@@ -86,7 +83,6 @@ const capsIn = (node: any) =>
 beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(mockPurchase, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
-  mockGate.loading = false;
 });
 
 describe("page or card", () => {
@@ -296,8 +292,7 @@ describe("the page", () => {
   // (the kit's "Loading…", dimmed), in the same capped label; VoiceOver reads it dimmed, and the rest of the bar is as it was.
   it("holds its button while what the account owns is being checked, in the same label", async () => {
     mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" };
-    mockGate.loading = true;
-    const view = await open(BUILDER);
+    const view = await open({ ...BUILDER, checking: true });
     const label = within(view.getByTestId("paywall-bar")).getByText("Loading…");
 
     expect(style(label)).toEqual({ fontSize: 18, fontWeight: "800", textAlign: "center", color: tokens.button.primary.text });

@@ -234,6 +234,7 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       {...paywallWords}
       unverified={cantCheck}
       onRetry={recheck}
+      checking={entitlementsLoading}
       // A guest is asked to sign in (the provider's ask, then the login screen): the page shuts first, so that isn't
       // under it (Part A point 1).
       onBuy={() => {

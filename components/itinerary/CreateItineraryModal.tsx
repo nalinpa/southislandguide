@@ -618,6 +618,7 @@ export function CreateItineraryModal({
           message="Unlock Premium to use every suggested trip and plan your own."
           unverified={cantCheck}
           onRetry={recheck}
+          checking={gateLoading}
           onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
         />
       </SafeAreaView>

@@ -19,15 +19,23 @@ const mockIap = {
   pendingProductId: null as string | null,
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({ usePurchaseContext: () => mockIap }));
-// What the account owns, which the paywall page reads itself (Task S): loading holds its button. The trip hands the
-// editor the same gate's loading as moveChecking, so a test sets both.
-const mockGate = { loading: false };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
-jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 
-jest.mock("@/lib/hooksBag", () => ({
-  hooksBag: { useLocation: () => ({ location: null }) },
-}));
+// For the one test with a real gate (what the account owns, as the editor opens): the package's own hooks on a
+// stand-in api, as useEntitlementGate.test.tsx has them, and a signed-in account.
+const mockApi = { entitlements: { list: jest.fn() }, locations: { list: jest.fn(async () => []) } };
+jest.mock("@/lib/hooksBag", () => {
+  const hooks = require("@blacksands/hooks");
+  const config = { queryKeyPrefix: ["southislandguide"], normalizeLocation: (raw: unknown) => raw };
+  return {
+    QUERY_KEY_PREFIX: ["southislandguide"],
+    hooksBag: {
+      useLocation: () => ({ location: null }),
+      useEntitlements: (uid: string | null) => hooks.useEntitlements(mockApi, config, uid),
+      useLocations: () => hooks.useLocations(mockApi, config),
+    },
+  };
+});
+jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: { status: "authed", uid: "uid-1" } }) }));
 
 // How often the paywall's page has been drawn (its title is drawn only on the page), which counts a draw the editor's
 // last one no longer shows. The title itself is the real one.
@@ -53,9 +61,11 @@ jest.mock("expo-router", () => ({
 
 import React from "react";
 import { Alert, Keyboard, StyleSheet } from "react-native";
-import { fireEvent, render, within } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 
 import { EditItemModal } from "@/components/itinerary/EditItemModal";
+import { useEntitlementGate } from "@/lib/hooks/useEntitlementGate";
 import { logEvent } from "@/lib/analytics";
 import { PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { PLANNER } from "@/lib/constants/gameplay";
@@ -98,7 +108,6 @@ let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(mockIap, { error: null, prices: {}, purchasingProductId: null, pendingProductId: null });
-  mockGate.loading = false;
   alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   // Runs the queued navigation straight away instead of waiting for an idle frame.
   global.requestIdleCallback = ((cb: any) => {
@@ -315,7 +324,6 @@ describe("the paywall page", () => {
     const view = await open(locked);
     await fireEvent.press(view.getByText(CHANGE));
 
-    mockGate.loading = true;
     await view.rerender(editor({ ...locked, moveChecking: true }));
     expect(pageBar(view).queryByText("Unlock Trip Planning")).toBeNull();
     const held = pageBar(view).getByRole("button", { name: "Loading…" });
@@ -323,7 +331,6 @@ describe("the paywall page", () => {
     await fireEvent.press(held);
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
 
-    mockGate.loading = false;
     await view.rerender(editor({ ...locked, moveUnverified: true }));
     expect(page(view)).toBeNull();
     expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();
@@ -514,6 +521,53 @@ describe("details link", () => {
     await fireEvent.press(view.getByText("Details"));
 
     expect(mockRouter.push).toHaveBeenCalledWith("/(app)/(tabs)/sites/site-1");
+  });
+});
+
+// Task S, fix round 1: the page reads nothing of what the account owns itself; the trip hands it `checking` from its own
+// gate. A gate of its own mounted later than the trip's (the editor draws nothing without a stop), and react-query asks
+// again for an answer that isn't there (can't check, or emptied by forgetOwned) when a new reader mounts: a re-check,
+// the trip behind on its loading screen and the rows on Retry, at every stop tapped.
+describe("what the account owns, as the editor opens", () => {
+  const KEY = ["southislandguide", "entitlements", "uid-1"];
+
+  it("asks for it no more when there's no answer", async () => {
+    notifyManager.setScheduler((cb) => cb());
+    mockApi.entitlements.list.mockRejectedValue(new Error("offline"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    // The trip: its own gate, and the editor with a stop tapped or none.
+    function Trip({ stop }: { stop: ItineraryItem | null }) {
+      const gate = useEntitlementGate("uid-1");
+      return (
+        <EditItemModal
+          item={stop}
+          currentDayId="day-1"
+          availableDays={days}
+          {...handlers}
+          moveLocked
+          moveUnverified={gate.unknown}
+          moveChecking={gate.loading}
+          onRecheck={gate.recheck}
+        />
+      );
+    }
+    const trip = (stop: ItineraryItem | null) => (
+      <QueryClientProvider client={client}>
+        <Trip stop={stop} />
+      </QueryClientProvider>
+    );
+    const view = await render(trip(null));
+    await waitFor(() => expect(client.getQueryState(KEY)?.status).toBe("error"));
+    expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+
+    await view.rerender(trip(item));
+    await act(async () => {});
+
+    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
+    expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(KEY)?.fetchStatus).toBe("idle");
+    await view.unmount();
+    client.clear();
   });
 });
 

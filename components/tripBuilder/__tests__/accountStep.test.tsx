@@ -196,7 +196,7 @@ describe("the email form, open from the start", () => {
     expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
     expect(view.getByLabelText("Email").props.value).toBe("kia@ora.nz");
     expect(view.getByText("Sign in again to save your trip.")).toBeTruthy();
-    expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(view.queryByLabelText("Confirm password")).toBeNull();
   });
 
@@ -238,7 +238,7 @@ it("takes the website's words for signing in and for a forgotten password, a scr
   await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
   expect(heading(view)).toBe(SIGN_IN);
   expect(view.getByText("Use your Kiwi Guide account. New here? Create account")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
   expect(view.queryByText(TERMS)).toBeNull();
 
   await fireEvent.press(view.getByText("Forgot password?"));
@@ -337,7 +337,7 @@ it("goes to Sign in with the email kept and the password empty when the email ha
   expect(view.getByLabelText("Email").props.value).toBe("has@ora.nz");
   expect(view.getByLabelText("Password").props.value).toBe("");
   expect(view.getByText(TAKEN)).toBeTruthy();
-  expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
   expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
   expect(sent).toEqual([CREATE, SIGN_IN]);
 });
@@ -394,7 +394,7 @@ describe("what went wrong, to VoiceOver", () => {
   const say = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
   const signInWith = async (view: any, password: string) => {
     await fireEvent.changeText(view.getByLabelText("Password"), password);
-    await fireEvent.press(view.getByRole("button", { name: "Sign In" }));
+    await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
   };
   const signingIn = async () => {
     const view = await render(step());

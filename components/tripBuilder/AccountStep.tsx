@@ -35,7 +35,7 @@ const TITLE = {
 // ponytail: the engine has no opt-in to leave its links out; one (and the reset's link to Create) when the owner asks.
 const LABELS = {
   submitSignup: "Build My Trip",
-  submitLogin: "Sign In",
+  submitLogin: "Sign in",
   submitReset: "Send Reset Email",
   haveAccount: "Sign in",
   createAccount: "Create account",

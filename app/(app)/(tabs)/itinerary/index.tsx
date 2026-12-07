@@ -177,7 +177,8 @@ export default function ItineraryListPage() {
         <components.EmptyItineraryState
           onCreateNew={buildTrip}
           onBrowse={() => setIsCreating(true)}
-          description="Answer a few questions and we’ll plan your days. Or create your own trip with Premium."
+          // Only someone known not to have Premium is told it takes Premium (owner, 2026-12-07).
+          description={!isEntitled && !entitlementsLoading ? "Answer a few questions and we’ll plan your days. Or create your own trip with Premium." : "Answer a few questions and we’ll plan your days. Or create your own trip."}
           createLabel="Build My Trip"
           browseLabel="Create a Trip"
           // The design sweep's look: flat on the white page, the orange main button and

@@ -370,13 +370,24 @@ describe("no trips yet", () => {
   it("offers the trip quiz first, then a trip of their own", async () => {
     const view = await render(<ItineraryListPage />);
 
-    expect(view.getByText("Answer a few questions and we’ll plan your days. Or create your own trip with Premium.")).toBeTruthy();
+    expect(view.getByText("Answer a few questions and we’ll plan your days. Or create your own trip.")).toBeTruthy();
     // The empty state's main button and its second (the kit's own kinds for each, test/uiKitMock).
     expect(view.getByText("Build My Trip").props.variant).toBe("primary");
     expect(view.getByText("Create a Trip").props.variant).toBe("secondary");
     await fireEvent.press(view.getByText("Build My Trip"));
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/build-trip", params: { from: "trips" } });
     expect(view.queryByText("Create Modal")).toBeNull();
+  });
+
+  // Only someone known not to have Premium is told it takes Premium (owner, 2026-12-07).
+  it.each([
+    ["has Premium", true, "Answer a few questions and we’ll plan your days. Or create your own trip."],
+    ["is known not to have Premium", false, "Answer a few questions and we’ll plan your days. Or create your own trip with Premium."],
+  ])("gives someone who %s their own line under the empty list", async (_n, premium, line) => {
+    mockGate.premium = premium;
+    const view = await render(<ItineraryListPage />);
+    expect(view.getByText(line)).toBeTruthy();
+    if (premium) expect(view.queryByText(/with Premium/)).toBeNull();
   });
 
   it("opens an unlocked create modal, and goes to the new trip once it exists", async () => {

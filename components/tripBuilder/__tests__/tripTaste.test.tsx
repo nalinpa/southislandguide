@@ -1,7 +1,7 @@
 // The trip page (docs/plans/1.7-app-flow.md, Task 10; the website's quiz.js reveal), built the taste way (owner,
 // 2026-12-04, answer 2): "Your trip" and its name, the trip's card with "Why this trip?" joined under it, "Nothing
 // for … on this route.", then "Day by day" over the locked day list (TripOverview locked, with GuestDayView beside it
-// on a wide screen), where each activity is, the season tip and Start again; a bar fixed at the foot with "Unlock this
+// on a wide screen), where each activity is, the season tip and Start Again; a bar fixed at the foot with "Unlock this
 // trip" (no price) and the line under it. Scrolling and reading call nothing; a tap on a day asks to unlock, as the
 // button does.
 jest.mock("@/lib/uiKit", () => {
@@ -93,7 +93,7 @@ const tripOf = (state: QuizState, key: string) => {
   return { ...trip, days: trip.days.map((d, i) => ({ ...d, driveMinutes: i ? 90 : 0 })) };
 };
 const TRIP = tripOf(G2, BUILT4);
-const LINE = "Save it, change anything, get every place in the guide.";
+const LINE = "Save it, change anything and get every place in the guide.";
 
 let onUnlock: jest.Mock;
 beforeEach(() => {
@@ -149,8 +149,8 @@ describe("the page", () => {
       at("Day 4"),
       at(/^Stargazing: .+ \(Day \d\)$/),
       at(/^Summer: /),
-      at("Start again"),
-      at("Unlock this trip"),
+      at("Start Again"),
+      at("Unlock This Trip"),
       at(LINE),
     ];
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -203,7 +203,7 @@ describe("Why this trip?", () => {
   });
 
   it.each([
-    [{ drive: 240 }, "Some driving, so drives are kept moderate where possible."],
+    [{ drive: 240 }, "Some driving, so drives are kept to a medium length where possible."],
     [{ drive: 120 }, "A little driving, so drives are kept short where possible."],
     [{ drive: 360 }, "Happy to drive, so longer drives are fine."],
   ])("says what a built trip aims for with the driving answer %j, with no hours", async (more, line) => {
@@ -338,41 +338,41 @@ describe("the trip", () => {
     expect(onUnlock).toHaveBeenCalledTimes(3);
   });
 
-  it("has Start again under the trip when it's given, which only starts again", async () => {
+  it("has Start Again under the trip when it's given, which only starts again", async () => {
     const onAgain = jest.fn();
     const view = await taste({ onAgain });
 
-    await fireEvent.press(view.getByText("Start again"));
+    await fireEvent.press(view.getByText("Start Again"));
     expect(onAgain).toHaveBeenCalledTimes(1);
     expect(onUnlock).not.toHaveBeenCalled();
     await view.unmount();
 
     // left out while an unlock or a save is under way
-    expect((await taste()).queryByText("Start again")).toBeNull();
+    expect((await taste()).queryByText("Start Again")).toBeNull();
   });
 
   // A purchase waited on (Ask to Buy after a relaunch, say) shows the banner with no unlock of this visit's.
-  it("has no Start again beside a purchase under way, even when it's given", async () => {
+  it("has no Start Again beside a purchase under way, even when it's given", async () => {
     const view = await taste({ onAgain: jest.fn(), busy: true });
 
-    expect(foot(view).getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
-    expect(view.queryByText("Start again")).toBeNull();
+    expect(foot(view).getByText("Finishing your purchase. This can take a moment.")).toBeTruthy();
+    expect(view.queryByText("Start Again")).toBeNull();
   });
 });
 
 describe("the bar", () => {
-  it("reads Unlock this trip, with no price, and the line under it; a tap asks to unlock once", async () => {
+  it("reads Unlock This Trip, with no price, and the line under it; a tap asks to unlock once", async () => {
     const view = await taste();
 
     expect(foot(view).getByText(LINE)).toBeTruthy();
     expect(view.queryByText(/\$/)).toBeNull();
-    await fireEvent.press(foot(view).getByText("Unlock this trip"));
+    await fireEvent.press(foot(view).getByText("Unlock This Trip"));
 
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 
   it("has the line it's given for the offer under the button", async () => {
-    for (const line of ["Save it to Trips and change anything.", "Save it at no charge: you’ve paid for a trip."]) {
+    for (const line of ["Save it to Trips and change anything.", "Save it at no charge. You’ve already paid for a trip."]) {
       const view = await taste({ line });
       expect(foot(view).getByText(line)).toBeTruthy();
       expect(view.queryByText(LINE)).toBeNull();
@@ -383,15 +383,15 @@ describe("the bar", () => {
   it("waits while what the account owns is loading: no tap goes through", async () => {
     const view = await taste({ held: true });
 
-    await fireEvent.press(foot(view).getByText("Unlock this trip"));
+    await fireEvent.press(foot(view).getByText("Unlock This Trip"));
     expect(onUnlock).not.toHaveBeenCalled();
   });
 
   it("shows a purchase under way in the purchase's own words, with no button", async () => {
     const view = await taste({ busy: true });
 
-    expect(foot(view).getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
-    expect(view.queryByText("Unlock this trip")).toBeNull();
+    expect(foot(view).getByText("Finishing your purchase. This can take a moment.")).toBeTruthy();
+    expect(view.queryByText("Unlock This Trip")).toBeNull();
   });
 
   it("shows a message over the button, and Try again in its place when there is one", async () => {
@@ -399,8 +399,8 @@ describe("the bar", () => {
     const view = await taste({ message: "Your purchase is waiting for someone to approve it. It unlocks once they do.", onRetry });
 
     expect(foot(view).getByText("Your purchase is waiting for someone to approve it. It unlocks once they do.")).toBeTruthy();
-    expect(view.queryByText("Unlock this trip")).toBeNull();
-    await fireEvent.press(foot(view).getByText("Try again"));
+    expect(view.queryByText("Unlock This Trip")).toBeNull();
+    await fireEvent.press(foot(view).getByText("Try Again"));
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onUnlock).not.toHaveBeenCalled();
   });
@@ -409,7 +409,7 @@ describe("the bar", () => {
     const view = await taste({ message: "This purchase is linked to another Kiwi Guide account." });
 
     expect(foot(view).getByText("This purchase is linked to another Kiwi Guide account.")).toBeTruthy();
-    await fireEvent.press(foot(view).getByText("Unlock this trip"));
+    await fireEvent.press(foot(view).getByText("Unlock This Trip"));
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 });

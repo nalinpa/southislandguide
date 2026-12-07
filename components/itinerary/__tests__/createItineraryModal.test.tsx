@@ -98,7 +98,7 @@ beforeEach(() => {
 describe("what a locked user is offered", () => {
   it("says up front that customizing is premium", async () => {
     const view = await openModal({ locked: true, showTemplateOption: true });
-    expect(view.getByText("Premium — unlock to customize your trip")).toBeTruthy();
+    expect(view.getByText("Unlock Premium to customise your trip")).toBeTruthy();
   });
 
   it("preselects a free template rather than Blank", async () => {
@@ -121,7 +121,7 @@ describe("what a locked user is offered", () => {
 
     await fireEvent.press(view.getByText("Create Trip"));
 
-    await waitFor(() => expect(view.getByText("Premium — unlock to start a blank trip.")).toBeTruthy());
+    await waitFor(() => expect(view.getByText("Unlock Premium to start a blank trip")).toBeTruthy());
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
@@ -143,12 +143,12 @@ describe("New Trip without premium", () => {
     // Free: Two Days in Christchurch picks. Locked: shows its Premium mark.
     expect(view.getAllByText("Premium").length).toBeGreaterThan(0);
     await fireEvent.press(view.getByText("Two Days in Christchurch"));
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
     await fireEvent.press(view.getByText("Two Days in Christchurch"));
     await fireEvent.press(view.getByText(locked.label));
 
-    expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
-    await fireEvent.press(view.getByText("Unlock Trip Planning"));
+    expect(view.getByText("Unlock Premium")).toBeTruthy();
+    await fireEvent.press(view.getByText("Unlock Premium"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
   });
 
@@ -158,8 +158,8 @@ describe("New Trip without premium", () => {
     await fireEvent.press(view.getByText("Christchurch in a Day"));
     await fireEvent.press(view.getByText(locked.label));
 
-    expect(view.getByText("Can't check your purchases")).toBeTruthy();
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.getByText("Can’t check your purchases")).toBeTruthy();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
     await fireEvent.press(view.getByText("Try Again"));
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
   });
@@ -169,18 +169,18 @@ describe("New Trip without premium", () => {
     const view = await openModal({ locked: true, showTemplateOption: true });
     await fireEvent.press(view.getByText("Christchurch in a Day"));
     await fireEvent.press(view.getByText(locked.label));
-    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+    expect(view.getByText("Can’t check your purchases")).toBeTruthy();
 
     // Try Again puts the gate back to loading, with no answer held.
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
-    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
+    expect(view.getByText("Can’t check your purchases")).toBeTruthy();
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
 
     mockGate.loading = false;
     await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
-    expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(view.getByText("Unlock Premium")).toBeTruthy();
     expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "new_trip", product: "kiwiguide_premium" });
   });
 
@@ -189,13 +189,13 @@ describe("New Trip without premium", () => {
     const view = await openModal({ locked: true, showTemplateOption: true });
     await fireEvent.press(view.getByText("Christchurch in a Day"));
     await fireEvent.press(view.getByText(locked.label));
-    expect(view.getByText("Can't check your purchases")).toBeTruthy();
+    expect(view.getByText("Can’t check your purchases")).toBeTruthy();
 
     // The answer arrives: premium. The caller's `locked` still holds for this render.
     Object.assign(mockGate, { unknown: false, loading: false, premium: true });
     await view.rerender(<CreateItineraryModal visible {...props} locked showTemplateOption />);
 
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
   });
 
@@ -203,7 +203,7 @@ describe("New Trip without premium", () => {
   // again (react-query's own retries: seconds). The card stays up through that as the can't check card: never shut and
   // drawn again, never the page with its Buy button.
   describe("through Try Again's reload", () => {
-    const PAGE_BUY = "Unlock Trip Planning · NZ$24.99";
+    const PAGE_BUY = "Unlock Premium · NZ$24.99";
     const again = () => <CreateItineraryModal visible {...props} locked showTemplateOption />;
     const reloading = async () => {
       mockGate.unknown = true;
@@ -216,7 +216,7 @@ describe("New Trip without premium", () => {
 
       Object.assign(mockGate, { unknown: false, loading: true });
       await view.rerender(again());
-      expect(view.getByText("Can't check your purchases")).toBeTruthy();
+      expect(view.getByText("Can’t check your purchases")).toBeTruthy();
       expect(view.getByText("Try Again")).toBeTruthy();
       expect(view.queryByText(PAGE_BUY)).toBeNull();
       expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
@@ -228,7 +228,7 @@ describe("New Trip without premium", () => {
 
       Object.assign(mockGate, { unknown: true, loading: false });
       await view.rerender(again());
-      expect(view.getByText("Can't check your purchases")).toBeTruthy();
+      expect(view.getByText("Can’t check your purchases")).toBeTruthy();
       expect(view.queryByText(PAGE_BUY)).toBeNull();
       await fireEvent.press(view.getByText("Try Again"));
       expect(mockGate.recheck).toHaveBeenCalledTimes(2);
@@ -249,7 +249,7 @@ describe("New Trip without premium", () => {
 
       mockGate.loading = false;
       await view.rerender(again());
-      expect(view.queryByText("Can't check your purchases")).toBeNull();
+      expect(view.queryByText("Can’t check your purchases")).toBeNull();
       await fireEvent.press(view.getByText(PAGE_BUY));
       expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
       expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "new_trip", product: "kiwiguide_premium" });
@@ -266,7 +266,7 @@ describe("New Trip without premium", () => {
       mockGate.loading = true;
       await view.rerender(again());
       expect(view.queryByText(PAGE_BUY)).toBeNull();
-      expect(view.queryByText("Can't check your purchases")).toBeNull();
+      expect(view.queryByText("Can’t check your purchases")).toBeNull();
     });
   });
 
@@ -304,7 +304,7 @@ describe("New Trip without premium", () => {
     expect(view.getByText("Blank")).toBeTruthy();
     expect(view.getByText("5 days")).toBeTruthy();
     await fireEvent.press(view.getByText("Create Trip"));
-    await waitFor(() => expect(view.getByText("Premium — unlock to start a blank trip.")).toBeTruthy());
+    await waitFor(() => expect(view.getByText("Unlock Premium to start a blank trip")).toBeTruthy());
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
@@ -319,7 +319,7 @@ describe("New Trip without premium", () => {
 
     expect(view.getByText(locked.label)).toBeTruthy();
     await fireEvent.press(view.getByText("Create Trip"));
-    await waitFor(() => expect(view.getByText("Premium — unlock to start a blank trip.")).toBeTruthy());
+    await waitFor(() => expect(view.getByText("Unlock Premium to start a blank trip")).toBeTruthy());
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
@@ -348,8 +348,8 @@ describe("New Trip without premium", () => {
     await fireEvent.press(view.getByText("Christchurch in a Day"));
     await fireEvent.press(view.getByText(locked.label));
 
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
-    expect(view.queryByText("Can't check your purchases")).toBeNull();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
+    expect(view.queryByText("Can’t check your purchases")).toBeNull();
   });
 });
 
@@ -586,7 +586,7 @@ describe("overlapping dates", () => {
     await fireEvent.press(view.getByText("Create Trip"));
 
     await waitFor(() =>
-      expect(view.getByText("Those dates overlap an existing trip. Pick a different range.")).toBeTruthy(),
+      expect(view.getByText("Those dates overlap another trip. Pick different dates.")).toBeTruthy(),
     );
     expect(props.onCreated).not.toHaveBeenCalled();
   });
@@ -648,7 +648,7 @@ describe("editing a trip", () => {
 
     await waitFor(() => expect(mockTrips.saveItinerary).toHaveBeenCalled());
     expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: "trip-1", title: "Renamed", startDate: "2027-03-10", endDate: "2027-03-12" });
-    expect(view.queryByText("Premium — unlock to start a blank trip.")).toBeNull();
+    expect(view.queryByText("Unlock Premium to start a blank trip")).toBeNull();
   });
 
   // After 1.7: the form is kept when the lock changes while it's open, so a count of days changed before a lock came
@@ -663,7 +663,7 @@ describe("editing a trip", () => {
     await fireEvent.press(view.getByText("Save Changes"));
 
     // the line by the button, the banner's words over the form
-    expect(view.getAllByText("Premium — unlock to change the number of days")).toHaveLength(2);
+    expect(view.getAllByText("Unlock Premium to change the number of days")).toHaveLength(2);
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
@@ -678,8 +678,8 @@ describe("editing a trip", () => {
     await fireEvent.press(view.getByText("Save Changes"));
 
     // the line by the button, the banner's words over the form
-    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
-    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
+    expect(view.getAllByText("Can’t check your purchases right now")).toHaveLength(2);
+    expect(view.queryByText("Unlock Premium to change the number of days")).toBeNull();
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 
@@ -687,10 +687,10 @@ describe("editing a trip", () => {
     mockGate.unknown = true;
     const view = await openModal({ trip, locked: true });
 
-    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
-    await fireEvent.press(view.getByText("Can't check your purchases right now"));
+    expect(view.queryByText("Unlock Premium to change the number of days")).toBeNull();
+    await fireEvent.press(view.getByText("Can’t check your purchases right now"));
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
-    expect(view.getByText("Retry")).toBeTruthy();
+    expect(view.getByText("Try Again")).toBeTruthy();
   });
 
   // Retry asks again, and with no answer saved the gate says loading, not unknown, until the answer comes (the trip view
@@ -700,17 +700,17 @@ describe("editing a trip", () => {
     await fireEvent.press(view.getByLabelText("More days"));
     mockGate.unknown = true;
     await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
-    await fireEvent.press(view.getByText("Retry"));
+    await fireEvent.press(view.getByText("Try Again"));
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
 
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<CreateItineraryModal visible {...props} {...({ trip, locked: true } as any)} />);
-    expect(view.getByText("Retry")).toBeTruthy();
+    expect(view.getByText("Try Again")).toBeTruthy();
     await fireEvent.press(view.getByText("Save Changes"));
 
     // the line by the button, the banner's words over the form
-    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
-    expect(view.queryByText("Premium — unlock to change the number of days")).toBeNull();
+    expect(view.getAllByText("Can’t check your purchases right now")).toHaveLength(2);
+    expect(view.queryByText("Unlock Premium to change the number of days")).toBeNull();
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
 

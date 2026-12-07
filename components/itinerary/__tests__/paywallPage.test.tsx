@@ -59,9 +59,9 @@ const MAP = { from: "map" as const, title: "Planning trips is a Premium feature"
 const BUILDER = {
   from: "builder" as const,
   productId: TRIP_PREMIUM_PRODUCT_ID,
-  title: "Unlock this trip",
-  buyLabel: "Unlock this trip",
-  message: "Pay once and your trip is saved to Trips, ready to change.",
+  title: "Unlock This Trip",
+  buyLabel: "Unlock This Trip",
+  message: "Pay once. Your trip is saved to Trips and yours to change.",
   trip: <Text>The trip's card</Text>,
   more: <Text>Its days and the questions</Text>,
 };
@@ -72,7 +72,7 @@ const open = (over: object = {}) => render(draw(over));
 const modalOf = (view: any) => view.container.queryAll((n: any) => n.type === "Modal")[0];
 const isPage = (view: any) => view.queryByTestId("paywall-bar") !== null;
 const style = (node: any) => StyleSheet.flatten(node.props.style) ?? {};
-const FINISHING = "Finishing your purchase — this can take a moment.";
+const FINISHING = "Finishing your purchase. This can take a moment.";
 // Every line of words in a part, with the cap on its size (the kit's stand-in button wraps its label in a Text of its
 // own: only Texts with words of their own count).
 const capsIn = (node: any) =>
@@ -105,7 +105,7 @@ describe("page or card", () => {
   });
 
   it.each([
-    ["a paid trip not used yet", { ...BUILDER, paid: true, message: "You've paid for a trip that isn't saved yet. Unlock this one at no charge." }],
+    ["a paid trip not used yet", { ...BUILDER, paid: true, message: "You’ve paid for a trip that isn’t saved yet. Unlock this one at no charge." }],
     ["can't check", { unverified: true }],
   ])("keeps %s the short card, as today", async (_n, over) => {
     const view = await open(over);
@@ -113,8 +113,8 @@ describe("page or card", () => {
     expect(isPage(view)).toBe(false);
     expect(view.queryByTestId("paywall-page")).toBeNull();
     expect(view.getByTestId("paywall")).toBeTruthy();
-    // nothing of the page: no trip, no list, no one-payment line, no Not now
-    for (const words of ["The trip's card", "Its days and the questions", "What's included", "One payment. No subscription.", "Not now"]) {
+    // nothing of the page: no trip, no list, no one-payment line, no Not Now
+    for (const words of ["The trip's card", "Its days and the questions", "What’s included", "One payment. No subscription.", "Not Now"]) {
       expect(view.queryByText(words)).toBeNull();
     }
   });
@@ -154,17 +154,17 @@ describe("the page", () => {
     expect(within(view.getByTestId("paywall-top")).getByRole("button", { name: "Close" })).toBe(close);
     expect(scroll.queryByRole("button", { name: "Close" })).toBeNull();
     expect(scroll.queryByTestId("paywall-bar")).toBeNull();
-    expect(scroll.queryByText("Not now")).toBeNull();
+    expect(scroll.queryByText("Not Now")).toBeNull();
 
     await fireEvent.press(close);
-    await fireEvent.press(view.getByRole("button", { name: "Not now" }));
+    await fireEvent.press(view.getByRole("button", { name: "Not Now" }));
     expect(handlers.onClose).toHaveBeenCalledTimes(2);
     expect(handlers.onBuy).not.toHaveBeenCalled();
   });
 
   // The website's order (quiz.js showPrice), less what section 2 leaves out: the title, their trip, the line, What's
   // included with the offer's note and its list, then the builder's days and questions; the bar: the provider's
-  // message, the button with the App Store's price, One payment, Not now.
+  // message, the button with the App Store's price, One payment, Not Now.
   it("reads in the website's order, for the builder", async () => {
     mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" };
     mockPurchase.error = { productId: TRIP_PREMIUM_PRODUCT_ID, message: "linked to another account" };
@@ -173,17 +173,17 @@ describe("the page", () => {
 
     expect(outline(view.getByTestId("paywall") as never).split("\n")).toEqual([
       'paywall > paywall-top > button "Close"',
-      'paywall > paywall-scroll > header "Unlock this trip"',
+      'paywall > paywall-scroll > header "Unlock This Trip"',
       `paywall > paywall-scroll > line "The trip's card"`,
-      'paywall > paywall-scroll > line "Pay once and your trip is saved to Trips, ready to change."',
-      `paywall > paywall-scroll > header "What's included"`,
-      'paywall > paywall-scroll > line "You also get all of this:"',
+      'paywall > paywall-scroll > line "Pay once. Your trip is saved to Trips and yours to change."',
+      `paywall > paywall-scroll > header "What’s included"`,
+      'paywall > paywall-scroll > line "You also get:"',
       ...items,
       'paywall > paywall-scroll > line "Its days and the questions"',
       'paywall > paywall-bar > paywall-column > paywall-message > line "linked to another account"',
-      'paywall > paywall-bar > paywall-column > button "Unlock for $25.00"',
+      'paywall > paywall-bar > paywall-column > button "Unlock This Trip · $25.00"',
       'paywall > paywall-bar > paywall-column > line "One payment. No subscription."',
-      'paywall > paywall-bar > paywall-column > button "Not now"',
+      'paywall > paywall-bar > paywall-column > button "Not Now"',
     ]);
   });
 
@@ -191,19 +191,19 @@ describe("the page", () => {
   // bundle's; Premium from another caller has no lead-in, as the draft had none.
   it("says each offer's note under the builder's trip, and none for another caller", async () => {
     const alone = await open({ ...BUILDER, productId: TRIP_PRODUCT_ID });
-    expect(alone.getByText("Your account has Premium already, so you pay for this trip only.")).toBeTruthy();
+    expect(alone.getByText("You already have Premium so you only pay for this trip.")).toBeTruthy();
     expect(within(alone.getByTestId("paywall-included")).getAllByText(/./).map((t) => t.props.children)).toEqual([
       "Your custom trip",
-      "Built from your answers, saved to Trips, yours to change.",
+      "Built from your answers, saved to Trips and yours to change.",
     ]);
     await alone.unmount();
 
     const bundle = await open(BUILDER);
-    expect(bundle.getByText("You also get all of this:")).toBeTruthy();
+    expect(bundle.getByText("You also get:")).toBeTruthy();
     await bundle.unmount();
 
     const premium = await open();
-    expect(premium.queryByText("You also get all of this:")).toBeNull();
+    expect(premium.queryByText("You also get:")).toBeNull();
     expect(premium.queryByText(/Your account has Premium already/)).toBeNull();
     expect(premium.queryByText("Your custom trip")).toBeNull();
     expect(premium.getByText("Every place on the map")).toBeTruthy();
@@ -215,31 +215,31 @@ describe("the page", () => {
     const view = await open();
     const words = capsIn(view.getByTestId("paywall-scroll")).map(([w]: [string]) => w);
 
-    expect(words.slice(0, 3)).toEqual(["Planning trips is a Premium feature", "Unlock Premium to add places and plan your trip.", "What's included"]);
+    expect(words.slice(0, 3)).toEqual(["Planning trips is a Premium feature", "Unlock Premium to add places and plan your trip.", "What’s included"]);
     expect(words.slice(3)).toEqual(includedIn(PREMIUM_PRODUCT_ID).flatMap(({ name, line }) => [name, line]));
   });
 
-  // Ruling R32 (A-7: the price label stays as it is): "Unlock for {price}" is the builder's trip page's alone.
-  it("buys only from its button: on the builder's page Unlock for the App Store's price, or the plain label before the store answers", async () => {
+  // Ruling R32 (A-7: the price label stays as it is): "Unlock This Trip · {price}" is the builder's trip page's alone.
+  it("buys only from its button: on the builder's page Unlock This Trip · the App Store's price, or the plain label before the store answers", async () => {
     const view = await open(BUILDER);
-    await fireEvent.press(view.getByRole("button", { name: "Unlock this trip" }));
+    await fireEvent.press(view.getByRole("button", { name: "Unlock This Trip" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
 
     mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "NZ$39.99", [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
     await view.rerender(draw(BUILDER));
-    await fireEvent.press(view.getByRole("button", { name: "Unlock for NZ$39.99" }));
+    await fireEvent.press(view.getByRole("button", { name: "Unlock This Trip · NZ$39.99" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(2);
     expect(handlers.onClose).not.toHaveBeenCalled();
   });
 
   it("keeps another caller's button words as they were: its label, then its price", async () => {
     const view = await open();
-    expect(view.getByRole("button", { name: "Unlock Trip Planning" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Unlock Premium" })).toBeTruthy();
 
     mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99" };
     await view.rerender(draw());
-    await fireEvent.press(view.getByRole("button", { name: "Unlock Trip Planning · NZ$24.99" }));
-    expect(view.queryByText(/Unlock for/)).toBeNull();
+    await fireEvent.press(view.getByRole("button", { name: "Unlock Premium · NZ$24.99" }));
+    expect(view.queryByText(/Unlock This Trip/)).toBeNull();
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
     // the builder's own product without its trip (no page of its own): its label and price as before too
     mockPurchase.prices = { [TRIP_PREMIUM_PRODUCT_ID]: "NZ$39.99" };
@@ -255,7 +255,7 @@ describe("the page", () => {
     expect(bar.getByText(FINISHING)).toBeTruthy();
     expect(bar.queryByRole("button", { name: /^Unlock/ })).toBeNull();
     expect(bar.getByText("One payment. No subscription.")).toBeTruthy();
-    expect(bar.getByRole("button", { name: "Not now" })).toBeTruthy();
+    expect(bar.getByRole("button", { name: "Not Now" })).toBeTruthy();
   });
 
   // A-4: the bar's words stop growing at 1.35 times, so a large text size leaves the list room; the title, the line and
@@ -264,7 +264,7 @@ describe("the page", () => {
     mockPurchase.error = { productId: TRIP_PREMIUM_PRODUCT_ID, message: "linked to another account" };
     const view = await open(BUILDER);
     const bar = capsIn(view.getByTestId("paywall-bar"));
-    expect(bar.map(([w]: [string]) => w)).toEqual(["linked to another account", "Unlock this trip", "One payment. No subscription.", "Not now"]);
+    expect(bar.map(([w]: [string]) => w)).toEqual(["linked to another account", "Unlock This Trip", "One payment. No subscription.", "Not Now"]);
     expect(bar.every(([, cap]: [string, number]) => cap === 1.35)).toBe(true);
     expect(capsIn(view.getByTestId("paywall-scroll")).filter(([, cap]: [string, number]) => cap !== undefined)).toEqual([]);
 
@@ -274,7 +274,7 @@ describe("the page", () => {
     expect(capsIn(view.getByTestId("paywall-bar"))).toEqual([
       [FINISHING, 1.35],
       ["One payment. No subscription.", 1.35],
-      ["Not now", 1.35],
+      ["Not Now", 1.35],
     ]);
   });
 
@@ -282,7 +282,7 @@ describe("the page", () => {
   // same in light and dark), and the kit button's dimming when it's off still covers it.
   it("draws its capped label as the kit button draws its own", async () => {
     const view = await open(BUILDER);
-    const label = within(view.getByTestId("paywall-bar")).getByText("Unlock this trip");
+    const label = within(view.getByTestId("paywall-bar")).getByText("Unlock This Trip");
 
     expect(style(label)).toEqual({ fontSize: 18, fontWeight: "800", textAlign: "center", color: tokens.button.primary.text });
     expect(label.props.maxFontSizeMultiplier).toBe(1.35);
@@ -300,7 +300,7 @@ describe("the page", () => {
     expect(outline(view.getByTestId("paywall-bar") as never).split("\n")).toEqual([
       'paywall-bar > paywall-column > button "Loading…" disabled',
       'paywall-bar > paywall-column > line "One payment. No subscription."',
-      'paywall-bar > paywall-column > button "Not now"',
+      'paywall-bar > paywall-column > button "Not Now"',
     ]);
     expect(unnamed(view.getByTestId("paywall") as never)).toEqual([]);
   });
@@ -310,7 +310,7 @@ describe("the page", () => {
     // the app's own longest (PurchaseProvider's UID_MISMATCH_MESSAGE, as of Task 11)
     [
       "the longest of the provider's own",
-      "This purchase is linked to another Kiwi Guide account, or one that's been deleted. Sign in with that account, or email info@blacksandsdigital.nz and we'll move it to this one.",
+      "This purchase belongs to another Kiwi Guide account or one that has been deleted. Sign in with that account or email info@blacksandsdigital.nz and we’ll move it to this one.",
     ],
     ["a 1,000-character one", "The App Store said no. ".repeat(44).slice(0, 1000)],
   ])("keeps %s in its own scrolling box, with the button still in the bar", async (_n, long) => {
@@ -322,7 +322,7 @@ describe("the page", () => {
     expect(within(box).getByText(long)).toBeTruthy();
     expect(box.type).toBe("RCTScrollView");
     expect(style(box)).toMatchObject({ maxHeight: 72, flexGrow: 0 });
-    expect(within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Unlock Trip Planning" })).toBeTruthy();
+    expect(within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Unlock Premium" })).toBeTruthy();
   });
 
   it("is for VoiceOver a page of its own: every button named, its headings, each item read as its name then its line", async () => {
@@ -331,8 +331,8 @@ describe("the page", () => {
 
     expect(page.props.accessibilityViewIsModal).toBe(true);
     expect(unnamed(page as never)).toEqual([]);
-    expect(view.getByRole("header", { name: "Unlock this trip" })).toBeTruthy();
-    expect(view.getByRole("header", { name: "What's included" })).toBeTruthy();
+    expect(view.getByRole("header", { name: "Unlock This Trip" })).toBeTruthy();
+    expect(view.getByRole("header", { name: "What’s included" })).toBeTruthy();
     for (const { name, line } of includedIn(TRIP_PREMIUM_PRODUCT_ID)) expect(view.getByLabelText(`${name}. ${line}`)).toBeTruthy();
   });
 
@@ -396,9 +396,9 @@ describe("the message, to VoiceOver", () => {
     await view.rerender(draw({ title: "Redrawn" }));
     expect(say.mock.calls).toEqual([["linked to another account"]]);
 
-    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "Couldn't start purchase. Please try again." };
+    mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "Couldn’t start the purchase. Try again." };
     await view.rerender(draw());
-    expect(say.mock.calls).toEqual([["linked to another account"], ["Couldn't start purchase. Please try again."]]);
+    expect(say.mock.calls).toEqual([["linked to another account"], ["Couldn’t start the purchase. Try again."]]);
 
     // shut, nothing is said
     mockPurchase.error = { productId: PREMIUM_PRODUCT_ID, message: "while shut" };

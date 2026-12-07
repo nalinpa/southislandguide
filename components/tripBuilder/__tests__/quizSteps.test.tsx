@@ -749,7 +749,7 @@ describe("When are you travelling?", () => {
     // the website's question and line; where it goes and how long is the trip so far's, a loop never "and back"
     expect(view.queryByText(/and back/)).toBeNull();
     expect(view.getByText("When are you travelling?")).toBeTruthy();
-    expect(view.getByText("Southern hemisphere seasons!")).toBeTruthy();
+    expect(view.getByText("Summer here is December to February.")).toBeTruthy();
     expect(view.getByTestId("so-far").props.accessibilityLabel).toBe("Your trip so far. Queenstown loop, 7 days");
     for (const s of site.SEASONS) {
       expect(view.getByText(s.label)).toBeTruthy();

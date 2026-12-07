@@ -106,7 +106,7 @@ const mockPurchase = {
 };
 jest.mock("@/lib/iap/PurchaseProvider", () => ({
   usePurchaseContext: () => mockPurchase,
-  UNCHECKED_MESSAGE: "Your purchase went through. It shows here as soon as we can check your purchases.",
+  UNCHECKED_MESSAGE: "Your purchase went through. It will show here once we can check it.",
 }));
 // The app's query cache, as the screen reads it: a real one, empty unless a test fills it (the account's answer).
 const mockQueryClient = new (jest.requireActual("@tanstack/react-query").QueryClient)();
@@ -511,15 +511,15 @@ it("walks on through pace, driving, who, age, the vibe, the second photo break, 
   // its taste shows, with the price of the trip (1.7; "a trip that is paid for", below), and nothing is saved.
   expect(view.queryByTestId("trip-card")).toBeNull();
   expect(view.getByText(WEEK.label)).toBeTruthy();
-  expect(view.getByText("Unlock this trip")).toBeTruthy();
+  expect(view.getByText("Unlock This Trip")).toBeTruthy();
   expect(view.getByText("Save it to Trips and change anything.")).toBeTruthy();
   // the trip page's top row has no bar
   expect(view.queryByLabelText("Quiz progress")).toBeNull();
   expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   expect(await saved()).toEqual(after(15));
   // the trip alone's price, on the paywall's button
-  await fireEvent.press(view.getByText("Unlock this trip"));
-  expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
+  await fireEvent.press(view.getByText("Unlock This Trip"));
+  expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
 });
 
 // The whole quiz by hand, with a long weekend's four days: two trips fit, so there are two cards.
@@ -810,7 +810,7 @@ describe("Back", () => {
 });
 
 // The website keeps both open for the visit: the finish's shuts when the start town changes, and both on
-// Start again. They are held above the questions, which are drawn afresh at every step.
+// Start Again. They are held above the questions, which are drawn afresh at every step.
 describe("Somewhere else?", () => {
   it("stays open on the start once the other towns are shown", async () => {
     const view = await open();
@@ -854,8 +854,8 @@ describe("Somewhere else?", () => {
     expect(view.queryByText("Nelson")).toBeNull();
   });
 
-  // Two trips fit a long weekend, so the cards stay up to reach Start again (one trip is saved as it shows).
-  it("is shut again after Start again", async () => {
+  // Two trips fit a long weekend, so the cards stay up to reach Start Again (one trip is saved as it shows).
+  it("is shut again after Start Again", async () => {
     const view = await openTrips(short(15));
     // all the way back from the trip's card to the start (the calendar among the questions), where the other towns are opened
     for (let i = 0; i < 14; i++) await fireEvent.press(view.getByLabelText("Back"));
@@ -863,11 +863,11 @@ describe("Somewhere else?", () => {
     expect(view.getByText("Dunedin")).toBeTruthy();
 
     // and all the way on again: the answers are still there, the swipe cards show their last one, and the trip's
-    // card is there at once (it was built for these answers on the way in), with Start again under it
+    // card is there at once (it was built for these answers on the way in), with Start Again under it
     await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
     await tap(view, "Some walking", "Some", "Couple", "30–44", "Next", NEXT2);
     await fireEvent.press(view.getByLabelText("Yes, add wine"));
-    await tap(view, "Yes", "Start again");
+    await tap(view, "Yes", "Start Again");
 
     expect(view.getByText("Where do you start?")).toBeTruthy();
     expect(view.getByText("Somewhere else?")).toBeTruthy();
@@ -1011,11 +1011,11 @@ describe("the account step", () => {
 
     expect(view.queryByText(CARDS_TITLE)).toBeNull();
     expect(view.getByText(BUILT.label)).toBeTruthy();
-    expect(view.getByText("Unlock this trip")).toBeTruthy();
+    expect(view.getByText("Unlock This Trip")).toBeTruthy();
     expect(view.getByText("Save it to Trips and change anything.")).toBeTruthy();
     // the trip alone's price, on the paywall's button
-    await fireEvent.press(view.getByText("Unlock this trip"));
-    expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
+    await fireEvent.press(view.getByText("Unlock This Trip"));
+    expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
   });
 
   it("goes Back to the last question", async () => {
@@ -1186,7 +1186,7 @@ describe("the wait for the trips", () => {
 
   // A fault in the copied rules for these answers. Thrown in the build's timer, nothing would catch it, and a
   // release build would close.
-  it("says so when the trips can't be built, with Start again, and the app stays up", async () => {
+  it("says so when the trips can't be built, with Start Again, and the app stays up", async () => {
     const fault = new Error("no trips for these answers");
     build.mockImplementationOnce(() => {
       throw fault;
@@ -1208,7 +1208,7 @@ describe("the wait for the trips", () => {
     await wait();
     expect(build).toHaveBeenCalledTimes(1);
 
-    await tap(view, "Start again");
+    await tap(view, "Start Again");
     expect(view.getByText("Where do you start?")).toBeTruthy();
     await waitFor(async () => expect(await AsyncStorage.getItem(KEY)).toBeNull());
   });
@@ -1260,16 +1260,16 @@ describe("picking a trip", () => {
 
     await tap(view, CHECKED.label);
 
-    expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Hot Pools Weekend and its places.", [
+    expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Hot Pools Weekend and its places.", [
       expect.objectContaining({ text: "Cancel", style: "cancel" }),
-      expect.objectContaining({ text: "Continue" }),
+      expect.objectContaining({ text: "Replace" }),
     ]);
     // nothing until they say so: Cancel leaves them on the cards
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
     expect(view.getByText(CARDS_TITLE)).toBeTruthy();
 
     const before = replacedCount(MINE.id);
-    await press("Continue");
+    await press("Replace");
 
     await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(MINE.id)));
     expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: MINE.id, title: CHECKED.label, startArea: "queenstown" });
@@ -1300,8 +1300,8 @@ describe("picking a trip", () => {
     const view = await openTrips(short(15));
     await tap(view, CHECKED.label);
 
-    await press("Continue");
-    await press("Continue");
+    await press("Replace");
+    await press("Replace");
     await act(async () => finish(MINE.id));
 
     expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(1);
@@ -1315,8 +1315,8 @@ describe("picking a trip", () => {
     const view = await openTrips(short(15));
 
     await tap(view, CHECKED.label);
-    expect(alertSpy.mock.calls[0][1]).toBe("It replaces Hot Pools Weekend and its places.");
-    await press("Continue");
+    expect(alertSpy.mock.calls[0][1]).toBe("This replaces Hot Pools Weekend and its places.");
+    await press("Replace");
 
     await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(MINE.id)));
     expect(mockTrips.saveItinerary).toHaveBeenCalledWith(expect.objectContaining({ id: MINE.id }));
@@ -1360,7 +1360,7 @@ describe("picking a trip", () => {
 
     await tap(view, CHECKED.label);
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     expect(view.getByText(CARDS_TITLE)).toBeTruthy();
     expect(within(cardOf(view, CHECKED.label)).queryByTestId("trip-saving")).toBeNull();
@@ -1379,7 +1379,7 @@ describe("picking a trip", () => {
 
     await tap(view, CHECKED.label);
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Those dates overlap an existing trip. Pick a different range."));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Those dates overlap another trip. Pick different dates."));
     expect(view.getByText(CARDS_TITLE)).toBeTruthy();
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
   });
@@ -1404,7 +1404,7 @@ describe("picking a trip", () => {
     expect(view.getByText("Sign in and we’ll build your trip")).toBeTruthy();
     // the email form open with no tap: their email and the line why (pagewire.test.js:4995, "an error to show")
     expect(view.getByRole("button", { name: "Continue with email" }).props.accessibilityState).toMatchObject({ expanded: true });
-    expect(view.getByText("Sign-in form: login, kia@ora.nz, Please sign in again to save your trip.")).toBeTruthy();
+    expect(view.getByText("Sign-in form: login, kia@ora.nz, Sign in again to save your trip.")).toBeTruthy();
     // and the answers are still on the phone, on the account step, for after
     await waitFor(async () => expect(await saved()).toEqual(onAccount(short(15))));
   });
@@ -1441,8 +1441,8 @@ describe("picking a trip", () => {
       const view = await openTrips(short(15));
       await tap(view, CHECKED.label);
 
-      expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Coast Trip and its places.", expect.any(Array));
-      await press("Continue");
+      expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Coast Trip and its places.", expect.any(Array));
+      await press("Replace");
 
       await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(OLDER.id)));
       expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: OLDER.id });
@@ -1453,7 +1453,7 @@ describe("picking a trip", () => {
       const view = await openTrips(short(15));
       await tap(view, CHECKED.label);
 
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Coast Trip and its places.", expect.any(Array)));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Coast Trip and its places.", expect.any(Array)));
     });
   });
 
@@ -1504,9 +1504,9 @@ describe("picking a trip", () => {
 
       await tap(view, CHECKED.label);
 
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Hot Pools Weekend and its places.", expect.any(Array)));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Hot Pools Weekend and its places.", expect.any(Array)));
       expect(within(cardOf(view, CHECKED.label)).queryByTestId("trip-saving")).toBeNull();
-      await press("Continue");
+      await press("Replace");
       await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(MINE.id)));
     });
 
@@ -1516,7 +1516,7 @@ describe("picking a trip", () => {
 
       await tap(view, CHECKED.label);
 
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       expect(within(cardOf(view, CHECKED.label)).queryByTestId("trip-saving")).toBeNull();
     });
@@ -1625,11 +1625,11 @@ describe("picking a trip", () => {
       mockTrips.saveItinerary = jest.fn(() => Promise.resolve(MINE.id));
       const view = await openTrips(short(15));
 
-      expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Hot Pools Weekend and its places.", expect.any(Array));
+      expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Hot Pools Weekend and its places.", expect.any(Array));
       expect(view.getByText(WAITING)).toBeTruthy();
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       noCards(view);
-      await press("Continue");
+      await press("Replace");
 
       await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(MINE.id)));
       expect(mockTrips.saveItinerary.mock.calls[0][0]).toMatchObject({ id: MINE.id, title: CHECKED.label });
@@ -1682,7 +1682,7 @@ describe("picking a trip", () => {
       mockListTrips.mockResolvedValue([MINE]);
       const view = await openTrips(short(15));
 
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Hot Pools Weekend and its places.", expect.any(Array)));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Hot Pools Weekend and its places.", expect.any(Array)));
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       noCards(view);
     });
@@ -1752,7 +1752,7 @@ describe("picking a trip", () => {
       await waitFor(() => expect(mockClearLocalUserData).toHaveBeenCalledWith("uid-1"));
       mockSession.status = "guest";
       await view.rerender(<BuildTripScreen />);
-      expect(view.getByText("Sign-in form: login, kia@ora.nz, Please sign in again to save your trip.")).toBeTruthy();
+      expect(view.getByText("Sign-in form: login, kia@ora.nz, Sign in again to save your trip.")).toBeTruthy();
       await waitFor(async () => expect(await saved()).toEqual(onAccount(short(15))));
 
       mockSession.status = "authed";
@@ -1762,14 +1762,14 @@ describe("picking a trip", () => {
       noCards(view);
     });
 
-    // Not saved: the waiting screen's own failed look, in the app's words, with Try Again and Start again.
+    // Not saved: the waiting screen's own failed look, in the app's words, with Try Again and Start Again.
     it("says on the waiting screen when it can't be saved, and Try Again saves it again", async () => {
       mockTrips.saveItinerary = jest.fn().mockRejectedValueOnce(new Error("no signal")).mockResolvedValueOnce("trip-new");
       const view = await openTrips(short(15));
 
-      await waitFor(() => expect(view.getByText("Couldn't save the trip. Try again.")).toBeTruthy());
+      await waitFor(() => expect(view.getByText("Couldn’t save the trip. Try again.")).toBeTruthy());
       expect(view.getByText("Something went wrong")).toBeTruthy();
-      expect(view.getByText("Start again")).toBeTruthy();
+      expect(view.getByText("Start Again")).toBeTruthy();
       expect(view.queryByLabelText("Back")).toBeNull();
       expect(alertSpy).not.toHaveBeenCalled();
       noCards(view);
@@ -1782,33 +1782,33 @@ describe("picking a trip", () => {
       noCards(view);
     });
 
-    it("says so when the dates run into another trip of theirs, and Start again begins afresh", async () => {
+    it("says so when the dates run into another trip of theirs, and Start Again begins afresh", async () => {
       mockTrips.saveItinerary = jest.fn().mockRejectedValue(new ApiError(409, "date_overlap"));
       const view = await openTrips(short(15));
 
-      await waitFor(() => expect(view.getByText("Those dates overlap an existing trip. Pick a different range.")).toBeTruthy());
+      await waitFor(() => expect(view.getByText("Those dates overlap another trip. Pick different dates.")).toBeTruthy());
       // the same answers would only run into the same dates: nothing to try again
       expect(view.queryByText("Try Again")).toBeNull();
-      await tap(view, "Start again");
+      await tap(view, "Start Again");
 
       expect(view.getByText("Where do you start?")).toBeTruthy();
       noCards(view);
     });
 
-    // 5: Start again from the save's error leaves nothing of it: the same answers again are saved by themselves.
+    // 5: Start Again from the save's error leaves nothing of it: the same answers again are saved by themselves.
     it("starts afresh from the save's error, and the same answers are saved again by themselves", async () => {
       mockTrips.saveItinerary = jest.fn().mockRejectedValueOnce(new Error("no signal")).mockResolvedValueOnce("trip-new");
       const view = await openTrips(short(15));
-      await waitFor(() => expect(view.getByText("Couldn't save the trip. Try again.")).toBeTruthy());
+      await waitFor(() => expect(view.getByText("Couldn’t save the trip. Try again.")).toBeTruthy());
 
-      await tap(view, "Start again");
+      await tap(view, "Start Again");
       expect(view.getByText("Where do you start?")).toBeTruthy();
       await tap(view, "Queenstown", "A long weekend", "Next", "Finish back in Queenstown", NEXT1, "Summer", MONTH, UNSURE);
       await tap(view, "Some walking", "Some", "Couple", "30–44", "Nature", "Next", NEXT2);
       await swipeAll(view);
       await tap(view, "Yes");
 
-      expect(view.queryByText("Couldn't save the trip. Try again.")).toBeNull();
+      expect(view.queryByText("Couldn’t save the trip. Try again.")).toBeNull();
       await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen("trip-new")));
       expect(mockTrips.saveItinerary).toHaveBeenCalledTimes(2);
     });
@@ -1911,7 +1911,7 @@ describe("picking a trip", () => {
   it("starts the quiz again from the foot of the cards, with nothing kept", async () => {
     const view = await openTrips(short(15));
 
-    await tap(view, "Start again");
+    await tap(view, "Start Again");
 
     expect(view.getByText("Where do you start?")).toBeTruthy();
     expect(view.queryByLabelText("Back")).toBeNull();
@@ -1939,11 +1939,11 @@ describe("a quiz left on the trips", () => {
 
     expect(view.queryByText(CARDS_TITLE)).toBeNull();
     expect(view.getByText(BUILT.label)).toBeTruthy();
-    expect(view.getByText("Unlock this trip")).toBeTruthy();
+    expect(view.getByText("Unlock This Trip")).toBeTruthy();
     expect(view.getByText("Save it to Trips and change anything.")).toBeTruthy();
     // the trip alone's price, on the paywall's button
-    await fireEvent.press(view.getByText("Unlock this trip"));
-    expect(within(view.getByTestId("paywall")).getAllByText("Unlock for $15.00").length).toBeGreaterThan(0);
+    await fireEvent.press(view.getByText("Unlock This Trip"));
+    expect(within(view.getByTestId("paywall")).getAllByText("Unlock This Trip · $15.00").length).toBeGreaterThan(0);
   });
 });
 
@@ -2005,8 +2005,8 @@ describe("once its trip is saved", () => {
     expect(await saved()).toEqual(short(15));
 
     await tap(view, CHECKED.label);
-    await press("Continue");
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+    await press("Replace");
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
     expect(await saved()).toEqual(short(15));
     alertSpy.mockRestore();
   });
@@ -2090,12 +2090,12 @@ describe("analytics", () => {
     expect(mockLog).not.toHaveBeenCalled();
   });
 
-  // One quiz_start a visit, as the website sends it (quiz.js 395–396; its Start again, 921, doesn't send another).
-  it("doesn't start again after Start again: one a visit", async () => {
+  // One quiz_start a visit, as the website sends it (quiz.js 395–396; its Start Again, 921, doesn't send another).
+  it("doesn't start again after Start Again: one a visit", async () => {
     mockParams = { from: "trips" };
     const view = await openTrips(short(15));
 
-    await tap(view, "Start again", "Christchurch");
+    await tap(view, "Start Again", "Christchurch");
 
     expect(mockLog).not.toHaveBeenCalled();
   });
@@ -2153,7 +2153,7 @@ describe("analytics", () => {
       const view = await openTrips(short(15));
       await tap(view, CHECKED.label);
 
-      await press("Continue");
+      await press("Replace");
 
       await waitFor(() => expect(logged("trip_saved")).toEqual([{ trip: CHECKED.key, replaced: "true", ...MEASURE }]));
     });
@@ -2175,8 +2175,8 @@ describe("analytics", () => {
       await press("Cancel");
 
       await tap(view, CHECKED.label);
-      await press("Continue");
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+      await press("Replace");
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
 
       expect(mockLog).not.toHaveBeenCalled();
     });
@@ -2207,19 +2207,19 @@ describe("a trip that is paid for (1.7)", () => {
   };
   // The taste's fixed foot: its button, and the line over it.
   const foot = (view: any) => within(view.getByTestId("taste-foot"));
-  // The paywall's button (Task 11, the website's paywall round 4): Unlock for the App Store's price; the paywall's title
+  // The paywall's button (Task 11, the website's paywall round 4): Unlock This Trip · the App Store's price; the paywall's title
   // and the button of a paid trip not yet used, the website's sentence case.
-  const BUNDLE = "Unlock for $25.00";
-  const ALONE = "Unlock for $15.00";
-  const NO_CHARGE = "Unlock this trip";
+  const BUNDLE = "Unlock This Trip · $25.00";
+  const ALONE = "Unlock This Trip · $15.00";
+  const NO_CHARGE = "Unlock This Trip";
   // The trip page's bar (Task 10): its button, with no price (the paywall's button has it), and the line under it by offer.
-  const UNLOCK = "Unlock this trip";
-  const MORE_LINE = "Save it, change anything, get every place in the guide.";
+  const UNLOCK = "Unlock This Trip";
+  const MORE_LINE = "Save it, change anything and get every place in the guide.";
   const ALONE_LINE = "Save it to Trips and change anything.";
-  const PAID_LINE = "Save it at no charge: you’ve paid for a trip.";
-  const FINISHING = "Finishing your purchase — this can take a moment.";
-  const WENT = "Your purchase went through. It shows here as soon as we can check your purchases.";
-  const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
+  const PAID_LINE = "Save it at no charge. You’ve already paid for a trip.";
+  const FINISHING = "Finishing your purchase. This can take a moment.";
+  const WENT = "Your purchase went through. It will show here once we can check it.";
+  const PAID_UNUSED = "You’ve paid for a trip that isn’t saved yet. Unlock this one at no charge.";
   // The two cards for a long weekend from Queenstown, and one tapped: its taste.
   const tasteOf = async (label = BUILT.label) => {
     const view = await openTrips(short(15));
@@ -2249,7 +2249,7 @@ describe("a trip that is paid for (1.7)", () => {
   const first = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
   const opened = (id = "trip-new") => waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith(tripScreen(id)));
 
-  it("a built trip without premium shows the taste, its paywall with Unlock for the bundle's price; nothing is saved", async () => {
+  it("a built trip without premium shows the taste, its paywall with Unlock This Trip · the bundle's price; nothing is saved", async () => {
     mockGate.premium = false;
     const view = await tasteOf();
 
@@ -2289,15 +2289,15 @@ describe("a trip that is paid for (1.7)", () => {
   // words): the line under the trip is the same for every offer, and each offer's own note leads into its list (the
   // plan's call 10 words it replaced); a paid trip not yet used keeps its line.
   it.each([
-    ["a built trip, without premium: the bundle", { premium: false, paidTrips: 0 }, BUILT.label, BUNDLE, "You also get all of this:"],
+    ["a built trip, without premium: the bundle", { premium: false, paidTrips: 0 }, BUILT.label, BUNDLE, "You also get:"],
     [
       "a built trip, with premium: the trip alone",
       { premium: true, paidTrips: 0 },
       BUILT.label,
       ALONE,
-      "Your account has Premium already, so you pay for this trip only.",
+      "You already have Premium so you only pay for this trip.",
     ],
-    ["a hand-checked trip, without premium: premium", { premium: false, paidTrips: 0 }, CHECKED.label, "Unlock for $20.00", "You also get all of this:"],
+    ["a hand-checked trip, without premium: premium", { premium: false, paidTrips: 0 }, CHECKED.label, "Unlock This Trip · $20.00", "You also get:"],
     ["a built trip with a paid trip not yet used", { premium: false, paidTrips: 1 }, BUILT.label, NO_CHARGE, PAID_UNUSED],
   ])("words the paywall for %s", async (_name, owned, label, button, body) => {
     Object.assign(mockGate, owned);
@@ -2309,7 +2309,7 @@ describe("a trip that is paid for (1.7)", () => {
     expect(sheet(view).getByText(body)).toBeTruthy();
     expect(sheetButton(view, button)).toBeTruthy();
     // what paying does, under the trip, wherever something is sold
-    expect(sheet(view).queryByText("Pay once and your trip is saved to Trips, ready to change.") !== null).toBe(button !== NO_CHARGE);
+    expect(sheet(view).queryByText("Pay once. Your trip is saved to Trips and yours to change.") !== null).toBe(button !== NO_CHARGE);
   });
 
   // Task 11: the paywall's page is for the trip the unlock is for: its card (its photos, its name a step quieter than the
@@ -2345,12 +2345,12 @@ describe("a trip that is paid for (1.7)", () => {
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
-  it("shows on the paywall the trip on screen, after Not now and another pick, never the one before", async () => {
+  it("shows on the paywall the trip on screen, after Not Now and another pick, never the one before", async () => {
     mockGate.premium = false;
     const view = await tasteOf();
     await fireEvent.press(foot(view).getByText(UNLOCK));
     expect(within(sheet(view).getByTestId("paywall-trip")).getByText(BUILT.label)).toBeTruthy();
-    await fireEvent.press(sheet(view).getByRole("button", { name: "Not now" }));
+    await fireEvent.press(sheet(view).getByRole("button", { name: "Not Now" }));
     noSheet(view);
 
     await fireEvent.press(view.getByLabelText("Back"));
@@ -2370,14 +2370,14 @@ describe("a trip that is paid for (1.7)", () => {
     mockGate.premium = false;
     const view = await tasteOf(CHECKED.label);
     await fireEvent.press(foot(view).getByText(UNLOCK));
-    expect(sheet(view).getByText("Pay once and your trip is saved to Trips, ready to change.")).toBeTruthy();
+    expect(sheet(view).getByText("Pay once. Your trip is saved to Trips and yours to change.")).toBeTruthy();
 
     mockGate.premium = true;
     await redraw(view);
 
     expect(sheet(view).queryByTestId("paywall-bar")).toBeNull();
     expect(sheet(view).queryByText(/Pay once/)).toBeNull();
-    expect(sheet(view).getByText("Included with your Premium, yours to change.")).toBeTruthy();
+    expect(sheet(view).getByText("Included with your Premium and yours to change.")).toBeTruthy();
     expect(sheetButton(view, NO_CHARGE)).toBeTruthy();
     expect(mockBuy).not.toHaveBeenCalled();
   });
@@ -2419,7 +2419,7 @@ describe("a trip that is paid for (1.7)", () => {
     expect(foot(view).getByText(UNLOCK)).toBeTruthy();
     expect(foot(view).getByText(MORE_LINE)).toBeTruthy();
 
-    await unlock(view, "Unlock for $20.00");
+    await unlock(view, "Unlock This Trip · $20.00");
     expect(mockBuy.mock.calls).toEqual([[PREMIUM_PRODUCT_ID]]);
     mockPurchase.lastGrant = { productId: PREMIUM_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
     await redraw(view);
@@ -2500,9 +2500,9 @@ describe("a trip that is paid for (1.7)", () => {
 
     await unlock(view, BUNDLE);
 
-    expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "It replaces Hot Pools Weekend and its places.", [
+    expect(alertSpy).toHaveBeenCalledWith("Start a New Trip?", "This replaces Hot Pools Weekend and its places.", [
       expect.objectContaining({ text: "Cancel", style: "cancel" }),
-      expect.objectContaining({ text: "Continue" }),
+      expect.objectContaining({ text: "Replace" }),
     ]);
     expect(mockBuy).not.toHaveBeenCalled();
     await press("Cancel");
@@ -2511,7 +2511,7 @@ describe("a trip that is paid for (1.7)", () => {
 
     await fireEvent.press(sheetButton(view, BUNDLE));
     expect(mockBuy).not.toHaveBeenCalled();
-    await press("Continue");
+    await press("Replace");
     expect(mockBuy.mock.calls).toEqual([[TRIP_PREMIUM_PRODUCT_ID]]);
     expect(alertSpy.mock.invocationCallOrder[1]).toBeLessThan(first(mockBuy));
     await granted(view, TRIP_PREMIUM_PRODUCT_ID);
@@ -2528,7 +2528,7 @@ describe("a trip that is paid for (1.7)", () => {
     mockTrips.saveItinerary = jest.fn(() => Promise.resolve(MINE.id));
     const view = await tasteOf();
     await unlock(view, NO_CHARGE);
-    await press("Continue");
+    await press("Replace");
     await opened(MINE.id);
     await view.unmount();
     jest.useRealTimers();
@@ -2538,7 +2538,7 @@ describe("a trip that is paid for (1.7)", () => {
     const again = await open(CARDS_TITLE);
     await tap(again, BUILT.label);
     await unlock(again, NO_CHARGE);
-    await press("Continue");
+    await press("Replace");
     await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(2));
 
     expect(mockTrips.saveItinerary.mock.calls.map((c: any) => c[0].id)).toEqual([MINE.id, MINE.id]);
@@ -2555,7 +2555,7 @@ describe("a trip that is paid for (1.7)", () => {
 
     await answered(view);
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
     expect(mockSpend).not.toHaveBeenCalled();
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     // the same trip, its paid trip still on the account
@@ -2571,17 +2571,17 @@ describe("a trip that is paid for (1.7)", () => {
     expect(mockSpend).toHaveBeenCalledTimes(1);
   });
 
-  it("purchases can't be checked: Can't check your purchases with Try Again; no purchase starts", async () => {
+  it("purchases can't be checked: Can’t check your purchases with Try Again; no purchase starts", async () => {
     Object.assign(mockGate, { premium: false, unknown: true });
     const view = await tasteOf();
 
-    expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy();
+    expect(foot(view).getByText("Can’t check your purchases right now")).toBeTruthy();
     expect(view.queryByText(/\$/)).toBeNull();
-    await fireEvent.press(foot(view).getByText("Try again"));
+    await fireEvent.press(foot(view).getByText("Try Again"));
     expect(mockRecheck).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(view.getByText("Day 1"));
-    expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+    expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
     await fireEvent.press(sheet(view).getByText("Try Again"));
     expect(mockRecheck).toHaveBeenCalledTimes(2);
     expect(mockBuy).not.toHaveBeenCalled();
@@ -2656,7 +2656,7 @@ describe("a trip that is paid for (1.7)", () => {
     await redraw(view);
     expect(foot(view).getByText(WENT)).toBeTruthy();
     expect(view.queryByText(/\$/)).toBeNull();
-    await fireEvent.press(foot(view).getByText("Try again"));
+    await fireEvent.press(foot(view).getByText("Try Again"));
     expect(mockRecheck).toHaveBeenCalled();
     expect(mockBuy).toHaveBeenCalledTimes(1);
     expect(await saved()).toEqual(picked(short(15), BUILT.key));
@@ -2720,7 +2720,7 @@ describe("a trip that is paid for (1.7)", () => {
   // the account owns back to loading, not unknown; the one trip's taste and its can't-check card stay up through it,
   // the waiting screen never drawn between, and nothing can be bought while it checks.
   describe("Try again with no answer saved", () => {
-    const CANT_CHECK = "Can't check your purchases right now";
+    const CANT_CHECK = "Can’t check your purchases right now";
     let waits: jest.SpyInstance;
     beforeEach(() => {
       Object.assign(mockGate, { premium: false, unknown: true });
@@ -2737,7 +2737,7 @@ describe("a trip that is paid for (1.7)", () => {
     it("keeps the one trip's taste and its open card through the card's Try Again; fails again as before", async () => {
       const view = await openTrips(after(15));
       await fireEvent.press(view.getByText("Day 1"));
-      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
       watchWaiting();
 
       await fireEvent.press(sheet(view).getByText("Try Again"));
@@ -2745,7 +2745,7 @@ describe("a trip that is paid for (1.7)", () => {
       await reloading(view);
 
       expect(view.getByText(WEEK.label)).toBeTruthy();
-      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
       expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
       expect(view.queryByText(WAITING)).toBeNull();
       // the card's Try Again only checks again
@@ -2755,7 +2755,7 @@ describe("a trip that is paid for (1.7)", () => {
       // it fails again
       Object.assign(mockGate, { loading: false, unknown: true });
       await redraw(view);
-      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
       expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
       expect(waits).not.toHaveBeenCalled();
       expect(mockBuy).not.toHaveBeenCalled();
@@ -2767,7 +2767,7 @@ describe("a trip that is paid for (1.7)", () => {
       expect(foot(view).getByText(CANT_CHECK)).toBeTruthy();
       watchWaiting();
 
-      await fireEvent.press(foot(view).getByText("Try again"));
+      await fireEvent.press(foot(view).getByText("Try Again"));
       expect(mockRecheck).toHaveBeenCalledTimes(1);
       await reloading(view);
 
@@ -2795,7 +2795,7 @@ describe("a trip that is paid for (1.7)", () => {
       expect(view.getByText(CHECKED.label)).toBeTruthy();
       watchWaiting();
 
-      await fireEvent.press(foot(view).getByText("Try again"));
+      await fireEvent.press(foot(view).getByText("Try Again"));
       await reloading(view);
       expect(view.getByText(CHECKED.label)).toBeTruthy();
       expect(waits).not.toHaveBeenCalled();
@@ -2940,7 +2940,7 @@ describe("a trip that is paid for (1.7)", () => {
       const asked = mockRecheck.mock.calls.length;
       await act(async () => void jest.advanceTimersByTime(20000));
       expect(mockRecheck).toHaveBeenCalledTimes(asked);
-      await fireEvent.press(foot(view).getByText("Try again"));
+      await fireEvent.press(foot(view).getByText("Try Again"));
       expect(mockRecheck).toHaveBeenCalledTimes(asked + 1);
       expect(mockBuy).toHaveBeenCalledTimes(1);
 
@@ -3092,7 +3092,7 @@ describe("a trip that is paid for (1.7)", () => {
       await redraw(view);
       Object.assign(mockGate, { loading: false, paidTrips: 1 });
       await redraw(view);
-      await press("Continue");
+      await press("Replace");
 
       await opened(MINE.id);
       expect(mockBuy).not.toHaveBeenCalled();
@@ -3114,7 +3114,7 @@ describe("a trip that is paid for (1.7)", () => {
 
       change();
       await redraw(view);
-      await press("Continue");
+      await press("Replace");
 
       expect(mockBuy).not.toHaveBeenCalled();
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
@@ -3184,7 +3184,7 @@ describe("a trip that is paid for (1.7)", () => {
       expect(alertSpy).toHaveBeenCalledTimes(2);
 
       await act(async () => {
-        for (const call of alertSpy.mock.calls) call[2].find((b: any) => b.text === "Continue").onPress();
+        for (const call of alertSpy.mock.calls) call[2].find((b: any) => b.text === "Replace").onPress();
       });
 
       expect(mockBuy).toHaveBeenCalledTimes(1);
@@ -3291,7 +3291,7 @@ describe("a trip that is paid for (1.7)", () => {
       mockTrips.saveItinerary = jest.fn(() => Promise.resolve(MINE.id));
       const view = await tasteOf();
       await unlock(view, BUNDLE);
-      await press("Continue");
+      await press("Replace");
       expect(mockBuy).toHaveBeenCalledTimes(1);
 
       mockPurchase.purchasingProductId = null;
@@ -3314,7 +3314,7 @@ describe("a trip that is paid for (1.7)", () => {
       Object.assign(mockGate, { premium: false, unknown: true });
       const view = await tasteOf(CHECKED.label);
       await fireEvent.press(view.getByText("Day 1"));
-      expect(sheet(view).getByText("Can't check your purchases")).toBeTruthy();
+      expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
 
       // Try Again: the check works, and the account has premium
       Object.assign(mockGate, { premium: true, unknown: false });
@@ -3431,7 +3431,7 @@ describe("a trip that is paid for (1.7)", () => {
 
       await unlock(view, NO_CHARGE);
 
-      await waitFor(() => expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy());
+      await waitFor(() => expect(foot(view).getByText("Can’t check your purchases right now")).toBeTruthy());
       // the sheet shut, so the line isn't under it (N2); sent once (F5(b) withdrawn)
       noSheet(view);
       expect(mockSpend.mock.calls).toEqual([["spend-kept"]]);
@@ -3439,12 +3439,12 @@ describe("a trip that is paid for (1.7)", () => {
       expect(await owedSpends("uid-1")).toEqual(["spend-kept"]);
 
       mockSpend.mockImplementation(() => Promise.resolve({ spent: true, paidTrips: 1 }));
-      await fireEvent.press(foot(view).getByText("Try again"));
+      await fireEvent.press(foot(view).getByText("Try Again"));
 
       await waitFor(async () => expect(await owedSpends("uid-1")).toEqual([]));
       await act(async () => {});
       expect(cachedTrips()).toBe(1);
-      expect(foot(view).queryByText("Can't check your purchases right now")).toBeNull();
+      expect(foot(view).queryByText("Can’t check your purchases right now")).toBeNull();
       expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
       // the paid trip left unlocks this one, with a new tap and a new id
       const fresh = await unlock(view, NO_CHARGE);
@@ -3524,7 +3524,7 @@ describe("a trip that is paid for (1.7)", () => {
 
         await unlock(view, NO_CHARGE);
 
-        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn't save the trip. Try again."));
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Couldn’t save the trip. Try again."));
         expect(mockSpend).not.toHaveBeenCalled();
         expect(await owedSpends("uid-1")).toEqual([]);
       });
@@ -3603,7 +3603,7 @@ describe("a trip that is paid for (1.7)", () => {
         await act(async () => spend.reject(new ApiError(0, "network_error")));
         await redraw(view);
 
-        expect(view.queryByText("Can't check your purchases right now")).toBeNull();
+        expect(view.queryByText("Can’t check your purchases right now")).toBeNull();
         expect(foot(view).getByText(UNLOCK)).toBeTruthy();
         expect(foot(view).getByText(PAID_LINE)).toBeTruthy();
       });
@@ -3614,10 +3614,10 @@ describe("a trip that is paid for (1.7)", () => {
         mockSpend.mockImplementation(() => Promise.reject(new ApiError(0, "network_error")));
         const view = await tasteOf();
         await unlock(view, NO_CHARGE);
-        await waitFor(() => expect(foot(view).getByText("Can't check your purchases right now")).toBeTruthy());
+        await waitFor(() => expect(foot(view).getByText("Can’t check your purchases right now")).toBeTruthy());
         const spend = held<unknown>();
         mockSpend.mockImplementation(() => spend.promise);
-        await fireEvent.press(foot(view).getByText("Try again"));
+        await fireEvent.press(foot(view).getByText("Try Again"));
         await waitFor(() => expect(mockSpend).toHaveBeenCalledTimes(2));
 
         signedInAs("uid-2");
@@ -3625,7 +3625,7 @@ describe("a trip that is paid for (1.7)", () => {
         await act(async () => spend.reject(new ApiError(0, "network_error")));
         await redraw(view);
 
-        expect(view.queryByText("Can't check your purchases right now")).toBeNull();
+        expect(view.queryByText("Can’t check your purchases right now")).toBeNull();
       });
 
       // N7(a): a tick that asks for nothing still counts: the limit comes when something is fetching at every tick.
@@ -3678,12 +3678,12 @@ describe("a trip that is paid for (1.7)", () => {
     });
   });
 
-  // The trip page's Start again (Task 10, the website's), under the trip: never while it's being unlocked or saved.
-  describe("Start again", () => {
+  // The trip page's Start Again (Task 10, the website's), under the trip: never while it's being unlocked or saved.
+  describe("Start Again", () => {
     it("starts the quiz again from its first question, buying and saving nothing", async () => {
       const view = await tasteOf();
 
-      await fireEvent.press(view.getByText("Start again"));
+      await fireEvent.press(view.getByText("Start Again"));
 
       expect(view.getByText("Where do you start?")).toBeTruthy();
       expect(mockBuy).not.toHaveBeenCalled();
@@ -3692,20 +3692,20 @@ describe("a trip that is paid for (1.7)", () => {
 
     it("isn't there while a purchase is under way", async () => {
       const view = await tasteOf();
-      expect(view.getByText("Start again")).toBeTruthy();
+      expect(view.getByText("Start Again")).toBeTruthy();
 
       await unlock(view, ALONE);
 
-      expect(view.queryByText("Start again")).toBeNull();
+      expect(view.queryByText("Start Again")).toBeNull();
     });
 
-    // A purchase waited on that this visit didn't start (Ask to Buy, then the app opened again): the banner, no Start again.
+    // A purchase waited on that this visit didn't start (Ask to Buy, then the app opened again): the banner, no Start Again.
     it("isn't there beside a purchase waited on from before", async () => {
       mockPurchase.pendingProductId = TRIP_PRODUCT_ID;
       const view = await tasteOf();
 
       expect(foot(view).getByText(FINISHING)).toBeTruthy();
-      expect(view.queryByText("Start again")).toBeNull();
+      expect(view.queryByText("Start Again")).toBeNull();
     });
   });
 });

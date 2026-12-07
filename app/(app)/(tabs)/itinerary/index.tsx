@@ -76,7 +76,7 @@ function GuestTrips() {
           <Lock size={15} color={tokens.colors.text} strokeWidth={2.25} />
           <AppText style={styles.signInTitle}>Sign In to Plan a Trip</AppText>
         </View>
-        <AppText style={styles.signInHint}>Make this trip yours, or build your own. We work out the drives.</AppText>
+        <AppText style={styles.signInHint}>Make this trip yours or build your own. We work out the drives.</AppText>
       </View>
       <View style={styles.signInButtons}>
         <AppButton style={styles.signInButton} shape={{ height: 46 }} onPress={buildTrip}>
@@ -139,7 +139,7 @@ export default function ItineraryListPage() {
   if (session.status === "loading" || loading || (entitlementsLoading && itineraries.length !== 1 && !isCreating)) {
     return (
       <Screen>
-        <LoadingState label="Loading your trips..." />
+        <LoadingState label="Loading your trips…" />
       </Screen>
     );
   }
@@ -177,7 +177,7 @@ export default function ItineraryListPage() {
         <components.EmptyItineraryState
           onCreateNew={buildTrip}
           onBrowse={() => setIsCreating(true)}
-          description="Answer a few questions and we'll plan your days. Or create a trip and add places yourself."
+          description="Answer a few questions and we’ll plan your days. Or create your own trip with Premium."
           createLabel="Build My Trip"
           browseLabel="Create a Trip"
           // The design sweep's look: flat on the white page, the orange main button and

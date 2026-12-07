@@ -68,7 +68,7 @@ function isoDate(d: Date): string {
 const DEVICE_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // Editing without premium: the banner over the form, and the save's line if the days changed before the lock came on.
-const LOCKED_DAYS = "Premium — unlock to change the number of days";
+const LOCKED_DAYS = "Unlock Premium to change the number of days";
 
 export function CreateItineraryModal({
   visible,
@@ -189,8 +189,8 @@ export function CreateItineraryModal({
       } catch (err) {
         setErrorMsg(
           err instanceof ApiError && err.status === 409
-            ? "Those dates overlap an existing trip. Pick a different range."
-            : "Couldn't save the trip. Try again.",
+            ? "Those dates overlap another trip. Pick different dates."
+            : "Couldn’t save the trip. Try again.",
         );
       }
     };
@@ -224,7 +224,7 @@ export function CreateItineraryModal({
       ? ITINERARY_TEMPLATES.find((t) => t.key === selectedTemplate && (!locked || t.free))
       : undefined;
     if (locked && !template) {
-      setErrorMsg("Premium — unlock to start a blank trip.");
+      setErrorMsg("Unlock Premium to start a blank trip");
       return;
     }
     const dayCount = template ? template.days.length : numDays;
@@ -273,7 +273,7 @@ export function CreateItineraryModal({
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setErrorMsg("Those dates overlap an existing trip. Pick a different range.");
+        setErrorMsg("Those dates overlap another trip. Pick different dates.");
       } else {
         setErrorMsg("Failed to create trip. Try again.");
       }
@@ -336,13 +336,13 @@ export function CreateItineraryModal({
                   <TouchableOpacity style={styles.lockBanner} onPress={recheck} accessibilityRole="button">
                     <Lock size={14} color={tokens.colors.textMuted} />
                     <AppText style={styles.lockBannerText}>{PURCHASE_CHECK_MESSAGE_SHORT}</AppText>
-                    <AppText style={styles.lockBannerText}>Retry</AppText>
+                    <AppText style={styles.lockBannerText}>Try Again</AppText>
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.lockBanner}>
                     <Lock size={14} color={tokens.colors.textMuted} />
                     <AppText style={styles.lockBannerText}>
-                      {trip ? LOCKED_DAYS : "Premium — unlock to customize your trip"}
+                      {trip ? LOCKED_DAYS : "Unlock Premium to customise your trip"}
                     </AppText>
                   </View>
                 ))}
@@ -614,7 +614,7 @@ export function CreateItineraryModal({
           visible={paywall && (!gateLoading || cantCheck) && !premium}
           from="new_trip"
           onClose={() => setPaywall(false)}
-          title="That trip is a Premium feature"
+          title="This is a Premium trip"
           message="Unlock Premium to use every suggested trip and plan your own."
           unverified={cantCheck}
           onRetry={recheck}

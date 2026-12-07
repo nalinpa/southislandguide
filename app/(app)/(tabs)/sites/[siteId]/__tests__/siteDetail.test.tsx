@@ -468,24 +468,24 @@ describe("without premium", () => {
     mockGate.premium = false;
   });
 
-  it("a locked place shows the unlock card; unknown shows Can't check your purchases with Try Again", async () => {
+  it("a locked place shows the unlock card; unknown shows Can’t check your purchases with Try Again", async () => {
     mockBag.site = teaser();
     await openDetail();
     expect(screen.getAllByText("Riccarton Bush").length).toBeGreaterThan(0);
     expect(screen.getByText("Unlock This Place")).toBeTruthy();
     expect(screen.queryByText("+ Add to Trip")).toBeNull();
     // A-5: the card's Unlock opens the page; only the page's own button buys, and the page stays up to report it.
-    await fireEvent.press(screen.getByText("Unlock"));
+    await fireEvent.press(screen.getByText("Unlock Premium"));
     expect(mockBuy).not.toHaveBeenCalled();
-    await fireEvent.press(within(screen.getByTestId("paywall-bar")).getByText("Unlock"));
+    await fireEvent.press(within(screen.getByTestId("paywall-bar")).getByText("Unlock Premium"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
     expect(screen.getByTestId("paywall-page")).toBeTruthy();
 
     // Can't tell what they own: never offer a purchase; ask to look again.
     mockGate.unknown = true;
     await openDetail();
-    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
-    expect(screen.queryByText("Unlock")).toBeNull();
+    expect(screen.getByText("Can’t check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock Premium")).toBeNull();
     expect(screen.queryByText("Unlock This Place")).toBeNull();
     await fireEvent.press(screen.getByText("Try Again"));
     expect(mockGate.recheck).toHaveBeenCalledTimes(1);
@@ -495,7 +495,7 @@ describe("without premium", () => {
     mockBag.site = teaser();
     mockPurchase.prices = { kiwiguide_premium: "NZ$24.99" };
     await openDetail();
-    expect(screen.getByText("Unlock · NZ$24.99")).toBeTruthy();
+    expect(screen.getByText("Unlock Premium · NZ$24.99")).toBeTruthy();
   });
 
   it("shows the purchase's progress in place of the card", async () => {
@@ -504,7 +504,7 @@ describe("without premium", () => {
     mockPurchase.error = { productId: "kiwiguide_premium", message: "Went wrong" };
     await openDetail();
     expect(screen.queryByText("Unlock This Place")).toBeNull();
-    expect(screen.getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+    expect(screen.getByText("Finishing your purchase. This can take a moment.")).toBeTruthy();
   });
 
   it("waits while purchases load: neither the card nor the page", async () => {
@@ -523,9 +523,9 @@ describe("without premium", () => {
     await fireEvent.press(screen.getByText("+ Add to Trip"));
 
     expect(screen.queryByText("Create Trip Modal")).toBeNull();
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(screen.getByText("Unlock Premium")).toBeTruthy();
     expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "place", product: "kiwiguide_premium" });
-    await fireEvent.press(screen.getByText("Unlock Trip Planning"));
+    await fireEvent.press(screen.getByText("Unlock Premium"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
   });
 
@@ -535,8 +535,8 @@ describe("without premium", () => {
 
     await fireEvent.press(screen.getByText("+ Add to Trip"));
 
-    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
-    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(screen.getByText("Can’t check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock Premium")).toBeNull();
     expect(logEvent).not.toHaveBeenCalledWith("paywall_shown", expect.anything());
   });
 
@@ -549,7 +549,7 @@ describe("without premium", () => {
     await fireEvent.press(screen.getByText("+ Add to Trip"));
 
     expect(alertSpy).toHaveBeenCalledWith("Sign In Required", "Sign in to plan your trip.", expect.any(Array));
-    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(screen.queryByText("Unlock Premium")).toBeNull();
     alertSpy.mockRestore();
   });
 
@@ -559,19 +559,19 @@ describe("without premium", () => {
   it("keeps the same paywall up while what the account owns reloads, its button held, logged once", async () => {
     await openDetail();
     await fireEvent.press(screen.getByText("+ Add to Trip"));
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(screen.getByText("Unlock Premium")).toBeTruthy();
     expect(shownCount()).toBe(1);
 
     await setGate({ loading: true });
     expect(screen.getByText("Loading...")).toBeTruthy();
-    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(screen.queryByText("Unlock Premium")).toBeNull();
     const held = within(screen.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
     expect(held.props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(held);
     expect(mockBuy).not.toHaveBeenCalled();
 
     await setGate({ loading: false });
-    await fireEvent.press(screen.getByText("Unlock Trip Planning"));
+    await fireEvent.press(screen.getByText("Unlock Premium"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
     expect(shownCount()).toBe(1);
   });
@@ -584,10 +584,10 @@ describe("without premium", () => {
 
     await setGate({ loading: true });
     expect(screen.getByText("Loading...")).toBeTruthy();
-    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
+    expect(screen.getByText("Can’t check your purchases")).toBeTruthy();
 
     await setGate({ loading: false, unknown: false });
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(screen.getByText("Unlock Premium")).toBeTruthy();
     expect(shownCount()).toBe(1);
   });
 
@@ -602,12 +602,12 @@ describe("without premium", () => {
 
     await setGate({ loading: true, unknown: false });
     expect(screen.getByText("Loading...")).toBeTruthy();
-    expect(screen.getByText("Can't check your purchases")).toBeTruthy();
-    expect(screen.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(screen.getByText("Can’t check your purchases")).toBeTruthy();
+    expect(screen.queryByText("Unlock Premium")).toBeNull();
     expect(shownCount()).toBe(0);
 
     await setGate({ loading: false });
-    expect(screen.getByText("Unlock Trip Planning")).toBeTruthy();
+    expect(screen.getByText("Unlock Premium")).toBeTruthy();
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
@@ -645,7 +645,7 @@ describe("the locked place's paywall page", () => {
   const bar = () => within(screen.getByTestId("paywall-bar"));
   const openPage = async () => {
     await openDetail();
-    await fireEvent.press(screen.getByText(mockPurchase.prices.kiwiguide_premium ? "Unlock · NZ$24.99" : "Unlock"));
+    await fireEvent.press(screen.getByText(mockPurchase.prices.kiwiguide_premium ? "Unlock Premium · NZ$24.99" : "Unlock Premium"));
   };
   beforeEach(() => {
     mockGate.premium = false;
@@ -658,13 +658,13 @@ describe("the locked place's paywall page", () => {
 
     expect(scroll().getByRole("header", { name: TITLE })).toBeTruthy();
     expect(scroll().getByText(LINE)).toBeTruthy();
-    expect(scroll().getByText("What's included")).toBeTruthy();
+    expect(scroll().getByText("What’s included")).toBeTruthy();
     expect(scroll().getByText("Every place in the guide")).toBeTruthy();
-    for (const words of ["You also get all of this:", "Your trip, day by day", "Questions"]) expect(screen.queryByText(words)).toBeNull();
+    for (const words of ["You also get:", "Your trip, day by day", "Questions"]) expect(screen.queryByText(words)).toBeNull();
     expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "place", product: "kiwiguide_premium" });
     expect(mockBuy).not.toHaveBeenCalled();
 
-    await fireEvent.press(bar().getByText("Unlock · NZ$24.99"));
+    await fireEvent.press(bar().getByText("Unlock Premium · NZ$24.99"));
     expect(mockBuy).toHaveBeenCalledTimes(1);
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
   });
@@ -678,11 +678,11 @@ describe("the locked place's paywall page", () => {
       'paywall > paywall-top > button "Close"',
       `paywall > paywall-scroll > header "${TITLE}"`,
       `paywall > paywall-scroll > line "${LINE}"`,
-      `paywall > paywall-scroll > header "What's included"`,
+      `paywall > paywall-scroll > header "What’s included"`,
       ...items,
-      'paywall > paywall-bar > paywall-column > button "Unlock · NZ$24.99"',
+      'paywall > paywall-bar > paywall-column > button "Unlock Premium · NZ$24.99"',
       'paywall > paywall-bar > paywall-column > line "One payment. No subscription."',
-      'paywall > paywall-bar > paywall-column > button "Not now"',
+      'paywall > paywall-bar > paywall-column > button "Not Now"',
     ]);
     expect(unnamed(screen.getByTestId("paywall") as never)).toEqual([]);
   });
@@ -705,7 +705,7 @@ describe("the locked place's paywall page", () => {
     await openPage();
     expect(scroll().getByText(LINE)).toBeTruthy();
 
-    await fireEvent.press(bar().getByText("Unlock"));
+    await fireEvent.press(bar().getByText("Unlock Premium"));
 
     expect(screen.queryByTestId("paywall-page")).toBeNull();
     expect(mockBuy).toHaveBeenCalledTimes(1);
@@ -728,12 +728,12 @@ describe("the locked place's paywall page", () => {
     await openPage();
     mockPurchase.pendingProductId = "kiwiguide_premium";
     await setGate({});
-    expect(bar().getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+    expect(bar().getByText("Finishing your purchase. This can take a moment.")).toBeTruthy();
 
-    await fireEvent.press(bar().getByText("Not now"));
+    await fireEvent.press(bar().getByText("Not Now"));
 
     expect(screen.queryByTestId("paywall-page")).toBeNull();
-    expect(screen.getByText("Finishing your purchase — this can take a moment.")).toBeTruthy();
+    expect(screen.getByText("Finishing your purchase. This can take a moment.")).toBeTruthy();
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(mockBuy).not.toHaveBeenCalled();
   });

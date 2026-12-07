@@ -778,7 +778,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     return (
       <View style={styles.safeArea}>
         <SafeAreaView style={styles.safeArea}>
-          <LoadingState label="Loading your trip..." />
+          <LoadingState label="Loading your trip…" />
         </SafeAreaView>
         {editor}
         {paywall}
@@ -803,7 +803,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     // a loading state here instead of a blank screen covers that gap.
     return (
       <SafeAreaView style={styles.safeArea}>
-        <LoadingState label="Loading your trip..." />
+        <LoadingState label="Loading your trip…" />
       </SafeAreaView>
     );
   }
@@ -819,7 +819,7 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       </Screen>
     ) : (
       <SafeAreaView style={styles.safeArea}>
-        <LoadingState label="Loading your trip..." />
+        <LoadingState label="Loading your trip…" />
       </SafeAreaView>
     );
   }
@@ -1194,10 +1194,10 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
                 accessibilityRole="button"
                 onPress={() => {
                   setShowTripMenu(false);
-                  Alert.alert("Start a New Trip?", `It replaces ${localTrip.title || "My Trip"} and its places.`, [
+                  Alert.alert("Start a New Trip?", `This replaces ${localTrip.title || "My Trip"} and its places.`, [
                     { text: "Cancel", style: "cancel" },
                     {
-                      text: "Continue",
+                      text: "Replace",
                       onPress: () => {
                         flushSave();
                         setStartingNew(true);

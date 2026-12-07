@@ -35,4 +35,4 @@ export function getSiteAuthErrorMessage(error: unknown): string {
 
 /** The website's words for a sign-up with an email that has an account, whose password isn't the one typed (or that
  *  was made with Google or Apple). */
-export const EMAIL_TAKEN = "That email already has an account. Sign in with its password, or with Google or Apple.";
+export const EMAIL_TAKEN = "That email already has an account. Sign in with your password, Google or Apple.";

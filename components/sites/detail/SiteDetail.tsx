@@ -41,7 +41,7 @@ import { logEvent } from "@/lib/analytics";
 const SCROLLED_BAR_ROW = 60;
 
 // The paywall page's words, by the way in: + Add to Trip without Premium, or the locked place's own card, whose title,
-// line and button ("Unlock", then the price) the page keeps (A-5).
+// line and button ("Unlock Premium", then the price) the page keeps (A-5).
 type PaywallWords = { title: string; message: string; buyLabel?: string };
 const ADD_PAYWALL: PaywallWords = {
   title: "Planning trips is a Premium feature",
@@ -50,7 +50,7 @@ const ADD_PAYWALL: PaywallWords = {
 const PLACE_PAYWALL: PaywallWords = {
   title: "Unlock This Place",
   message: "This is a Premium place. Unlock Premium to see its details and leave a review.",
-  buyLabel: "Unlock",
+  buyLabel: "Unlock Premium",
 };
 
 // The newest review not written by someone this user has blocked. The date is the API's

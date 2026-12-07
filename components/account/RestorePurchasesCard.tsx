@@ -18,11 +18,11 @@ export function RestorePurchasesCard() {
       const result = await restore();
       if (result.mismatch) setMessage(UID_MISMATCH_MESSAGE);
       else if (result.restored > 0) setMessage(`Restored ${result.restored} purchase${result.restored === 1 ? "" : "s"}.`);
-      else if (result.failed > 0) setMessage("Couldn't restore purchases. Please try again.");
+      else if (result.failed > 0) setMessage("Couldn’t restore your purchases. Try again.");
       else setMessage("Nothing to restore.");
     } catch (e) {
       Sentry.captureException(e);
-      setMessage("Couldn't restore purchases. Please try again.");
+      setMessage("Couldn’t restore your purchases. Try again.");
     } finally {
       setRestoring(false);
     }
@@ -31,7 +31,7 @@ export function RestorePurchasesCard() {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionLabel}>Purchases</Text>
-      <Text style={styles.line}>Already bought premium? Restore it here.</Text>
+      <Text style={styles.line}>Already bought Premium? Restore it here.</Text>
       {message && <Text style={styles.line}>{message}</Text>}
       <TouchableOpacity
         style={[styles.button, restoring && styles.buttonDisabled]}

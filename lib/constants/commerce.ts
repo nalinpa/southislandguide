@@ -16,10 +16,10 @@ export const hasPremium = (ids: Set<string>): boolean =>
 // Shown wherever a Buy call-to-action would otherwise sit while entitlements are `unknown`
 // (commerce unreachable, see useEntitlementGate). Offering a purchase there asks someone who
 // may already own it to buy it again. Ask them to retry the check instead.
-export const PURCHASE_CHECK_TITLE = "Can't check your purchases";
+export const PURCHASE_CHECK_TITLE = "Can’t check your purchases";
 export const PURCHASE_CHECK_MESSAGE =
-  "We couldn't reach the store. If you already own Premium, it unlocks as soon as we can check again.";
-export const PURCHASE_CHECK_MESSAGE_SHORT = "Can't check your purchases right now";
+  "We couldn’t check your purchases. If you already have Premium it will unlock as soon as we can check again.";
+export const PURCHASE_CHECK_MESSAGE_SHORT = "Can’t check your purchases right now";
 
 // Where the app asks what an account owns and registers its purchases.
 export const COMMERCE_BASE_URL = "https://commerce.blacksands.app";

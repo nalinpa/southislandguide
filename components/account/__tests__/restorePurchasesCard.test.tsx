@@ -31,7 +31,7 @@ it("says what restoring is for, in premium's name", async () => {
   const view = await render(<RestorePurchasesCard />);
 
   expect(view.getByText("Purchases")).toBeTruthy();
-  expect(view.getByText("Already bought premium? Restore it here.")).toBeTruthy();
+  expect(view.getByText("Already bought Premium? Restore it here.")).toBeTruthy();
   expect(view.queryByText(/full guide/i)).toBeNull();
 });
 
@@ -40,7 +40,7 @@ it.each([
   ["more than one did", outcome({ restored: 2 }), "Restored 2 purchases."],
   ["there was nothing, rather than a failure", outcome({}), "Nothing to restore."],
   ["it's another account's", outcome({ restored: 1, mismatch: true }), "This purchase is linked to another account."],
-  ["it failed", outcome({ failed: 1 }), "Couldn't restore purchases. Please try again."],
+  ["it failed", outcome({ failed: 1 }), "Couldn’t restore your purchases. Try again."],
 ])("says so when %s", async (_label, result, words) => {
   mockRestore.mockResolvedValue(result);
 
@@ -51,7 +51,7 @@ it("says so when the store can't be reached, and reports it", async () => {
   mockRestore.mockRejectedValue(new Error("StoreKit unavailable"));
   const view = await restoring();
 
-  expect(view.getByText("Couldn't restore purchases. Please try again.")).toBeTruthy();
+  expect(view.getByText("Couldn’t restore your purchases. Try again.")).toBeTruthy();
   expect(Sentry.captureException).toHaveBeenCalled();
 });
 

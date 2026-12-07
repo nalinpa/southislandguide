@@ -223,13 +223,13 @@ describe("loading and failure", () => {
   it("waits on the session", async () => {
     mockSession.status = "loading";
     const view = await render(<ItineraryListPage />);
-    expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.getByText("Loading your trips…")).toBeTruthy();
   });
 
   it("waits on the trips", async () => {
     mockTrips.loading = true;
     const view = await render(<ItineraryListPage />);
-    expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.getByText("Loading your trips…")).toBeTruthy();
   });
 
   it.each([
@@ -239,7 +239,7 @@ describe("loading and failure", () => {
     mockGate.loading = true;
     mockTrips.itineraries = itineraries;
     const view = await render(<ItineraryListPage />);
-    expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.getByText("Loading your trips…")).toBeTruthy();
     expect(view.queryByText("Christchurch Trip t1")).toBeNull();
   });
 
@@ -255,7 +255,7 @@ describe("loading and failure", () => {
 
     mockGate.loading = true;
     await view.rerender(<ItineraryListPage />);
-    expect(view.queryByText("Loading your trips...")).toBeNull();
+    expect(view.queryByText("Loading your trips…")).toBeNull();
     expect(view.getByText("Draft: bring cash")).toBeTruthy();
 
     mockGate.loading = false;
@@ -269,14 +269,14 @@ describe("loading and failure", () => {
     mockTrips.itineraries = [makeTrip("t1")];
     mockTrips.loading = true;
     const view = await render(<ItineraryListPage />);
-    expect(view.getByText("Loading your trips...")).toBeTruthy();
+    expect(view.getByText("Loading your trips…")).toBeTruthy();
     expect(view.queryByText("Detail view for t1")).toBeNull();
     await view.unmount();
 
     mockTrips.loading = false;
     mockSession.status = "loading";
     const again = await render(<ItineraryListPage />);
-    expect(again.getByText("Loading your trips...")).toBeTruthy();
+    expect(again.getByText("Loading your trips…")).toBeTruthy();
     expect(again.queryByText("Detail view for t1")).toBeNull();
   });
 
@@ -302,7 +302,7 @@ describe("loading and failure", () => {
       // Try again, with no answer saved: loading, and no premium to go on meanwhile
       Object.assign(mockGate, { loading: true, premium: false });
       await view.rerender(<ItineraryListPage />);
-      expect(view.queryByText("Loading your trips...")).toBeNull();
+      expect(view.queryByText("Loading your trips…")).toBeNull();
       expect(view.getByText("Create Modal (locked)")).toBeTruthy();
       expect(view.getByText("Trip name: Hot Pools Weekend")).toBeTruthy();
 
@@ -317,7 +317,7 @@ describe("loading and failure", () => {
       await fireEvent.press(view.getByText("Shut the sheet"));
       mockGate.loading = true;
       await view.rerender(<ItineraryListPage />);
-      expect(view.getByText("Loading your trips...")).toBeTruthy();
+      expect(view.getByText("Loading your trips…")).toBeTruthy();
     });
 
     it.each([
@@ -330,7 +330,7 @@ describe("loading and failure", () => {
 
       loads();
       await view.rerender(<ItineraryListPage />);
-      expect(view.getByText("Loading your trips...")).toBeTruthy();
+      expect(view.getByText("Loading your trips…")).toBeTruthy();
       expect(view.queryByText("Create Modal")).toBeNull();
     });
   });
@@ -370,7 +370,7 @@ describe("no trips yet", () => {
   it("offers the trip quiz first, then a trip of their own", async () => {
     const view = await render(<ItineraryListPage />);
 
-    expect(view.getByText("Answer a few questions and we'll plan your days. Or create a trip and add places yourself.")).toBeTruthy();
+    expect(view.getByText("Answer a few questions and we’ll plan your days. Or create your own trip with Premium.")).toBeTruthy();
     // The empty state's main button and its second (the kit's own kinds for each, test/uiKitMock).
     expect(view.getByText("Build My Trip").props.variant).toBe("primary");
     expect(view.getByText("Create a Trip").props.variant).toBe("secondary");

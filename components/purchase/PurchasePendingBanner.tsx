@@ -10,7 +10,7 @@ export function PurchasePendingBanner({ maxFontSizeMultiplier }: { maxFontSizeMu
       <Row gap="lg" align="center">
         <ActivityIndicator color={tokens.colors.text} size="large" />
         <AppText variant="h3" style={{ color: tokens.colors.text2, flex: 1 }} maxFontSizeMultiplier={maxFontSizeMultiplier}>
-          Finishing your purchase — this can take a moment.
+          Finishing your purchase. This can take a moment.
         </AppText>
       </Row>
     </CardShell>

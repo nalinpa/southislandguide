@@ -24,11 +24,11 @@ type Entitlements = Awaited<ReturnType<NonNullable<typeof client.entitlements>["
 const POLL_INTERVAL_MS = 2000;
 const POLL_MAX_ATTEMPTS = 45;
 const SUPPORT_EMAIL = "info@blacksandsdigital.nz";
-const PENDING_MESSAGE = "Purchase is pending — it will complete automatically. Reopen the app if it doesn't.";
+const PENDING_MESSAGE = "Your purchase is pending and will finish on its own. If it doesn’t, reopen the app.";
 const SIGN_IN_MESSAGE = "Sign in with the account you bought this on to finish your purchase.";
-export const UNCHECKED_MESSAGE = "Your purchase went through. It shows here as soon as we can check your purchases.";
+export const UNCHECKED_MESSAGE = "Your purchase went through. It will show here once we can check it.";
 const TAKING_LONGER_MESSAGE =
-  "Your purchase went through but is taking longer than usual to unlock. Check back shortly, or use Restore Purchases in Account.";
+  "Your purchase went through but is taking a while to unlock. Check back soon or tap Restore Purchases in Account.";
 const APPROVAL_MESSAGE = "Your purchase is waiting for someone to approve it. It unlocks once they do.";
 // ponytail: 3 more tries at 2, 4 and 8 s, then one each time the app comes back with none. Prices
 // only show what a purchase costs; StoreKit's own sheet still has the price.
@@ -36,7 +36,7 @@ const PRICE_RETRIES = 3;
 const PRICE_RETRY_MS = 2000;
 // A check for one account, answered once another is signed in: never kept, and not tried again.
 const ACCOUNT_CHANGED = new Error("Another account is signed in");
-export const UID_MISMATCH_MESSAGE = `This purchase is linked to another Kiwi Guide account, or one that's been deleted. Sign in with that account, or email ${SUPPORT_EMAIL} and we'll move it to this one.`;
+export const UID_MISMATCH_MESSAGE = `This purchase belongs to another Kiwi Guide account or one that has been deleted. Sign in with that account or email ${SUPPORT_EMAIL} and we’ll move it to this one.`;
 
 const transactionIdOf = (purchase: Purchase) => purchase.transactionId ?? purchase.id;
 
@@ -51,7 +51,7 @@ function isFinalRejection(e: unknown): e is ApiError {
 function finalRejectionMessage(e: ApiError): string {
   return e.status === 403
     ? UID_MISMATCH_MESSAGE
-    : `This purchase has been refunded or already used to unlock another account. Email ${SUPPORT_EMAIL} if that's not right.`;
+    : `This purchase was refunded or has already been used on another account. Email ${SUPPORT_EMAIL} if that’s not right.`;
 }
 
 // register reads the ID token via getToken(), which returns Firebase's cached token. On a 401,
@@ -481,7 +481,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         // What's bought is given to an account (server-side, synced across devices), so a guest
         // has to sign in first.
         if (!uid) {
-          Alert.alert("Sign In to Unlock", "Create a free account or sign in, so what you buy is saved to your account.", [
+          Alert.alert("Sign In to Unlock", "Sign in or create a free account so your purchase is saved to it.", [
             { text: "Not Now", style: "cancel" },
             { text: "Sign In", onPress: () => router.push("/(auth)/login") },
           ]);
@@ -526,7 +526,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
               return;
             }
             Sentry.captureException(e, { tags: { iap_error_code: String(e?.code) } });
-            setError({ productId, message: "Couldn't start purchase. Please try again." });
+            setError({ productId, message: "Couldn’t start the purchase. Try again." });
           });
       },
       restore: async () => {

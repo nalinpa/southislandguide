@@ -112,7 +112,7 @@ export function TripTaste({ trip, trips, state, today, line, onUnlock, busy = fa
       {tip ? <Text style={styles.tip}>{tip}</Text> : null}
       {onAgain && !busy ? (
         <AppButton variant="ghost" fullWidth onPress={onAgain}>
-          Start again
+          Start Again
         </AppButton>
       ) : null}
     </View>
@@ -133,7 +133,7 @@ export function TripTaste({ trip, trips, state, today, line, onUnlock, busy = fa
           ) : (
             <>
               <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} disabled={held} loading={held} onPress={onRetry ?? onUnlock}>
-                {onRetry ? "Try again" : "Unlock this trip"}
+                {onRetry ? "Try Again" : "Unlock This Trip"}
               </AppButton>
               <Text style={styles.line}>{line}</Text>
             </>

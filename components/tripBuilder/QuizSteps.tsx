@@ -349,7 +349,7 @@ export function SeasonStep({ state, onAnswer }: StepProps) {
   return (
     <QuizLayout
       pairs
-      band={<QuizHead long title="When are you travelling?" lead="Southern hemisphere seasons!" />}
+      band={<QuizHead long title="When are you travelling?" lead="Summer here is December to February." />}
       body={
         <>
           {site.SEASONS.map((s) => (
@@ -427,7 +427,7 @@ export function DatesStep({ state, onAnswer, today = new Date() }: StepProps & {
           <AppButton variant="primary" fullWidth shape={QUIZ_BUTTON} disabled={!cal.date} onPress={() => cal.date && onAnswer({ step: "dates", value: cal.date })}>
             Continue
           </AppButton>
-          <QuietButton label="I don’t know my dates yet" line="Set your dates later in the app." onPress={() => onAnswer({ step: "dates", value: "unsure" })} />
+          <QuietButton label="I don’t know my dates yet" line="Set your dates later in Trips." onPress={() => onAnswer({ step: "dates", value: "unsure" })} />
         </>
       }
     />
@@ -605,7 +605,7 @@ export function FoodStep({ state, onAnswer }: StepProps) {
   return (
     <QuizLayout
       pairs
-      band={<QuizHead title="Food tips?" lead="Cafés and places to eat, placed along each day." />}
+      band={<QuizHead title="Food tips?" lead="Cafés and places to eat along each day." />}
       body={
         <>
           <OptionButton label="Yes" hint="Add the good places to eat" selected={state.food === true} onPress={() => onAnswer({ step: "food", value: true })} />
@@ -648,7 +648,7 @@ export function WaitStep({
             </AppButton>
           ) : null}
           <AppButton variant={saveError && onRetry ? "ghost" : "primary"} fullWidth shape={QUIZ_BUTTON} onPress={onAgain}>
-            Start again
+            Start Again
           </AppButton>
         </View>
       </View>
@@ -720,7 +720,7 @@ export function ChoiceStep({
       ))}
       foot={
         <AppButton variant="ghost" fullWidth disabled={saving !== null} onPress={onAgain}>
-          Start again
+          Start Again
         </AppButton>
       }
     />

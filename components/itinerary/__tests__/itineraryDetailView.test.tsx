@@ -359,13 +359,13 @@ describe("loading and failure", () => {
   it("waits on the trips", async () => {
     mockTrips.loading = true;
     const view = await openTrip();
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
   });
 
   it("waits on entitlements before drawing tier-dependent controls", async () => {
     mockGate.loading = true;
     const view = await openTrip();
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.queryByText("Add Day")).toBeNull();
   });
 
@@ -382,7 +382,7 @@ describe("loading and failure", () => {
   it("holds a loading state rather than blanking when the trip is gone", async () => {
     mockTrips.itineraries = [];
     const view = await openTrip();
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
   });
 });
 
@@ -518,7 +518,7 @@ describe("tier gating", () => {
 
     mockGate.loading = true;
     await view.rerender(<ItineraryDetailView tripId="t1" />);
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.getByText("Premium Modal")).toBeTruthy();
 
     mockGate.loading = false;
@@ -536,12 +536,12 @@ describe("tier gating", () => {
       const view = await openTrip();
       await fireEvent.press(view.getByText("Drag Wai-O-Tapu"));
       await fireEvent.press(view.getByText("Drop Wai-O-Tapu"));
-      await waitFor(() => expect(view.getByText("Unlock Trip Planning")).toBeTruthy());
+      await waitFor(() => expect(view.getByText("Unlock Premium")).toBeTruthy());
 
       mockGate.loading = true;
       await view.rerender(<ItineraryDetailView tripId="t1" />);
-      expect(view.getByText("Loading your trip...")).toBeTruthy();
-      expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+      expect(view.getByText("Loading your trip…")).toBeTruthy();
+      expect(view.queryByText("Unlock Premium")).toBeNull();
       const held = within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
       expect(held.props.accessibilityState).toMatchObject({ disabled: true });
       await fireEvent.press(held);
@@ -549,7 +549,7 @@ describe("tier gating", () => {
 
       mockGate.loading = false;
       await view.rerender(<ItineraryDetailView tripId="t1" />);
-      await fireEvent.press(view.getByText("Unlock Trip Planning"));
+      await fireEvent.press(view.getByText("Unlock Premium"));
       expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
     } finally {
       mockPaywallMounts.real = false;
@@ -596,7 +596,7 @@ describe("tier gating", () => {
 
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<ItineraryDetailView tripId="t1" />);
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.getByText("Premium Modal (can't check)")).toBeTruthy();
     expect(view.queryByText("Premium Modal")).toBeNull();
 
@@ -650,7 +650,7 @@ describe("tier gating", () => {
 
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<ItineraryDetailView tripId="t1" />);
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     // Still can't check through that reload, so its own paywall card can't turn to the page (useCantCheck); its rows wait.
     expect(mockEditor.props).toMatchObject({ moveUnverified: true, moveChecking: true });
     expect(view.getByText("Draft: bring cash")).toBeTruthy();
@@ -886,11 +886,11 @@ describe("the trip menu", () => {
 
     expect(alertSpy).toHaveBeenCalledWith(
       "Start a New Trip?",
-      "It replaces Hot Pools Weekend and its places.",
+      "This replaces Hot Pools Weekend and its places.",
       expect.any(Array),
     );
     expect(view.queryByText(/New trip over/)).toBeNull();
-    await act(async () => takeAlertButton("Continue"));
+    await act(async () => takeAlertButton("Replace"));
     expect(view.getByText("New trip over t1, with suggested trips, locked")).toBeTruthy();
   });
 
@@ -904,13 +904,13 @@ describe("the trip menu", () => {
     const view = await openTrip();
     await fireEvent.press(view.getByLabelText("Trip options"));
     await fireEvent.press(view.getByText(row));
-    if (row === "Start a New Trip") await act(async () => takeAlertButton("Continue"));
+    if (row === "Start a New Trip") await act(async () => takeAlertButton("Replace"));
     await fireEvent.press(view.getByText("Type a trip name"));
     const mounts = mockSheet.mounts;
 
     Object.assign(mockGate, { unknown: false, loading: true });
     await view.rerender(<ItineraryDetailView tripId="t1" />);
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.getByText(sheet)).toBeTruthy();
     expect(view.getByText("Name: Coast Loop")).toBeTruthy();
 
@@ -1315,7 +1315,7 @@ describe("waiting for the place list", () => {
     mockLookup.ready = false;
     const view = await openTrip();
 
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.queryByText("Wai-O-Tapu")).toBeNull();
     expect(mockTrips.saveItinerary).not.toHaveBeenCalled();
   });
@@ -1559,7 +1559,7 @@ describe("the trip view", () => {
     mockLookup.ready = false;
     const view = await openTripView();
 
-    expect(view.getByText("Loading your trip...")).toBeTruthy();
+    expect(view.getByText("Loading your trip…")).toBeTruthy();
     expect(view.queryByText("Trip")).toBeNull();
   });
 });

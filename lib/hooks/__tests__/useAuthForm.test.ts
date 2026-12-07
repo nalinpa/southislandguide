@@ -279,10 +279,10 @@ describe("useAuthForm", () => {
   // line saying why. Every other form starts empty.
   describe("started from what it is given", () => {
     it("starts with the email and the line it is handed, which goes as any error does", async () => {
-      const { result } = await renderHook(() => useAuthForm("login", { email: "kia@ora.nz", err: "Please sign in again to save your trip." }));
+      const { result } = await renderHook(() => useAuthForm("login", { email: "kia@ora.nz", err: "Sign in again to save your trip." }));
       expect(result.current.mode).toBe("login");
       expect(result.current.email).toBe("kia@ora.nz");
-      expect(result.current.err).toBe("Please sign in again to save your trip.");
+      expect(result.current.err).toBe("Sign in again to save your trip.");
 
       await act(async () => result.current.setPassword("pw"));
       expect(result.current.err).toBeNull();
@@ -302,7 +302,7 @@ describe("useAuthForm", () => {
   describe("the trip quiz's rules (tripQuiz)", () => {
     const quiz = { tripQuiz: true } as const;
     const err = (code: string) => Object.assign(new Error(`Firebase: Error (${code}).`), { code });
-    const TAKEN = "That email already has an account. Sign in with its password, or with Google or Apple.";
+    const TAKEN = "That email already has an account. Sign in with your password, Google or Apple.";
     // A sign-up as the account step makes it: an email and one password, no Confirm.
     const signUp = async (email = "has@b.nz") => {
       const hook = await renderHook(() => useAuthForm("signup", undefined, quiz));

@@ -183,7 +183,7 @@ describe("the screens' outlines", () => {
 quiz-page > quiz-band > header "Where do you start?"
 quiz-page > quiz-body > button "Queenstown. Lakes, mountains and Milford Sound"
 quiz-page > quiz-body > button "Christchurch. The Garden City, Tekapo and Kaikōura" selected
-quiz-page > quiz-body > button "Picton. Off the ferry from Wellington"
+quiz-page > quiz-body > button "Picton. Off the ferry and into the Marlborough Sounds"
 quiz-page > quiz-body > button "Somewhere else?. Dunedin, Nelson or Invercargill""
 `);
     expect(o.duoSideways).toMatchInlineSnapshot(`
@@ -191,7 +191,7 @@ quiz-page > quiz-body > button "Somewhere else?. Dunedin, Nelson or Invercargill
 quiz-left > quiz-band > header "Where do you start?"
 quiz-right > quiz-body > button "Queenstown. Lakes, mountains and Milford Sound"
 quiz-right > quiz-body > button "Christchurch. The Garden City, Tekapo and Kaikōura" selected
-quiz-right > quiz-body > button "Picton. Off the ferry from Wellington"
+quiz-right > quiz-body > button "Picton. Off the ferry and into the Marlborough Sounds"
 quiz-right > quiz-body > button "Somewhere else?. Dunedin, Nelson or Invercargill""
 `);
   });
@@ -307,7 +307,7 @@ quiz-right > quiz-body > button "Somewhere else?. Dunedin, Nelson or Invercargil
     sameWithinKind(o);
     expect(o.phone).toMatchInlineSnapshot(`
 "quiz-page > quiz-band > header "When are you travelling?"
-quiz-page > quiz-band > line "Southern hemisphere seasons!"
+quiz-page > quiz-band > line "Summer here is December to February."
 quiz-page > quiz-body > button "Summer. December to February. Warm days for swimming and long evenings. Peak season, so book ahead." selected
 quiz-page > quiz-body > button "Autumn. March to May. Quieter roads, settled weather and gold trees in Central Otago."
 quiz-page > quiz-body > button "Winter. June to August. Snow on the mountains and the ski fields. Cold nights, and some passes close."
@@ -317,7 +317,7 @@ quiz-page > quiz-body > so-far "Your trip so far. Christchurch loop, 7 days""
 `);
     expect(o.duoSideways).toMatchInlineSnapshot(`
 "quiz-left > quiz-band > header "When are you travelling?"
-quiz-left > quiz-band > line "Southern hemisphere seasons!"
+quiz-left > quiz-band > line "Summer here is December to February."
 quiz-left > quiz-band > so-far "Your trip so far. Christchurch loop, 7 days"
 quiz-right > quiz-body > button "Summer. December to February. Warm days for swimming and long evenings. Peak season, so book ahead." selected
 quiz-right > quiz-body > button "Autumn. March to May. Quieter roads, settled weather and gold trees in Central Otago."
@@ -359,7 +359,7 @@ quiz-page > quiz-body > so-far "Your trip so far. Christchurch loop, 7 days, Sum
         ...feb,
         'quiz-page > quiz-body > cal-sum "7 days, Christchurch"',
         'quiz-page > quiz-body > quiz-foot > button "Continue" disabled',
-        'quiz-page > quiz-body > quiz-foot > button "I don’t know my dates yet. Set your dates later in the app."',
+        'quiz-page > quiz-body > quiz-foot > button "I don’t know my dates yet. Set your dates later in Trips."',
       ].join("\n"),
     );
     const [band, ...rest] = o.phone.split("\n");
@@ -462,7 +462,7 @@ quiz-page > quiz-body > button "Yes, add scenic""
     sameWithinKind(o);
     expect(o.phone).toMatchInlineSnapshot(`
 "quiz-page > quiz-band > header "Food tips?"
-quiz-page > quiz-band > line "Cafés and places to eat, placed along each day."
+quiz-page > quiz-band > line "Cafés and places to eat along each day."
 quiz-page > quiz-body > button "Yes. Add the good places to eat" selected
 quiz-page > quiz-body > button "No. Just the places to see"
 quiz-page > quiz-body > so-far "Your trip so far. Christchurch loop, 7 days, January 2027""
@@ -478,14 +478,14 @@ quiz-page > quiz-body > so-far "Your trip so far. Christchurch loop, 7 days, Jan
 quiz-page > quiz-band > header "Which one sounds like you?"
 quiz-page > quiz-body > button "Hand-checked trip. Two Days in Christchurch. Christchurch. 2 days, Loop, back in Christchurch"
 quiz-page > quiz-body > button "Built for you. 2 Days: Christchurch. Christchurch. 2 days, Loop, back in Christchurch"
-quiz-page > quiz-body > quiz-foot > button "Start again""
+quiz-page > quiz-body > quiz-foot > button "Start Again""
 `);
     expect(o.duoSideways).toMatchInlineSnapshot(`
 "quiz-left > quiz-band > line "2 trips fit a Christchurch loop · 7 days"
 quiz-left > quiz-band > header "Which one sounds like you?"
 quiz-right > quiz-body > button "Hand-checked trip. Two Days in Christchurch. Christchurch. 2 days, Loop, back in Christchurch"
 quiz-right > quiz-body > button "Built for you. 2 Days: Christchurch. Christchurch. 2 days, Loop, back in Christchurch"
-quiz-right > quiz-body > quiz-foot > button "Start again""
+quiz-right > quiz-body > quiz-foot > button "Start Again""
 `);
   });
 });

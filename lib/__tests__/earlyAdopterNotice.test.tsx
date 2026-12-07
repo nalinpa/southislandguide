@@ -55,7 +55,7 @@ describe("the early-adopter notice", () => {
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
     expect(alertSpy).toHaveBeenCalledWith(
       "Premium Is Yours",
-      "Thanks for using Kiwi Guide early. Every place and every trip feature is unlocked on your account, free.",
+      "Thanks for using Kiwi Guide early. Every place and every trip feature is now free on your account.",
       [{ text: "OK" }],
     );
     expect(await AsyncStorage.getItem(KEY)).toBe("1");

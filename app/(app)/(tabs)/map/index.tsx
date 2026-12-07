@@ -464,7 +464,7 @@ export default function MapScreen() {
               </View>
               <View style={styles.premiumBannerTextWrap}>
                 <Text style={styles.premiumBannerTitle}>
-                  {lockedSites.length} Premium {lockedSites.length === 1 ? "Place" : "Places"} Nearby
+                  {lockedSites.length} More {lockedSites.length === 1 ? "Place" : "Places"} with Premium
                 </Text>
                 <Text style={styles.premiumBannerSubtitle}>Unlock Premium to explore</Text>
               </View>

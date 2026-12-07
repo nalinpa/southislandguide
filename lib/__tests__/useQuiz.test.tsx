@@ -1,5 +1,5 @@
 // The quiz as a screen holds it: read from the phone when it opens, saved after every answer and every Back, and
-// cleared by Start again. The rules are quizFlow's; this runs the real hook against the library's stand-in store.
+// cleared by Start Again. The rules are quizFlow's; this runs the real hook against the library's stand-in store.
 jest.mock("@react-native-async-storage/async-storage", () =>
   require("@react-native-async-storage/async-storage/jest/async-storage-mock"),
 );

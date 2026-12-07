@@ -56,13 +56,13 @@ export function PremiumFeatureModal({
   onClose,
   onBuy,
   title = "Rearranging is a Premium feature",
-  message = "Unlock Premium to drag and reorder your day exactly how you want it.",
+  message = "Unlock Premium to drag your day into the order you want.",
   unverified = false,
   onRetry,
   checking,
   productId = PREMIUM_PRODUCT_ID,
   from,
-  buyLabel = "Unlock Trip Planning",
+  buyLabel = "Unlock Premium",
   paid = false,
   trip,
   more,
@@ -95,9 +95,9 @@ export function PremiumFeatureModal({
     }
   }, [visible, sells]); // eslint-disable-line react-hooks/exhaustive-deps
   // The store's own price, when it has answered; the button works without it. The builder's trip page (the one with a
-  // trip) says it the website's way, "Unlock for $X"; every other caller keeps its label and price as they were (R32).
+  // trip) says "Unlock This Trip · $X" (the owner's copy pass, 2026-12-07: the dot, as every other caller has it).
   const price = paid ? undefined : prices[productId];
-  const label = !price ? buyLabel : trip ? `Unlock for ${price}` : `${buyLabel} · ${price}`;
+  const label = !price ? buyLabel : trip ? `Unlock This Trip · ${price}` : `${buyLabel} · ${price}`;
   const said = purchaseError?.productId === productId ? purchaseError.message : null;
   // Said aloud once as it comes (the website's error line is an alert; iOS has no live region): each new message for this
   // product while it's open.
@@ -192,7 +192,7 @@ export function PremiumFeatureModal({
             </Text>
             <TouchableOpacity style={styles.later} onPress={onClose} accessibilityRole="button">
               <Text style={styles.laterWords} maxFontSizeMultiplier={BAR_TEXT_MAX}>
-                Not now
+                Not Now
               </Text>
             </TouchableOpacity>
           </View>

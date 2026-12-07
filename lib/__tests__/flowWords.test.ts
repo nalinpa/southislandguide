@@ -199,9 +199,9 @@ describe("break 1's photos", () => {
 
 // The trip page's words (quiz.js reveal, its UNLOCK_LINE and unlockLine; pagewire.test.js G-2 and C-3).
 describe("the trip page's words", () => {
-  const MORE = "Save it, change anything, get every place in the guide.";
+  const MORE = "Save it, change anything and get every place in the guide.";
   const TRIP = "Save it to Trips and change anything.";
-  const CREDIT = "Save it at no charge: you’ve paid for a trip.";
+  const CREDIT = "Save it at no charge. You’ve already paid for a trip.";
 
   // The line under the button, by what unlocking it takes: the bundle or Premium adds every place; the trip alone
   // (Premium already) and a trip not known yet only the trip, as the website's for an account it hasn't read.

@@ -108,8 +108,8 @@ const WAIT_MS = 1000;
 const DRAW_MS = 300;
 
 // The app's own words, New Trip's: for a trip that wasn't saved, and for dates another trip has.
-const SAVE_FAILED = "Couldn't save the trip. Try again.";
-const DATES_TAKEN = "Those dates overlap an existing trip. Pick a different range.";
+const SAVE_FAILED = "Couldn’t save the trip. Try again.";
+const DATES_TAKEN = "Those dates overlap another trip. Pick different dates.";
 
 /**
  * The trips for the answers, on the trip cards. null on every other step, and while the waiting screen is up.
@@ -326,7 +326,7 @@ function usePickToSave({
     if (!over) return go();
     // Cancel keeps their trip. From a card, or a trip's taste, they stay; for the one trip saved by itself, the quiz is
     // closed, back to where they came from, and done with, as after a save: opened again, it is its first question.
-    Alert.alert("Start a New Trip?", `It replaces ${over.title || "My Trip"} and its places.`, [
+    Alert.alert("Start a New Trip?", `This replaces ${over.title || "My Trip"} and its places.`, [
       {
         text: "Cancel",
         style: "cancel",
@@ -339,7 +339,7 @@ function usePickToSave({
             }
           : null),
       },
-      { text: "Continue", onPress: () => go(over) },
+      { text: "Replace", onPress: () => go(over) },
     ]);
   };
   const pick = (trip: QuizTrip, state: QuizState, auto = false) => ask(trip, state, auto, (over) => void save(trip, state, over, auto));
@@ -349,11 +349,11 @@ function usePickToSave({
 
 // The paywall's words (the website's paywall round 4, docs/plans/1.7-app-flow.md section 2): its title, and the button
 // before the store has a price (or for a paid trip not yet used); what each offer gives is the page's own list.
-const UNLOCK = "Unlock this trip";
-const PAID_UNUSED = "You've paid for a trip that isn't saved yet. Unlock this one at no charge.";
+const UNLOCK = "Unlock This Trip";
+const PAID_UNUSED = "You’ve paid for a trip that isn’t saved yet. Unlock this one at no charge.";
 // The short card's line when nothing is sold: a paid trip not yet used; or, should the offer change while it's open
 // (Premium arriving from elsewhere), a trip of Premium's or a free one, in the website's words for those.
-const NOTHING_SOLD = { credit: PAID_UNUSED, owned: "Included with your Premium, yours to change.", free: "This trip is free." };
+const NOTHING_SOLD = { credit: PAID_UNUSED, owned: "Included with your Premium and yours to change.", free: "This trip is free." };
 // ponytail: a steady 2 s check, 15 times (30 s), for the payment service's answer to catch up with a grant; then the
 // went-through message, whose Try Again checks once more.
 const RECHECK_MS = 2000;

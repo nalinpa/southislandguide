@@ -90,7 +90,7 @@ describe("while the trips are built", () => {
   });
 
   // The website's waitScreen for a load that failed; its Try again would build the same answers the same way.
-  it("says the website's words when building them failed, with Start again", async () => {
+  it("says the website's words when building them failed, with Start Again", async () => {
     const onAgain = jest.fn();
     const view = await render(<WaitStep failed onAgain={onAgain} />);
 
@@ -99,7 +99,7 @@ describe("while the trips are built", () => {
     expect(view.queryByText("One moment")).toBeNull();
     expect(focus.mock.calls[0][0].props.children).toBe("Something went wrong");
 
-    await fireEvent.press(view.getByText("Start again"));
+    await fireEvent.press(view.getByText("Start Again"));
     expect(onAgain).toHaveBeenCalledTimes(1);
   });
 });
@@ -212,9 +212,9 @@ describe("Which one sounds like you?", () => {
     await fireEvent.press(view.getByText(BUILT.label));
     await fireEvent.press(view.getByText(CHECKED.label));
     expect(onAnswer).not.toHaveBeenCalled();
-    // and Start again waits too
-    expect(view.getByText("Start again")).toBeTruthy();
-    await fireEvent.press(view.getByText("Start again"));
+    // and Start Again waits too
+    expect(view.getByText("Start Again")).toBeTruthy();
+    await fireEvent.press(view.getByText("Start Again"));
     expect(onAgain).not.toHaveBeenCalled();
   });
 
@@ -226,8 +226,8 @@ describe("Which one sounds like you?", () => {
     expect(cardOf(view, BUILT.label).props.accessibilityState).toEqual({ selected: false, disabled: true });
     await fireEvent.press(view.getByText(BUILT.label));
     expect(onAnswer).not.toHaveBeenCalled();
-    // Start again needs no signal
-    await fireEvent.press(view.getByText("Start again"));
+    // Start Again needs no signal
+    await fireEvent.press(view.getByText("Start Again"));
     expect(onAgain).toHaveBeenCalledTimes(1);
   });
 
@@ -238,10 +238,10 @@ describe("Which one sounds like you?", () => {
   });
 
   // Under the cards, quiet: the quiz's way back to its first question once the trips are in.
-  it("has Start again at its foot", async () => {
+  it("has Start Again at its foot", async () => {
     const view = await cards();
 
-    await fireEvent.press(view.getByText("Start again"));
+    await fireEvent.press(view.getByText("Start Again"));
 
     expect(onAgain).toHaveBeenCalledTimes(1);
   });
@@ -250,7 +250,7 @@ describe("Which one sounds like you?", () => {
   it("reads each card to a screen reader as one button, saying everything on it", async () => {
     const view = await cards();
 
-    // a card each, and Start again
+    // a card each, and Start Again
     expect(view.getAllByRole("button")).toHaveLength(3);
     expect(
       view.getByLabelText("Built for you. South Island in 4 Days. Queenstown, Te Anau, Milford Sound, Queenstown. 4 days, Loop, back in Queenstown"),

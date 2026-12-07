@@ -149,7 +149,7 @@ describe("SpotlightOverlay", () => {
       await toLast();
 
       expect(screen.getByRole("header", { name: "Build Your Trip" })).toBeTruthy();
-      expect(screen.getByText("Answer a few questions and we'll plan your days.")).toBeTruthy();
+      expect(screen.getByText("Answer a few questions and we’ll plan your days. You’ll see a preview before you pay.")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Build My Trip" })).toBeTruthy();
       expect(within(screen.getByTestId("tour-card")).getByRole("button", { name: "Not Now" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Skip tour" })).toBeNull();

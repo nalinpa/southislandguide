@@ -476,7 +476,7 @@ describe("anywhere the quiz can get to", () => {
     const seen = new Set<string>();
     for (let tap = 0; tap < 3000; tap++) {
       const options = choices(quiz.state, quiz.step);
-      // Once a trip is picked (and saved), Start again now and then, so first answers are given many times over;
+      // Once a trip is picked (and saved), Start Again now and then, so first answers are given many times over;
       // signed out now and then by the time it is (from the Account tab), so the account step comes round again.
       if (quiz.step === "choice" && quiz.state.pick && roll(2)) {
         quiz = { state: blankQuiz(), step: "start" };

@@ -3,7 +3,7 @@
 // public/plan/quiz.js, its `account` screen; docs/plans/1.7-app-flow.md, Task 9) on the quiz's page. On the band: the
 // title for the way it is open, and the line with the way to the other; then a card of the trip asked for. Then Apple
 // and Google (the app's native buttons), and Continue with email, which opens the engine's form in place: one password
-// with an eye on it, the email box just above Build my trip. The Terms line on Create. Sideways, a book: the band and
+// with an eye on it, the email box just above Build My Trip. The Terms line on Create. Sideways, a book: the band and
 // the card on the left page, the ways in and the form on the right. Nothing here moves the quiz on: once the session is
 // signed in, the screen does (quizFlow's accountStep).
 import { useEffect, useState } from "react";
@@ -34,15 +34,15 @@ const TITLE = {
 // Create "Sign in", on Sign in "Create account" and Forgot password?, on the reset Back to sign in.
 // ponytail: the engine has no opt-in to leave its links out; one (and the reset's link to Create) when the owner asks.
 const LABELS = {
-  submitSignup: "Build my trip",
-  submitLogin: "Sign in",
-  submitReset: "Send reset email",
+  submitSignup: "Build My Trip",
+  submitLogin: "Sign In",
+  submitReset: "Send Reset Email",
   haveAccount: "Sign in",
   createAccount: "Create account",
 };
 
 // The website's line in the form's error line when the sign-in ran out mid-save (its account.js saveErrorMessage).
-const SIGN_IN_AGAIN = "Please sign in again to save your trip.";
+const SIGN_IN_AGAIN = "Sign in again to save your trip.";
 
 /**
  * again: the sign-in ran out as a trip was saved, so the form opens on Sign in with their email, as the website's does.
@@ -79,7 +79,7 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
     ) : form.mode === "login" ? (
       <>Use your Kiwi Guide account. New here? {to("signup", "Create account")}</>
     ) : (
-      "We will email you a link to choose a new password."
+      "We’ll email you a link to choose a new password."
     );
   const page = (url: string, label: string) => (
     <Text accessibilityRole="link" onPress={() => void openOut(url, `Visit ${url}`)} style={styles.termsLink}>

@@ -155,7 +155,7 @@ describe("a failed purchase", () => {
 const CHANGE = "Changing a trip is a Premium feature";
 const MOVE = "Moving stops between days is a Premium feature";
 // The page's line under either row's title (ruling R38).
-const LINE = "Unlock Premium to change your trip any way you like.";
+const LINE = "Unlock Premium to change anything in your trip.";
 const page = (view: any) => view.queryByTestId("paywall-page");
 const pageScroll = (view: any) => within(view.getByTestId("paywall-scroll"));
 const pageBar = (view: any) => within(view.getByTestId("paywall-bar"));
@@ -182,7 +182,7 @@ describe("without premium", () => {
     expect(page(view)).toBeTruthy();
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
 
-    await fireEvent.press(pageBar(view).getByText("Unlock Trip Planning"));
+    await fireEvent.press(pageBar(view).getByText("Unlock Premium"));
     expect(mockIap.requestBuy).toHaveBeenCalledTimes(1);
     expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
   });
@@ -196,7 +196,7 @@ describe("without premium", () => {
     expect(view.queryByText(CHANGE)).toBeNull();
     expect(view.queryByText(MOVE)).toBeNull();
     // Both rows say so, and each looks again.
-    for (const row of view.getAllByText("Can't check your purchases right now")) await fireEvent.press(row);
+    for (const row of view.getAllByText("Can’t check your purchases right now")) await fireEvent.press(row);
     expect(locked.onRecheck).toHaveBeenCalledTimes(2);
     expect(page(view)).toBeNull();
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
@@ -241,11 +241,11 @@ describe("the paywall page", () => {
 
     expect(pageScroll(view).getByRole("header", { name: title })).toBeTruthy();
     expect(pageScroll(view).getByText(LINE)).toBeTruthy();
-    expect(pageScroll(view).getByText("What's included")).toBeTruthy();
+    expect(pageScroll(view).getByText("What’s included")).toBeTruthy();
     expect(pageScroll(view).getByText("Change anything")).toBeTruthy();
     // Another caller's page: no trip, no lead-in, no days or questions, and the button's words as they were.
-    for (const words of ["You also get all of this:", "Your trip, day by day", "Questions"]) expect(view.queryByText(words)).toBeNull();
-    expect(pageBar(view).getByText("Unlock Trip Planning · NZ$24.99")).toBeTruthy();
+    for (const words of ["You also get:", "Your trip, day by day", "Questions"]) expect(view.queryByText(words)).toBeNull();
+    expect(pageBar(view).getByText("Unlock Premium · NZ$24.99")).toBeTruthy();
     expect(logEvent).toHaveBeenCalledWith("paywall_shown", { from: "trip", product: PREMIUM_PRODUCT_ID });
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
@@ -260,18 +260,18 @@ describe("the paywall page", () => {
       'paywall > paywall-top > button "Close"',
       `paywall > paywall-scroll > header "${MOVE}"`,
       `paywall > paywall-scroll > line "${LINE}"`,
-      `paywall > paywall-scroll > header "What's included"`,
+      `paywall > paywall-scroll > header "What’s included"`,
       ...items,
-      'paywall > paywall-bar > paywall-column > button "Unlock Trip Planning · NZ$24.99"',
+      'paywall > paywall-bar > paywall-column > button "Unlock Premium · NZ$24.99"',
       'paywall > paywall-bar > paywall-column > line "One payment. No subscription."',
-      'paywall > paywall-bar > paywall-column > button "Not now"',
+      'paywall > paywall-bar > paywall-column > button "Not Now"',
     ]);
     expect(unnamed(view.getByTestId("paywall") as never)).toEqual([]);
   });
 
   it.each([
     ["its own Close, in its top row", pageClose],
-    ["Not now", (view: any) => pageBar(view).getByText("Not now")],
+    ["Not Now", (view: any) => pageBar(view).getByText("Not Now")],
   ])("%s shuts only the page: the editor stays up with its edits", async (_way, way) => {
     const view = await open(locked);
     await fireEvent.changeText(view.getByPlaceholderText("Add a note for this stop (optional)"), "Park early");
@@ -287,7 +287,7 @@ describe("the paywall page", () => {
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 
-  // The note's keyboard would otherwise stay up over the page's bar, its button and Not now.
+  // The note's keyboard would otherwise stay up over the page's bar, its button and Not Now.
   it("puts the keyboard away as it opens", async () => {
     const dismiss = jest.spyOn(Keyboard, "dismiss");
     try {
@@ -305,7 +305,7 @@ describe("the paywall page", () => {
     const view = await open(locked);
     await fireEvent.changeText(view.getByPlaceholderText("Add a note for this stop (optional)"), "Park early");
     await fireEvent.press(view.getByText(MOVE));
-    await fireEvent.press(pageBar(view).getByText("Unlock Trip Planning"));
+    await fireEvent.press(pageBar(view).getByText("Unlock Premium"));
     expect(page(view)).toBeTruthy();
 
     await view.rerender(editor({ ...locked, moveLocked: false }));
@@ -325,7 +325,7 @@ describe("the paywall page", () => {
     await fireEvent.press(view.getByText(CHANGE));
 
     await view.rerender(editor({ ...locked, moveChecking: true }));
-    expect(pageBar(view).queryByText("Unlock Trip Planning")).toBeNull();
+    expect(pageBar(view).queryByText("Unlock Premium")).toBeNull();
     const held = pageBar(view).getByRole("button", { name: "Loading…" });
     expect(held.props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(held);
@@ -333,8 +333,8 @@ describe("the paywall page", () => {
 
     await view.rerender(editor({ ...locked, moveUnverified: true }));
     expect(page(view)).toBeNull();
-    expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();
-    await fireEvent.press(view.getByText("Try Again"));
+    expect(within(view.getByTestId("paywall")).getByText("Can’t check your purchases")).toBeTruthy();
+    await fireEvent.press(within(view.getByTestId("paywall")).getByText("Try Again"));
     expect(locked.onRecheck).toHaveBeenCalledTimes(1);
 
     await view.rerender(editor(locked));
@@ -349,9 +349,9 @@ describe("the paywall page", () => {
     const view = await open(locked);
     await fireEvent.press(view.getByText(CHANGE));
     await view.rerender(editor({ ...locked, moveUnverified: true }));
-    await fireEvent.press(view.getByText("Try Again"));
+    await fireEvent.press(within(view.getByTestId("paywall")).getByText("Try Again"));
     await view.rerender(editor({ ...locked, moveUnverified: true, moveChecking: true }));
-    expect(within(view.getByTestId("paywall")).getByText("Can't check your purchases")).toBeTruthy();
+    expect(within(view.getByTestId("paywall")).getByText("Can’t check your purchases")).toBeTruthy();
     const draws = mockPageDraws.n;
 
     await view.rerender(editor({ ...locked, moveLocked: false }));
@@ -563,7 +563,7 @@ describe("what the account owns, as the editor opens", () => {
     await view.rerender(trip(item));
     await act(async () => {});
 
-    expect(view.getAllByText("Can't check your purchases right now")).toHaveLength(2);
+    expect(view.getAllByText("Can’t check your purchases right now")).toHaveLength(2);
     expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
     expect(client.getQueryState(KEY)?.fetchStatus).toBe("idle");
     await view.unmount();

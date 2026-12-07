@@ -338,7 +338,7 @@ describe("markers", () => {
     mockGate.premium = false;
     mockBag.locations.push(makeSite("s5", "Paid Gallery", ["Culture"], { isPremium: true }));
     const view = await render(<MapScreen />);
-    expect(view.getByText("1 Premium Place Nearby")).toBeTruthy();
+    expect(view.getByText("1 More Place with Premium")).toBeTruthy();
     expect(view.getByText("Unlock Premium to explore")).toBeTruthy();
   });
 
@@ -786,7 +786,7 @@ describe("adding to an itinerary", () => {
       await fireEvent.press(view.getByText("Add to Trip"));
 
       const close = within(view.getByTestId("paywall-top")).getByRole("button", { name: "Close" });
-      expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+      expect(view.getByText("Unlock Premium")).toBeTruthy();
       await fireEvent.press(close);
       expect(view.queryByTestId("paywall-top")).toBeNull();
       expect(mockIap.requestBuy).not.toHaveBeenCalled();
@@ -805,12 +805,12 @@ describe("adding to an itinerary", () => {
     try {
       const view = await render(<MapScreen />);
       await fireEvent.press(view.getByText("Add to Trip"));
-      expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+      expect(view.getByText("Unlock Premium")).toBeTruthy();
 
       mockGate.loading = true;
       await view.rerender(<MapScreen />);
       expect(view.getByText("Loading map...")).toBeTruthy();
-      expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+      expect(view.queryByText("Unlock Premium")).toBeNull();
       const held = within(view.getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" });
       expect(held.props.accessibilityState).toMatchObject({ disabled: true });
       await fireEvent.press(held);
@@ -818,7 +818,7 @@ describe("adding to an itinerary", () => {
 
       mockGate.loading = false;
       await view.rerender(<MapScreen />);
-      await fireEvent.press(view.getByText("Unlock Trip Planning"));
+      await fireEvent.press(view.getByText("Unlock Premium"));
       expect(mockIap.requestBuy).toHaveBeenCalledWith(PREMIUM_PRODUCT_ID);
     } finally {
       mockPaywall.real = false;

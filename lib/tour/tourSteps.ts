@@ -86,7 +86,7 @@ export const TOUR_STEPS: TourStep[] = [
     noTarget: true,
     dim: 0.4,
     title: "See It on the Map",
-    body: "Every place around you. Tap a pin for details.",
+    body: "Places around you. Tap a pin for details.",
   },
   // The trip quiz (owner, 2026-11-26: "add it to the tour as a final thing after the map"). On the Trips tab, so
   // closing the quiz lands where the trip will be (docs/plans/app-trip-builder.md). Not for someone with a trip:
@@ -104,7 +104,7 @@ export const TOUR_STEPS: TourStep[] = [
     // other Sign In buttons open it.
     guestLink: { label: "Have an account? Sign in", opens: "/(auth)/login", button: "signin" },
     title: "Build Your Trip",
-    body: "Answer a few questions and we'll plan your days.",
+    body: "Answer a few questions and we’ll plan your days. You’ll see a preview before you pay.",
   },
 ];
 

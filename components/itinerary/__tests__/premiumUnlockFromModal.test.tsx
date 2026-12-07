@@ -30,7 +30,6 @@ import { fireEvent, render, within } from "@testing-library/react-native";
 import { PremiumFeatureModal } from "@/components/itinerary/PremiumFeatureModal";
 import { PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID, TRIP_PRODUCT_ID } from "@/lib/constants/commerce";
 import { logEvent } from "@/lib/analytics";
-import { ITINERARY_TEMPLATES } from "@/lib/itineraryTemplates";
 
 // checking: what the account owns is being checked (the host's gate loading); not, unless a test says so.
 const handlers = { onClose: jest.fn(), onBuy: jest.fn(), onRetry: jest.fn(), checking: false };
@@ -47,7 +46,7 @@ beforeEach(() => {
 it("buys without closing itself", async () => {
   const view = await open();
 
-  await fireEvent.press(view.getByText("Unlock Trip Planning"));
+  await fireEvent.press(view.getByText("Unlock Premium"));
 
   expect(handlers.onBuy).toHaveBeenCalledTimes(1);
   expect(handlers.onClose).not.toHaveBeenCalled();
@@ -70,7 +69,7 @@ it.each(["purchasingProductId", "pendingProductId"] as const)(
     const view = await open();
 
     expect(view.getByText("Finishing your purchase")).toBeTruthy();
-    expect(view.queryByText("Unlock Trip Planning")).toBeNull();
+    expect(view.queryByText("Unlock Premium")).toBeNull();
   },
 );
 
@@ -86,7 +85,7 @@ it("checks again instead of buying while what's owned can't be checked", async (
 it("the paywall button shows the store's price when known", async () => {
   mockPurchase.prices = { [PREMIUM_PRODUCT_ID]: "NZ$24.99", [TRIP_PRODUCT_ID]: "NZ$9.99" };
   const view = await open();
-  expect(view.getByText("Unlock Trip Planning · NZ$24.99")).toBeTruthy();
+  expect(view.getByText("Unlock Premium · NZ$24.99")).toBeTruthy();
 
   await view.rerender(<PremiumFeatureModal visible from="builder" productId={TRIP_PRODUCT_ID} buyLabel="Unlock This Trip" {...handlers} />);
   expect(view.getByText("Unlock This Trip · NZ$9.99")).toBeTruthy();
@@ -94,7 +93,7 @@ it("the paywall button shows the store's price when known", async () => {
 
 it("keeps the plain button when the store has given no price", async () => {
   const view = await open();
-  expect(view.getByText("Unlock Trip Planning")).toBeTruthy();
+  expect(view.getByText("Unlock Premium")).toBeTruthy();
 });
 
 describe("paywall_shown", () => {
@@ -149,7 +148,7 @@ describe("while what the account owns is being checked", () => {
 
     const held = bar(view).getByRole("button", { name: "Loading…" });
     expect(held.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(view.queryByText(/Unlock Trip Planning/)).toBeNull();
+    expect(view.queryByText(/^Unlock Premium( · |$)/)).toBeNull(); // the button's words, not the line's
     await fireEvent.press(held);
     expect(handlers.onBuy).not.toHaveBeenCalled();
   });
@@ -159,7 +158,7 @@ describe("while what the account owns is being checked", () => {
 
     await view.rerender(<PremiumFeatureModal visible from="trip" {...handlers} checking={false} />);
     expect(bar(view).queryByText("Loading…")).toBeNull();
-    await fireEvent.press(bar(view).getByRole("button", { name: "Unlock Trip Planning" }));
+    await fireEvent.press(bar(view).getByRole("button", { name: "Unlock Premium" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
   });
 
@@ -184,10 +183,10 @@ describe("while what the account owns is being checked", () => {
   // The builder's paid trip not yet used: nothing is sold, but its button spends that trip, so it waits as the page's
   // does, in the kit's own held look, and is live again once the answer is in.
   it("holds the paid card's button too, and gives it back when the answer is in", async () => {
-    const paid = { paid: true, from: "builder" as const, buyLabel: "Unlock this trip" };
+    const paid = { paid: true, from: "builder" as const, buyLabel: "Unlock This Trip" };
     const view = await open({ ...paid, checking: true });
 
-    expect(view.queryByRole("button", { name: "Unlock this trip" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Unlock This Trip" })).toBeNull();
     const held = view.getByRole("button", { name: "Loading…" });
     expect(held.props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(held);
@@ -195,7 +194,7 @@ describe("while what the account owns is being checked", () => {
 
     await view.rerender(<PremiumFeatureModal visible {...handlers} {...paid} checking={false} />);
     expect(view.queryByText("Loading…")).toBeNull();
-    await fireEvent.press(view.getByRole("button", { name: "Unlock this trip" }));
+    await fireEvent.press(view.getByRole("button", { name: "Unlock This Trip" }));
     expect(handlers.onBuy).toHaveBeenCalledTimes(1);
   });
 });
@@ -211,12 +210,12 @@ describe("what's included", () => {
     "Every place on the map",
   ];
   const LINES = [
-    "Built from your answers, saved to Trips, yours to change.",
+    "Built from your answers, saved to Trips and yours to change.",
     "The full write-up, opening hours and reviews for every place, not just Christchurch.",
-    `All ${ITINERARY_TEMPLATES.length} hand-checked trips, from a day in one town to three weeks around the island.`,
-    "Start from scratch or from a suggested trip, and add any place.",
-    "Reorder a day, move stops between days, change how many days.",
-    "See what's near you, wherever you are.",
+    "All our hand-checked trips, from a day in one town to three weeks around the island.",
+    "Start from scratch or from a suggested trip and add any place.",
+    "Reorder a day, move stops between days or change how many days.",
+    "See what’s near you wherever you are.",
   ];
   const ONE_PAYMENT = "One payment. No subscription.";
   // The item names on screen, in order.
@@ -229,7 +228,7 @@ describe("what's included", () => {
   ])("%s lists exactly its items, each read as its name then its line, and says it's one payment", async (_n, productId, items) => {
     const view = await open({ productId });
 
-    expect(view.getByRole("header", { name: "What's included" })).toBeTruthy();
+    expect(view.getByRole("header", { name: "What’s included" })).toBeTruthy();
     expect(listed(view)).toEqual(items.map((i) => NAMES[i]));
     for (const i of items) {
       const row = within(view.getByLabelText(`${NAMES[i]}. ${LINES[i]}`));
@@ -245,7 +244,7 @@ describe("what's included", () => {
   ])("%s sells nothing: no list and no one-payment line", async (_n, over) => {
     const view = await open(over);
 
-    expect(view.queryByText("What's included")).toBeNull();
+    expect(view.queryByText("What’s included")).toBeNull();
     expect(listed(view)).toEqual([]);
     expect(view.queryByText(ONE_PAYMENT)).toBeNull();
   });
@@ -256,12 +255,12 @@ describe("what's included", () => {
     const bar = () => within(view.getByTestId("paywall-bar"));
     const scroll = () => within(view.getByTestId("paywall-scroll"));
 
-    for (const words of ["linked to another account", "Unlock Trip Planning", ONE_PAYMENT]) {
+    for (const words of ["linked to another account", "Unlock Premium", ONE_PAYMENT]) {
       expect(bar().getByText(words)).toBeTruthy();
       expect(scroll().queryByText(words)).toBeNull();
     }
     // the title, the line and the list scroll
-    for (const words of ["Rearranging is a Premium feature", "What's included", "Every place on the map"]) {
+    for (const words of ["Rearranging is a Premium feature", "What’s included", "Every place on the map"]) {
       expect(scroll().getByText(words)).toBeTruthy();
       expect(bar().queryByText(words)).toBeNull();
     }

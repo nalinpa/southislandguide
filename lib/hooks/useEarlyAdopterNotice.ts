@@ -41,7 +41,7 @@ export function useEarlyAdopterNotice(): void {
       await AsyncStorage.setItem(EARLY_ADOPTER_SHOWN_KEY, "1");
       Alert.alert(
         "Premium Is Yours",
-        "Thanks for using Kiwi Guide early. Every place and every trip feature is unlocked on your account, free.",
+        "Thanks for using Kiwi Guide early. Every place and every trip feature is now free on your account.",
         [{ text: "OK" }],
       );
     })().catch(() => {});

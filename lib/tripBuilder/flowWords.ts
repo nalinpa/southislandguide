@@ -125,9 +125,9 @@ export function breakPhotos(start: string | null): string[] {
  * isn't known, adds the trip. A free trip, or one theirs already, has no trip page: it saves on pick.
  */
 export function unlockLine(kind: QuizTrip["kind"], offer: TripOffer | null): string {
-  if (offer?.kind === "credit") return "Save it at no charge: you’ve paid for a trip.";
+  if (offer?.kind === "credit") return "Save it at no charge. You’ve already paid for a trip.";
   const bundle = offer?.kind === "buy" && offer.productId === TRIP_PREMIUM_PRODUCT_ID;
-  return kind === "suggested" || bundle ? "Save it, change anything, get every place in the guide." : "Save it to Trips and change anything.";
+  return kind === "suggested" || bundle ? "Save it, change anything and get every place in the guide." : "Save it to Trips and change anything.";
 }
 
 const activityName = (id: string) => site.ACTIVITIES.find((a) => a.id === id)?.label ?? id;

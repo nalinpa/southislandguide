@@ -90,7 +90,7 @@ const CREATE = "Create your free account and we’ll build your trip";
 const SIGN_IN = "Sign in and we’ll build your trip";
 const RESET = "Reset your password";
 const TERMS = "By creating an account you agree to the Terms and Privacy Policy.";
-const TAKEN = "That email already has an account. Sign in with its password, or with Google or Apple.";
+const TAKEN = "That email already has an account. Sign in with your password, Google or Apple.";
 
 const focus = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
 // What each heading said when the screen reader was sent to it (a heading kept on screen changes its words later).
@@ -134,7 +134,7 @@ it("opens on Create: its title and the way to Sign in, the trip's card, then App
   expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: false });
   // the form closed
   expect(view.queryByLabelText("Email")).toBeNull();
-  expect(view.queryByRole("button", { name: "Build my trip" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Build My Trip" })).toBeNull();
 });
 
 // quiz.js screens.account: the start town's photo at the card's left, where it goes, and when.
@@ -150,7 +150,7 @@ it("has a card of the trip asked for: the start town's photo at its left, where 
 });
 
 // pagewire.test.js:4977: Continue with email opens the email form in place and keeps it open; it is then the form's
-// heading, still the button that opened it. One password, the email box just above Build my trip.
+// heading, still the button that opened it. One password, the email box just above Build My Trip.
 it("opens the email form in place on Continue with email, and keeps it open", async () => {
   const view = await render(step());
 
@@ -161,7 +161,7 @@ it("opens the email form in place on Continue with email, and keeps it open", as
   expect(view.getByLabelText("Password")).toBeTruthy();
   expect(view.queryByLabelText("Confirm password")).toBeNull();
   expect(view.getByRole("checkbox", { name: EMAIL_OPT_IN_LABEL }).props.accessibilityState.checked).toBe(false);
-  expect(view.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Build My Trip" })).toBeTruthy();
   expect(view.getByText(TERMS)).toBeTruthy();
   // the heading's look: no box, the words bold from the left
   expect(style(mailButton(view))).toMatchObject({ minHeight: 44 });
@@ -195,8 +195,8 @@ describe("the email form, open from the start", () => {
     expect(view.getByText("Use your Kiwi Guide account. New here? Create account")).toBeTruthy();
     expect(mailButton(view).props.accessibilityState).toMatchObject({ expanded: true });
     expect(view.getByLabelText("Email").props.value).toBe("kia@ora.nz");
-    expect(view.getByText("Please sign in again to save your trip.")).toBeTruthy();
-    expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(view.getByText("Sign in again to save your trip.")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
     expect(view.queryByLabelText("Confirm password")).toBeNull();
   });
 
@@ -223,7 +223,7 @@ describe("the email form, open from the start", () => {
     expect(view.queryByText("Apple and Google")).toBeNull();
     expect(view.queryByRole("button", { name: "Continue with email" })).toBeNull();
     expect(view.getByLabelText("Email")).toBeTruthy();
-    expect(view.getByRole("button", { name: "Send reset email" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Send Reset Email" })).toBeTruthy();
   });
 });
 
@@ -233,18 +233,18 @@ it("takes the website's words for signing in and for a forgotten password, a scr
   const view = await render(step());
 
   await openMail(view);
-  expect(view.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Build My Trip" })).toBeTruthy();
 
   await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
   expect(heading(view)).toBe(SIGN_IN);
   expect(view.getByText("Use your Kiwi Guide account. New here? Create account")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
   expect(view.queryByText(TERMS)).toBeNull();
 
   await fireEvent.press(view.getByText("Forgot password?"));
   expect(heading(view)).toBe(RESET);
-  expect(view.getByText("We will email you a link to choose a new password.")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Send reset email" })).toBeTruthy();
+  expect(view.getByText("We’ll email you a link to choose a new password.")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Send Reset Email" })).toBeTruthy();
   expect(view.queryByText(/build your trip/)).toBeNull();
   expect(view.queryByText(TERMS)).toBeNull();
 
@@ -314,7 +314,7 @@ it("creates the account with what was typed, and records the email box", async (
   await fireEvent.press(view.getByRole("checkbox", { name: EMAIL_OPT_IN_LABEL }));
   await fireEvent.changeText(view.getByLabelText("Email"), "new@ora.nz");
   await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
-  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+  await fireEvent.press(view.getByRole("button", { name: "Build My Trip" }));
 
   await waitFor(() => expect(createUserWithEmailAndPassword).toHaveBeenCalledWith({}, "new@ora.nz", "hunter22"));
   await waitFor(() => expect(mockSaveEmailOptIn).toHaveBeenCalledWith("new-user", true));
@@ -330,14 +330,14 @@ it("goes to Sign in with the email kept and the password empty when the email ha
   await fireEvent.changeText(view.getByLabelText("Email"), "has@ora.nz");
   await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
 
-  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+  await fireEvent.press(view.getByRole("button", { name: "Build My Trip" }));
 
   await waitFor(() => expect(heading(view)).toBe(SIGN_IN));
   expect(signInWithEmailAndPassword).toHaveBeenCalledWith({}, "has@ora.nz", "hunter22");
   expect(view.getByLabelText("Email").props.value).toBe("has@ora.nz");
   expect(view.getByLabelText("Password").props.value).toBe("");
   expect(view.getByText(TAKEN)).toBeTruthy();
-  expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Sign In" })).toBeTruthy();
   expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
   expect(sent).toEqual([CREATE, SIGN_IN]);
 });
@@ -376,7 +376,7 @@ it("holds the other ways in while the email form is signing up", async () => {
   await fireEvent.changeText(view.getByLabelText("Email"), "new@ora.nz");
   await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
 
-  await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+  await fireEvent.press(view.getByRole("button", { name: "Build My Trip" }));
 
   expect(mailButton(view).props.accessibilityState).toMatchObject({ disabled: true });
   expect(view.getByRole("link", { name: "Sign in" }).props.disabled).toBe(true);
@@ -394,7 +394,7 @@ describe("what went wrong, to VoiceOver", () => {
   const say = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
   const signInWith = async (view: any, password: string) => {
     await fireEvent.changeText(view.getByLabelText("Password"), password);
-    await fireEvent.press(view.getByRole("button", { name: "Sign in" }));
+    await fireEvent.press(view.getByRole("button", { name: "Sign In" }));
   };
   const signingIn = async () => {
     const view = await render(step());
@@ -430,7 +430,7 @@ describe("what went wrong, to VoiceOver", () => {
     await fireEvent.changeText(view.getByLabelText("Email"), "has@ora.nz");
     await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
 
-    await fireEvent.press(view.getByRole("button", { name: "Build my trip" }));
+    await fireEvent.press(view.getByRole("button", { name: "Build My Trip" }));
 
     await waitFor(() => expect(heading(view)).toBe(SIGN_IN));
     expect(sent).toEqual([CREATE, SIGN_IN]);
@@ -442,7 +442,7 @@ describe("what went wrong, to VoiceOver", () => {
     const view = await signingIn();
     await fireEvent.press(view.getByText("Forgot password?"));
 
-    await fireEvent.press(view.getByRole("button", { name: "Send reset email" }));
+    await fireEvent.press(view.getByRole("button", { name: "Send Reset Email" }));
 
     await waitFor(() => expect(say).toHaveBeenCalledTimes(1));
     expect(say.mock.calls).toEqual([["If that email has an account, a reset link is on its way.", { queue: true }]]);
@@ -451,7 +451,7 @@ describe("what went wrong, to VoiceOver", () => {
   it("says the line why when it opens after the sign-in ran out", async () => {
     await render(step({ again: { email: "kia@ora.nz" } }));
 
-    expect(say.mock.calls).toEqual([["Please sign in again to save your trip.", { queue: true }]]);
+    expect(say.mock.calls).toEqual([["Sign in again to save your trip.", { queue: true }]]);
   });
 
   it("says nothing with nothing gone wrong", async () => {
@@ -502,7 +502,7 @@ describe("on a wide screen", () => {
     expect(right.getByText("Apple and Google")).toBeTruthy();
     expect(right.getByRole("button", { name: "Continue with email" })).toBeTruthy();
     expect(right.getByLabelText("Email")).toBeTruthy();
-    expect(right.getByRole("button", { name: "Build my trip" })).toBeTruthy();
+    expect(right.getByRole("button", { name: "Build My Trip" })).toBeTruthy();
     expect(right.getByText(TERMS)).toBeTruthy();
   });
 

@@ -33,7 +33,7 @@ describe("tourSteps", () => {
         // Shown to a guest only (TourContext decides it).
         guestLink: { label: "Have an account? Sign in", opens: "/(auth)/login", button: "signin" },
         title: "Build Your Trip",
-        body: "Answer a few questions and we'll plan your days.",
+        body: "Answer a few questions and we’ll plan your days. You’ll see a preview before you pay.",
       });
       const map = steps[steps.length - 2];
       expect(map.id).toBe("map");
@@ -61,8 +61,8 @@ describe("tourSteps", () => {
     ];
     const end = [
       ["trip", "Your Trip, Day by Day", "Each day's towns and the drives between, worked out for you."],
-      ["map", "See It on the Map", "Every place around you. Tap a pin for details."],
-      ["buildTrip", "Build Your Trip", "Answer a few questions and we'll plan your days."],
+      ["map", "See It on the Map", "Places around you. Tap a pin for details."],
+      ["buildTrip", "Build Your Trip", "Answer a few questions and we’ll plan your days. You’ll see a preview before you pay."],
     ];
     expect(words("paid")).toEqual([
       ...start,
@@ -79,7 +79,9 @@ describe("tourSteps", () => {
 
   it("never mentions the unlock or anything being free", () => {
     for (const s of TOUR_STEPS) {
-      expect(`${s.title} ${s.body} ${s.nextLabel ?? ""} ${s.closeLabel ?? ""}`).not.toMatch(/free|unlock|premium|pay|buy/i);
+      // But the builder step's one line that the trip is paid for (the owner's copy pass, 2026-12-07).
+      const body = s.id === "buildTrip" ? s.body.replace(" You’ll see a preview before you pay.", "") : s.body;
+      expect(`${s.title} ${body} ${s.nextLabel ?? ""} ${s.closeLabel ?? ""}`).not.toMatch(/free|unlock|premium|pay|buy/i);
     }
   });
 

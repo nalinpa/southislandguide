@@ -402,7 +402,7 @@ describe("M1: a trip is finished only when the server says granted", () => {
     expect(mockRegister).toHaveBeenCalledTimes(2);
     expect(finishTransaction).not.toHaveBeenCalled();
     expect(result.current.pendingProductId).toBeNull();
-    expect(result.current.error?.message).toMatch(/Reopen the app/);
+    expect(result.current.error?.message).toMatch(/reopen the app/);
   });
 
   // Restore can't find a trip, so the words can't send them there.
@@ -415,7 +415,7 @@ describe("M1: a trip is finished only when the server says granted", () => {
 
     expect(finishTransaction).not.toHaveBeenCalled();
     expect(result.current.pendingProductId).toBeNull();
-    expect(result.current.error?.message).toMatch(/Reopen the app/);
+    expect(result.current.error?.message).toMatch(/reopen the app/);
     expect(result.current.error?.message).not.toMatch(/Restore/);
   });
 
@@ -432,7 +432,7 @@ describe("M1: a trip is finished only when the server says granted", () => {
     expect(mockRegister).toHaveBeenCalledTimes(2);
     expect(finishTransaction).not.toHaveBeenCalled();
     expect(result.current.pendingProductId).toBeNull();
-    expect(result.current.error?.message).toMatch(/Reopen the app/);
+    expect(result.current.error?.message).toMatch(/reopen the app/);
   });
 
   // The last check's answer comes back once another account is in: "reopen the app" is about the last account's trip.
@@ -536,13 +536,13 @@ describe("M1: a trip is finished only when the server says granted", () => {
         const { result, rerender } = await mount();
         await deliver(purchase("tx-1", productId));
         for (let i = 0; i < 45; i++) await pollOnce();
-        expect(result.current.error?.message).toMatch(/taking longer/);
+        expect(result.current.error?.message).toMatch(/taking a while/);
         const check = () => act(async () => void (await queryClient.refetchQueries({ queryKey: entitlementsKey("user-1") })));
 
         if (how === "a check shows it owned") {
           // Not yet owned: it stays.
           await check();
-          expect(result.current.error?.message).toMatch(/taking longer/);
+          expect(result.current.error?.message).toMatch(/taking a while/);
           mockList.mockResolvedValue(owns([productId], 0));
           await check();
         } else {
@@ -617,7 +617,7 @@ describe("M2: a purchase the server turns down", () => {
     await deliver(p);
 
     expect(finishTransaction).toHaveBeenCalledWith({ purchase: p, isConsumable: productId === TRIP_PRODUCT_ID });
-    expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/refunded or already used/) });
+    expect(result.current.error).toEqual({ productId, message: expect.stringMatching(/refunded or has already been used/) });
     expect(result.current.error?.message).toMatch(/info@blacksandsdigital\.nz/);
   });
 
@@ -632,7 +632,7 @@ describe("M2: a purchase the server turns down", () => {
 
     expect(finishTransaction).toHaveBeenCalledWith({ purchase: trip, isConsumable: true });
     expect(result.current.pendingProductId).toBeNull();
-    expect(result.current.error?.message).toMatch(/refunded or already used/);
+    expect(result.current.error?.message).toMatch(/refunded or has already been used/);
   });
 });
 
@@ -1941,7 +1941,7 @@ describe("R17: a trip paid for, or sent for approval, and not granted yet can't 
     await act(async () => result.current.requestBuy(TRIP_PRODUCT_ID));
     await deliver(trip);
     for (let i = 0; i < 45; i++) await pollOnce();
-    expect(result.current.error?.message).toMatch(/Reopen the app/);
+    expect(result.current.error?.message).toMatch(/reopen the app/);
     const [bought, started, registers] = [purchases(), starts(), mockRegister.mock.calls.length];
     let answer!: (value: object) => void;
     mockRegister.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
@@ -2517,7 +2517,7 @@ describe("buying", () => {
 
     expect(result.current.error).toEqual({
       productId: TRIP_PRODUCT_ID,
-      message: "Couldn't start purchase. Please try again.",
+      message: "Couldn’t start the purchase. Try again.",
     });
     expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { iap_error_code: "sku-not-found" } });
   });

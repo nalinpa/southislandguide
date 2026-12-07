@@ -386,7 +386,7 @@ describe("Food tips?", () => {
     expect(view.queryByText("Nearly there")).toBeNull();
     expect(soFarOf(view)).toBe("Your trip so far. Queenstown loop, 7 days, January 2027");
     expect(view.getByText("Food tips?")).toBeTruthy();
-    expect(view.getByText("Cafés and places to eat, placed along each day.")).toBeTruthy();
+    expect(view.getByText("Cafés and places to eat along each day.")).toBeTruthy();
     expect(view.getByText("Yes")).toBeTruthy();
     expect(view.getByText("Add the good places to eat")).toBeTruthy();
     expect(view.getByText("No")).toBeTruthy();

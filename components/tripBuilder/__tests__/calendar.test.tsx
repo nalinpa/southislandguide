@@ -137,9 +137,9 @@ describe("the calendar", () => {
     const view = await open();
     await fireEvent.press(day(view, "2027-02-14"));
 
-    const unsure = view.getByLabelText("I don’t know my dates yet. Set your dates later in the app.");
+    const unsure = view.getByLabelText("I don’t know my dates yet. Set your dates later in Trips.");
     expect(within(unsure).getByText("I don’t know my dates yet")).toHaveStyle({ textDecorationLine: "underline" });
-    expect(within(unsure).getByText("Set your dates later in the app.")).not.toHaveStyle({ textDecorationLine: "underline" });
+    expect(within(unsure).getByText("Set your dates later in Trips.")).not.toHaveStyle({ textDecorationLine: "underline" });
     await fireEvent.press(unsure);
     expect(onAnswer).toHaveBeenCalledWith({ step: "dates", value: "unsure" });
   });

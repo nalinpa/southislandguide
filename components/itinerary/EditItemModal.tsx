@@ -33,7 +33,7 @@ const MAX_NOTE_LEN = 280;
 // The two locked rows' words, each the paywall page's title when it opens it, over the one line (A-5, ruling R38).
 const MOVE_LOCKED = "Moving stops between days is a Premium feature";
 const CHANGE_LOCKED = "Changing a trip is a Premium feature";
-const LOCKED_LINE = "Unlock Premium to change your trip any way you like.";
+const LOCKED_LINE = "Unlock Premium to change anything in your trip.";
 
 // The stop's photo, or its type's or category's default (lib/categoryImages.ts) when the
 // place has none.
@@ -167,7 +167,7 @@ export function EditItemModal({
     >
       <Sparkles color={tokens.colors.selected} size={18} />
       <Text style={styles.lockedMoveText}>{moveUnverified ? PURCHASE_CHECK_MESSAGE_SHORT : title}</Text>
-      <Text style={styles.lockedMoveCta}>{moveUnverified ? "Retry" : "Unlock"}</Text>
+      <Text style={styles.lockedMoveCta}>{moveUnverified ? "Try Again" : "Unlock"}</Text>
     </TouchableOpacity>
   );
 

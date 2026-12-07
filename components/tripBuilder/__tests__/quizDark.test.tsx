@@ -301,7 +301,7 @@ describe("the quiz in dark", () => {
     expect(StyleSheet.flatten(dayOf("Sunday 17 January 2027").props.style)).toMatchObject({ borderLeftColor: tokens.colors.accent, borderColor: tokens.colors.selected });
     expect(view.getByText("14")).toHaveStyle({ color: "#FFFFFF" });
     expect(dayOf("Friday 15 January 2027")).toHaveStyle({ backgroundColor: tokens.colors.selFill, borderColor: tokens.colors.selected });
-    expect(view.getByText("Set your dates later in the app.")).toHaveStyle({ color: tokens.colors.text2 });
+    expect(view.getByText("Set your dates later in Trips.")).toHaveStyle({ color: tokens.colors.text2 });
     expect([tokens.colors.accent, tokens.colors.selected, tokens.colors.selFill, tokens.colors.text2].every((c) => darks.has(c))).toBe(true);
   });
 
@@ -323,21 +323,21 @@ describe("the quiz in dark", () => {
   });
 
   // 1.7: the trip page of a trip not paid for yet, on a phone and on a wide screen: its card, its Why rows, what the
-  // route has nothing for, the season tip and Start again; its button, the line under it and a message over it, and a
+  // route has nothing for, the season tip and Start Again; its button, the line under it and a message over it, and a
   // purchase under way.
   it("draws a trip's page in dark colours only, on a phone and on a wide screen", async () => {
     const trips = quizTrips(ALL, TODAY);
     expect(trips.length).toBeGreaterThan(0);
     for (const wide of [false, true]) {
       require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
-      for (const props of [{ message: "Couldn't start purchase. Please try again." }, { busy: true }]) {
+      for (const props of [{ message: "Couldn’t start the purchase. Try again." }, { busy: true }]) {
         const view = await render(
           <TripTaste
             trip={trips[0]}
             trips={trips}
             state={ALL}
             today={TODAY}
-            line="Save it, change anything, get every place in the guide."
+            line="Save it, change anything and get every place in the guide."
             onUnlock={noop}
             onAgain={noop}
             {...props}
@@ -352,7 +352,7 @@ describe("the quiz in dark", () => {
     }
   });
 
-  // 1.7, Task 11: the paywall's page for the builder's trip, on a phone and on a wide screen: its card, What's included
+  // 1.7, Task 11: the paywall's page for the builder's trip, on a phone and on a wide screen: its card, What’s included
   // and its pictures, its days, a question open; its bar with a message over the button, a purchase under way, and its
   // button held while what the account owns is checked (Task S). And the short cards: can't check, and paid with its
   // button held.
@@ -364,9 +364,9 @@ describe("the quiz in dark", () => {
         visible
         from="builder"
         productId={TRIP_PREMIUM_PRODUCT_ID}
-        title="Unlock this trip"
-        buyLabel="Unlock this trip"
-        message="Pay once and your trip is saved to Trips, ready to change."
+        title="Unlock This Trip"
+        buyLabel="Unlock This Trip"
+        message="Pay once. Your trip is saved to Trips and yours to change."
         onClose={noop}
         onBuy={noop}
         onRetry={noop}
@@ -379,14 +379,14 @@ describe("the quiz in dark", () => {
     for (const wide of [false, true]) {
       require("@blacksands/ui").__setWide(wide, { width: 669, height: 951 });
       for (const [purchase, checking] of [
-        [{ error: { productId: TRIP_PREMIUM_PRODUCT_ID, message: "Couldn't start purchase. Please try again." } }, false],
+        [{ error: { productId: TRIP_PREMIUM_PRODUCT_ID, message: "Couldn’t start the purchase. Try again." } }, false],
         [{ pendingProductId: TRIP_PREMIUM_PRODUCT_ID }, false],
         [{}, true],
       ] as const) {
         Object.assign(mockPurchase, { prices: { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" }, purchasingProductId: null, pendingProductId: null, error: null }, purchase);
         const view = await render(paywall({ checking }));
         await fireEvent.press(view.getByRole("button", { name: "Is it a subscription?" }));
-        expect(view.getByText("No. It's one payment, not a subscription.")).toBeTruthy();
+        expect(view.getByText("No. You pay once.")).toBeTruthy();
         expect(view.getByText("Your trip, day by day")).toBeTruthy();
         if (checking) expect(view.getByText("Loading…")).toBeTruthy();
         expect(lightColours(view.toJSON())).toEqual([]);
@@ -399,7 +399,7 @@ describe("the quiz in dark", () => {
       await card.unmount();
       // The paid card, its button held while what the account owns is checked.
       const paid = await render(paywall({ paid: true, checking: true }));
-      expect(paid.getByRole("button", { name: "Unlock this trip" })).toBeDisabled();
+      expect(paid.getByRole("button", { name: "Unlock This Trip" })).toBeDisabled();
       expect(lightColours(paid.toJSON())).toEqual([]);
       await paid.unmount();
     }

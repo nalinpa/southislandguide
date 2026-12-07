@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@blacksands/client": "^0.4.10",
-    "@blacksands/components": "^0.13.3",
+    "@blacksands/components": "^0.13.4",
     "@blacksands/hooks": "^0.4.9",
     "@blacksands/ui": "^0.7.3",
     "@expo/ui": "~58.0.28",

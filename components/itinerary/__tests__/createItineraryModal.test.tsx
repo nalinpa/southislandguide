@@ -73,7 +73,7 @@ jest.mock("react-native-safe-area-context", () => ({
 import React from "react";
 import { Alert, StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
-import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, notifyManager, onlineManager } from "@tanstack/react-query";
 import { ApiError } from "@blacksands/client";
 
 import { CreateItineraryModal } from "@/components/itinerary/CreateItineraryModal";
@@ -384,6 +384,7 @@ describe("New Trip without premium", () => {
     });
     afterEach(() => {
       mockGate.real = false;
+      onlineManager.setOnline(true);
       client.clear();
     });
 
@@ -433,6 +434,25 @@ describe("New Trip without premium", () => {
 
       expect(view.queryByTestId("paywall")).toBeNull();
       expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    // R67: with no signal the ask waits for it. Not "Loading…" till then: can't check, with Try Again, and nothing
+    // bought; once signal is back the ask goes out and the page sells on its answer.
+    it("can't check with no signal, and sells once the ask goes out and lands", async () => {
+      mockApi.entitlements.list.mockResolvedValue(NOTHING);
+      onlineManager.setOnline(false);
+      const view = await openPaywall();
+
+      expect(view.getByText("Can’t check your purchases")).toBeTruthy();
+      expect(view.queryByText("Loading…")).toBeNull();
+      expect(view.getByText("Try Again")).toBeTruthy();
+      expect(mockApi.entitlements.list).not.toHaveBeenCalled();
+
+      await act(async () => void onlineManager.setOnline(true));
+      await waitFor(() => expect(bar(view).getByText("Unlock Premium")).toBeTruthy());
+      expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+      await fireEvent.press(bar(view).getByText("Unlock Premium"));
+      expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
     });
 
     it("asks once each time it opens, not at every draw", async () => {

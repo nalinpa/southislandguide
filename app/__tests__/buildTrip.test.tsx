@@ -3107,6 +3107,8 @@ describe("a trip that is paid for (1.7)", () => {
       ["what the account owns is loading", () => Object.assign(mockGate, { loading: true })],
       // final review I1: the answer held may miss a purchase made on the website since
       ["a check of what the account owns is on its way", () => Object.assign(mockGate, { fetching: true })],
+      // R67: or the last one failed (no signal included)
+      ["the last check of what the account owns failed", () => Object.assign(mockGate, { failed: true })],
       ["the account now has premium, so the trip alone is on offer", () => Object.assign(mockGate, { premium: true })],
       ["a purchase of the bundle is under way", () => (mockPurchase.pendingProductId = TRIP_PREMIUM_PRODUCT_ID)],
       // whose own answer is in, with the same price: still not theirs to buy (F2)
@@ -3184,6 +3186,12 @@ describe("a trip that is paid for (1.7)", () => {
       expect(sheet(view).getByText(PAID_UNUSED)).toBeTruthy();
       expect(sheet(view).queryByText("Can’t check your purchases")).toBeNull();
       expect(mockRecheck).not.toHaveBeenCalled();
+
+      // and its button still unlocks it: pay stops on a failed check only over a price (R67)
+      await fireEvent.press(sheetButton(view, NO_CHARGE));
+      await opened();
+      expect(mockSpend).toHaveBeenCalledTimes(1);
+      expect(mockBuy).not.toHaveBeenCalled();
     });
 
     // The same for the paid card (a paid trip not used yet), open while the account's answer reloads: its button is

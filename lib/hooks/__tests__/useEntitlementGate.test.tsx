@@ -479,13 +479,29 @@ describe("an answer held from before", () => {
     expect(result.current).toMatchObject({ fetching: false, premium: true, failed: false });
   });
 
-  it("says fetching while the check waits for signal", async () => {
+  // R67: with no signal the check waits, and would hold Buy at "Loading…" till signal is back. It counts as failed
+  // instead: the paywall's "can't check" card with Try Again.
+  it("says failed, not fetching, while the check waits for signal, and not once it's done", async () => {
     onlineManager.setOnline(false);
     const { result } = await mountGate(phone("user-1", owns()));
 
     await act(async () => result.current.recheck());
+    expect(result.current).toMatchObject({ fetching: false, failed: true, loading: false, unknown: false });
 
-    expect(result.current).toMatchObject({ fetching: true, loading: false, unknown: false });
+    await act(async () => void onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current).toMatchObject({ fetching: false, failed: false }));
+  });
+
+  // R13, with no signal: a held Premium answer keeps the places open.
+  it("keeps a Premium owner's places open while the check waits for signal", async () => {
+    onlineManager.setOnline(false);
+    const client = phone("user-1", owns(PREMIUM_PRODUCT_ID));
+    const { result } = await mountGate(client);
+
+    await act(async () => result.current.recheck());
+
+    expect(result.current).toMatchObject({ failed: true, premium: true });
+    expect(result.current.isSiteLocked(client.getQueryData<Site>(PLACE_PAGE)!)).toBe(false);
   });
 
   it("says failed when its check fails, and not once one works", async () => {

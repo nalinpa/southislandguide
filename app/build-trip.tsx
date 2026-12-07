@@ -511,7 +511,8 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
     if (live.current || !tapUid || now.uid !== tapUid || now.gate.loading || now.gate.fetching || now.gate.unknown) return;
     const offer = offerOf(trip);
     if (!offer) return;
-    if (offer.kind === "buy" && (tapped.kind !== "buy" || tapped.productId !== offer.productId || under(offer.productId))) return;
+    // Nor over a price while the last check failed, or waits for signal (R67): a paid trip still unlocks.
+    if (offer.kind === "buy" && (now.gate.failed || tapped.kind !== "buy" || tapped.productId !== offer.productId || under(offer.productId))) return;
     const u: Unlock = { uid: tapUid, trip, state, over, spendId, productId: offer.kind === "buy" ? offer.productId : null, at: Date.now() };
     set(u);
     setWaitedOut(false);

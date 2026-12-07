@@ -204,7 +204,7 @@ describe("the page", () => {
 
     const premium = await open();
     expect(premium.queryByText("You also get:")).toBeNull();
-    expect(premium.queryByText(/Your account has Premium already/)).toBeNull();
+    expect(premium.queryByText(/You already have Premium/)).toBeNull();
     expect(premium.queryByText("Your custom trip")).toBeNull();
     expect(premium.getByText("Every place on the map")).toBeTruthy();
   });

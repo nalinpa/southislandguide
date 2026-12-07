@@ -104,7 +104,7 @@ export const TOUR_STEPS: TourStep[] = [
     // other Sign In buttons open it.
     guestLink: { label: "Have an account? Sign in", opens: "/(auth)/login", button: "signin" },
     title: "Build Your Trip",
-    body: "Answer a few questions and we’ll plan your days. You’ll see a preview before you pay.",
+    body: "Answer a few questions and we’ll plan your days.",
   },
 ];
 

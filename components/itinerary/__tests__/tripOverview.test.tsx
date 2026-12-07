@@ -130,7 +130,7 @@ describe("TripOverview", () => {
       [at("d", "chc-a")],
     ]);
 
-    expect(view.getAllByText("Runs past 10pm")).toHaveLength(1);
+    expect(view.getAllByText("Runs past 10 PM")).toHaveLength(1);
   });
 
   it("opens the day that was tapped", async () => {

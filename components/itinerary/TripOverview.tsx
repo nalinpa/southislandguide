@@ -184,7 +184,7 @@ export function TripOverview({
                 </View>
               ) : null}
 
-              {overflows ? <Text style={[styles.overflow, wide && styles.detailWide]}>Runs past 10pm</Text> : null}
+              {overflows ? <Text style={[styles.overflow, wide && styles.detailWide]}>Runs past 10 PM</Text> : null}
             </View>
             {selected && onDeleteDay ? (
               <TouchableOpacity

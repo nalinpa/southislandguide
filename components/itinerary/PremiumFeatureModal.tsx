@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { AccessibilityInfo, View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, StatusBar } from "react-native";
+import { AccessibilityInfo, AppState, View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, StatusBar } from "react-native";
 import { SafeAreaView, type Edges } from "react-native-safe-area-context";
 import { X, Sparkles } from "lucide-react-native";
 
@@ -99,6 +99,21 @@ export function PremiumFeatureModal({
       onRetry?.();
     }
   }, [visible, sells]); // eslint-disable-line react-hooks/exhaustive-deps
+  // And again each time the app comes back from the background while it's up selling: left open while Premium is bought
+  // on the website, it would sell on the answer from before (R68). Only "background" counts as away: the App Store's
+  // sheet and Face ID make the app "inactive" without leaving it.
+  useEffect(() => {
+    if (!visible || !sells) return;
+    let away = false;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "background") away = true;
+      else if (next === "active" && away) {
+        away = false;
+        onRetry?.();
+      }
+    });
+    return () => subscription.remove();
+  }, [visible, sells, onRetry]);
   // The store's own price, when it has answered; the button works without it. The builder's trip page (the one with a
   // trip) says "Unlock This Trip · $X" (the owner's copy pass, 2026-12-07: the dot, as every other caller has it).
   const price = paid ? undefined : prices[productId];

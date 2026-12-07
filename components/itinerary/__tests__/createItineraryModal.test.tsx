@@ -71,7 +71,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 import React from "react";
-import { Alert, StyleSheet } from "react-native";
+import { Alert, AppState, StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider, notifyManager, onlineManager } from "@tanstack/react-query";
 import { ApiError } from "@blacksands/client";
@@ -453,6 +453,67 @@ describe("New Trip without premium", () => {
       expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
       await fireEvent.press(bar(view).getByText("Unlock Premium"));
       expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+    });
+
+    // R68: a page left open while Premium is bought on the website. Asked again when the app comes back from the
+    // background; not after a sheet over it (the App Store's, Face ID), which only makes the app inactive; never once
+    // the page is shut. The listeners here go when they're removed, as the app's own do.
+    describe("back from the background", () => {
+      const PREMIUM = { entitlements: [{ productId: "kiwiguide_premium", purchaseId: "web", grantedAt: "2026-12-07" }], paidTrips: 0 };
+      const listeners = new Set<(state: string) => void>();
+      // Swapped, and the preset's own put back after: a spy's restore would reset the preset's mock with it.
+      const presets = AppState.addEventListener;
+      beforeEach(() => {
+        listeners.clear();
+        AppState.addEventListener = ((_type: string, listener: (state: string) => void) => {
+          listeners.add(listener);
+          return { remove: () => listeners.delete(listener) };
+        }) as never;
+      });
+      afterEach(() => {
+        AppState.addEventListener = presets;
+      });
+      const goes = (...states: string[]) => act(async () => states.forEach((state) => [...listeners].forEach((l) => l(state))));
+
+      it("asks again, holds Buy till the answer lands, and sells nothing once it says Premium", async () => {
+        mockApi.entitlements.list.mockResolvedValue(NOTHING);
+        const view = await openPaywall();
+        expect(bar(view).getByText("Unlock Premium")).toBeTruthy();
+        expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+
+        let land!: (value: object) => void;
+        mockApi.entitlements.list.mockReturnValue(new Promise((resolve) => (land = resolve)));
+        await goes("inactive", "background", "active");
+
+        expect(mockApi.entitlements.list).toHaveBeenCalledTimes(2);
+        await fireEvent.press(bar(view).getByText("Loading…"));
+        expect(mockBuy).not.toHaveBeenCalled();
+
+        await act(async () => land(PREMIUM));
+        expect(view.queryByTestId("paywall")).toBeNull();
+        expect(mockBuy).not.toHaveBeenCalled();
+      });
+
+      it("doesn't ask after a sheet over the app: inactive, then active", async () => {
+        mockApi.entitlements.list.mockResolvedValue(NOTHING);
+        const view = await openPaywall();
+
+        await goes("inactive", "active");
+
+        expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+        expect(bar(view).getByText("Unlock Premium")).toBeTruthy();
+      });
+
+      it("doesn't ask once the page is shut", async () => {
+        mockApi.entitlements.list.mockResolvedValue(NOTHING);
+        const view = await openPaywall();
+        await fireEvent.press(view.getByText("Not Now"));
+        expect(view.queryByTestId("paywall")).toBeNull();
+
+        await goes("inactive", "background", "active");
+
+        expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("asks once each time it opens, not at every draw", async () => {

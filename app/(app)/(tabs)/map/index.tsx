@@ -55,6 +55,8 @@ export default function MapScreen() {
     premium,
     loading: entitlementsLoading,
     unknown: entitlementsUnknown,
+    fetching: entitlementsFetching,
+    failed: entitlementsFailed,
     recheck: recheckEntitlements,
     isSiteLocked,
   } = useEntitlementGate(uid);
@@ -332,9 +334,9 @@ export default function MapScreen() {
       onClose={() => setShowPremiumAdd(false)}
       title="Planning trips is a Premium feature"
       message="Unlock Premium to add places and plan your trip."
-      unverified={cantCheck}
+      unverified={cantCheck || entitlementsFailed}
       onRetry={recheckEntitlements}
-      checking={entitlementsLoading}
+      checking={entitlementsLoading || entitlementsFetching}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />
   );

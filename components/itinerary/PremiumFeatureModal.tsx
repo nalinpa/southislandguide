@@ -21,13 +21,14 @@ type PremiumFeatureModalProps = {
   onBuy: () => void;
   title?: string;
   message?: string;
-  // Entitlements are `unknown`: this user may already own the unlock, so ask for a re-check
+  // Entitlements are `unknown`, or the last check failed: this user may already own the unlock, so ask for a re-check
   // instead of a second purchase.
   unverified?: boolean;
   onRetry?: () => void;
-  // What the account owns is being checked (the host's gate loading): nothing is bought then (owner, 2026-12-06), so the
-  // button waits. Required, from the gate the host already reads: one read here would mount later than the host's (an
-  // editor's stop, a sheet's opening, the builder's taste) and, with no answer saved, ask for it again each time.
+  // What the account owns is being checked (the host's gate loading or fetching): nothing is bought then (owner,
+  // 2026-12-06), so the button waits. Required, from the gate the host already reads: one read here would mount later
+  // than the host's (an editor's stop, a sheet's opening, the builder's taste) and, with no answer saved, ask for it
+  // again each time.
   checking: boolean;
   // What it sells and which screen asked, for the paywall_shown event (never a place's name or an id of the user's).
   productId?: string;
@@ -85,13 +86,17 @@ export function PremiumFeatureModal({
   // card; anything sold is the page. One Modal for both, see-through, with the page drawn opaque inside it: iOS doesn't
   // reliably change how a Modal is presented while it's open, and this can go from one to the other while it is.
   const sells = !unverified && !paid;
-  // Once each time it opens selling (never for the short card), however often it goes to the card and back while open.
+  // Once each time it opens selling (never for the short card), however often it goes to the card and back while open:
+  // paywall_shown, and a fresh look at what the account owns (onRetry, the host's recheck), so Buy waits, on the host's
+  // `checking`, for an answer asked for after the page opened. One held from before may miss a purchase made on the
+  // website since (final review I1).
   const logged = useRef(false);
   useEffect(() => {
     if (!visible) logged.current = false;
     else if (sells && !logged.current) {
       logged.current = true;
       logEvent("paywall_shown", { from, product: productId });
+      onRetry?.();
     }
   }, [visible, sells]); // eslint-disable-line react-hooks/exhaustive-deps
   // The store's own price, when it has answered; the button works without it. The builder's trip page (the one with a

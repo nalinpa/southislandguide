@@ -102,7 +102,7 @@ jest.mock("@/components/itinerary/AddToTripModal", () => ({ AddToTripModal: stub
 // Pressing it is its buy button. mounts: how often the map has mounted it (it stays mounted while the map loads: Task 11,
 // open point 2). real: one test draws the real paywall, for its own Close.
 // `selling`: how often it has been drawn as the page, which counts a draw the screen's last one no longer shows.
-const mockPaywall = { mounts: 0, real: false, selling: 0 };
+const mockPaywall = { mounts: 0, real: false, selling: 0, props: {} as any };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
   PremiumFeatureModal: (props: any) => {
     const React = require("react");
@@ -112,6 +112,7 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => ({
     }, []);
     if (mockPaywall.real) return React.createElement(jest.requireActual("@/components/itinerary/PremiumFeatureModal").PremiumFeatureModal, props);
     const { visible, onBuy, onRetry, unverified } = props;
+    mockPaywall.props = props;
     if (visible && !unverified) mockPaywall.selling++;
     return visible ? React.createElement(Text, { onPress: unverified ? onRetry : onBuy }, unverified ? "Premium Modal (can't check)" : "Premium Modal") : null;
   },
@@ -143,6 +144,8 @@ const mockGate = {
   paidTrips: 0,
   loading: false,
   unknown: false,
+  fetching: false,
+  failed: false,
   recheck: jest.fn(),
   isSiteLocked: (site: any) => !!site.isPremium && !mockGate.premium,
 };
@@ -242,6 +245,8 @@ beforeEach(() => {
   mockGate.premium = true;
   mockGate.unknown = false;
   mockGate.loading = false;
+  mockGate.fetching = false;
+  mockGate.failed = false;
   mockTrips.itineraries = [];
   mockTrips.addFlow = "create";
   mockMapStore.selectedLocationId = null;
@@ -698,6 +703,21 @@ describe("adding to an itinerary", () => {
     mockGate.premium = true;
     await view.rerender(<MapScreen />);
     expect(view.queryByText("Premium Modal")).toBeNull();
+  });
+
+  // Final review I1: the answer held may miss Premium bought on the website since. A check on its way holds Buy; one
+  // that failed is "can't check".
+  it.each([
+    ["a check is on its way", { fetching: true }, { checking: true, unverified: false }],
+    ["the last check failed", { failed: true }, { checking: false, unverified: true }],
+  ])("hands the paywall what the account owns when %s", async (_n, gate, page) => {
+    Object.assign(mockGate, { premium: false, ...gate });
+    mockMapStore.selectedLocationId = "s3";
+    const view = await render(<MapScreen />);
+
+    await fireEvent.press(view.getByText("Add to Trip"));
+
+    expect(mockPaywall.props).toMatchObject({ visible: true, ...page });
   });
 
   it("asks to check again, not to buy, when purchases can't be checked", async () => {

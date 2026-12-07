@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from "react";
-import { useIsRestoring, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { notifyManager, useIsRestoring, useQueryClient } from "@tanstack/react-query";
 
 import { hasPremium } from "@/lib/constants/commerce";
 import { hooksBag, QUERY_KEY_PREFIX } from "@/lib/hooksBag";
@@ -121,5 +121,16 @@ export function useEntitlementGate(uid: string | null) {
     queryClient.refetchQueries({ queryKey: [...QUERY_KEY_PREFIX, "entitlements", uid] });
   }, [queryClient, uid]);
 
-  return { entitledProductIds, premium, paidTrips, loading: !settled, unknown, recheck, isSiteLocked };
+  // Final review I1: an answer already held reads as known (for 5 minutes, or after a check that failed), but a purchase
+  // made since on the website isn't in it. So every Buy also waits while a check is on its way (`fetching`, held up by
+  // no signal included), and a paywall says "can't check" when the last check failed (`failed`). Only for selling: the
+  // places go by the held answer, so a Premium owner's stay open with no answer (R13). Read from the query cache, told
+  // in the same batch as the hook's own answer, since useEntitlements doesn't report a check on its way.
+  const fetching = useSyncExternalStore(
+    useCallback((changed: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(changed)), [queryClient]),
+    () => (queryClient.getQueryState([...QUERY_KEY_PREFIX, "entitlements", uid])?.fetchStatus ?? "idle") !== "idle",
+  );
+  const failed = entitlements.err !== "";
+
+  return { entitledProductIds, premium, paidTrips, loading: !settled, unknown, recheck, isSiteLocked, fetching, failed };
 }

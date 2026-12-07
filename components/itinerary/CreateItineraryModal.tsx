@@ -82,7 +82,7 @@ export function CreateItineraryModal({
   const { itineraries, saveItinerary, isSaving } = useItineraries();
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
-  const { premium, loading: gateLoading, unknown, recheck } = useEntitlementGate(uid);
+  const { premium, loading: gateLoading, unknown, fetching, failed, recheck } = useEntitlementGate(uid);
   // "Can't check", kept through a reload of the same account's answer (useCantCheck): the paywall's Try Again, or Edit
   // Trip's Retry. The card, the banner and the save's words all read it, so none of them blink to the Premium ones.
   const cantCheck = useCantCheck({ loading: gateLoading, unknown }, uid);
@@ -616,9 +616,9 @@ export function CreateItineraryModal({
           onClose={() => setPaywall(false)}
           title="This is a Premium trip"
           message="Unlock Premium to use every suggested trip and plan your own."
-          unverified={cantCheck}
+          unverified={cantCheck || failed}
           onRetry={recheck}
-          checking={gateLoading}
+          checking={gateLoading || fetching}
           onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
         />
       </SafeAreaView>

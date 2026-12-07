@@ -87,7 +87,7 @@ jest.mock("expo-crypto", () => ({ randomUUID: () => mockUUID() }));
 // What the account owns (useEntitlementGate, its own tests): premium and no paid trip unless a test says otherwise, so a
 // hand-checked trip saves on pick, as every trip did in 1.6. A test changes it and redraws, as a fresh answer would.
 const mockRecheck = jest.fn();
-const mockGate = { premium: true, paidTrips: 0, loading: false, unknown: false, recheck: () => mockRecheck() };
+const mockGate = { premium: true, paidTrips: 0, loading: false, unknown: false, fetching: false, failed: false, recheck: () => mockRecheck() };
 // A copy at every draw, as the hook's own answer is a new object: what a tap kept from its draw is that draw's.
 jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => ({ ...mockGate }) }));
 // The purchase provider as a screen reads it (lib/iap/PurchaseProvider, its own tests). A Buy tap puts the purchase
@@ -341,7 +341,7 @@ beforeEach(async () => {
   mockNet.isInternetReachable = true;
   mockLookup = { places: () => undefined, list: [], ready: false, count: 0, err: "", refresh: jest.fn() };
   mockRouter.canGoBack.mockReturnValue(true);
-  Object.assign(mockGate, { premium: true, paidTrips: 0, loading: false, unknown: false });
+  Object.assign(mockGate, { premium: true, paidTrips: 0, loading: false, unknown: false, fetching: false, failed: false });
   Object.assign(mockPurchase, {
     prices: { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00", [TRIP_PRODUCT_ID]: "$15.00", [PREMIUM_PRODUCT_ID]: "$20.00" },
     purchasingProductId: null,
@@ -2878,6 +2878,9 @@ describe("a trip that is paid for (1.7)", () => {
     it("waits for a grant the account doesn't show yet: no price, no second purchase, then saves and spends once", async () => {
       const view = await tasteOf();
       await unlock(view, ALONE);
+      // The page asked once as it opened (final review I1); the wait's own asks from here.
+      expect(mockRecheck).toHaveBeenCalledTimes(1);
+      mockRecheck.mockClear();
 
       // granted, but the payment service still says no paid trip
       mockPurchase.lastGrant = { productId: TRIP_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
@@ -3102,6 +3105,8 @@ describe("a trip that is paid for (1.7)", () => {
 
     it.each([
       ["what the account owns is loading", () => Object.assign(mockGate, { loading: true })],
+      // final review I1: the answer held may miss a purchase made on the website since
+      ["a check of what the account owns is on its way", () => Object.assign(mockGate, { fetching: true })],
       ["the account now has premium, so the trip alone is on offer", () => Object.assign(mockGate, { premium: true })],
       ["a purchase of the bundle is under way", () => (mockPurchase.pendingProductId = TRIP_PREMIUM_PRODUCT_ID)],
       // whose own answer is in, with the same price: still not theirs to buy (F2)
@@ -3143,6 +3148,42 @@ describe("a trip that is paid for (1.7)", () => {
       await redraw(view);
       await fireEvent.press(sheetButton(view, BUNDLE));
       expect(alertSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Final review I1: the page asks again as it opens. While that check is on its way its button is held, as for a
+    // load, and start refuses too; a check that failed is "can't check" over a price, never a sale.
+    it("asks as the paywall opens, holds its button till the check lands, and can't check when it failed", async () => {
+      mockGate.premium = false;
+      const view = await tasteOf();
+      await fireEvent.press(foot(view).getByText(UNLOCK));
+      expect(mockRecheck).toHaveBeenCalledTimes(1);
+      Object.assign(mockGate, { fetching: true });
+      await redraw(view);
+
+      expect(sheet(view).queryByText(BUNDLE)).toBeNull();
+      await fireEvent.press(within(sheet(view).getByTestId("paywall-bar")).getByRole("button", { name: "Loading…" }));
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockBuy).not.toHaveBeenCalled();
+
+      Object.assign(mockGate, { fetching: false, failed: true });
+      await redraw(view);
+      expect(sheet(view).getByText("Can’t check your purchases")).toBeTruthy();
+      expect(sheet(view).queryByText(BUNDLE)).toBeNull();
+      expect(mockBuy).not.toHaveBeenCalled();
+
+      await redraw(view);
+      expect(mockRecheck).toHaveBeenCalledTimes(1);
+    });
+
+    // A paid trip not used yet sells nothing, so a failed check leaves its card as it is.
+    it("keeps the paid card when the last check failed", async () => {
+      Object.assign(mockGate, { premium: false, paidTrips: 1, failed: true });
+      const view = await tasteOf();
+      await fireEvent.press(foot(view).getByText(UNLOCK));
+
+      expect(sheet(view).getByText(PAID_UNUSED)).toBeTruthy();
+      expect(sheet(view).queryByText("Can’t check your purchases")).toBeNull();
+      expect(mockRecheck).not.toHaveBeenCalled();
     });
 
     // The same for the paid card (a paid trip not used yet), open while the account's answer reloads: its button is
@@ -3258,7 +3299,6 @@ describe("a trip that is paid for (1.7)", () => {
     it("never throws away the account's check on its way: a slow read lands, and the trip unlocks then", async () => {
       mockGate.premium = false;
       mockQueryClient.setQueryData(ENT(), OWNS(0));
-      mockRecheck.mockImplementation(() => void mockQueryClient.refetchQueries({ queryKey: ENT() }));
       let reads = 0;
       const slowRead = () => {
         reads += 1;
@@ -3266,6 +3306,8 @@ describe("a trip that is paid for (1.7)", () => {
       };
       const view = await tasteOf();
       await unlock(view, BUNDLE);
+      // The page's own ask as it opened (final review I1) landed long before the grant; the wait's go to the cache.
+      mockRecheck.mockImplementation(() => void mockQueryClient.refetchQueries({ queryKey: ENT() }));
       mockPurchase.lastGrant = { productId: TRIP_PREMIUM_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
       await redraw(view);
       // the provider's own read after the grant
@@ -3632,6 +3674,9 @@ describe("a trip that is paid for (1.7)", () => {
       it("still says it went through at the wait's limit when the account's check is on its way at every tick", async () => {
         const view = await tasteOf();
         await unlock(view, ALONE);
+        // The page asked once as it opened (final review I1); the wait asks nothing from here.
+        expect(mockRecheck).toHaveBeenCalledTimes(1);
+        mockRecheck.mockClear();
         mockPurchase.lastGrant = { productId: TRIP_PRODUCT_ID, transactionId: "tx-1", at: Date.now() + 1 };
         mockPurchase.purchasingProductId = null;
         await redraw(view);

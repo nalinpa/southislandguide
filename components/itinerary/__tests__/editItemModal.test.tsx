@@ -323,6 +323,8 @@ describe("the paywall page", () => {
   it("stays up through a reload of what the account owns, its button held, shown once, and turns to Can't check if that's the answer", async () => {
     const view = await open(locked);
     await fireEvent.press(view.getByText(CHANGE));
+    // The page asks once as it opens (final review I1).
+    expect(locked.onRecheck).toHaveBeenCalledTimes(1);
 
     await view.rerender(editor({ ...locked, moveChecking: true }));
     expect(pageBar(view).queryByText("Unlock Premium")).toBeNull();
@@ -335,11 +337,13 @@ describe("the paywall page", () => {
     expect(page(view)).toBeNull();
     expect(within(view.getByTestId("paywall")).getByText("Can’t check your purchases")).toBeTruthy();
     await fireEvent.press(within(view.getByTestId("paywall")).getByText("Try Again"));
-    expect(locked.onRecheck).toHaveBeenCalledTimes(1);
+    expect(locked.onRecheck).toHaveBeenCalledTimes(2);
 
     await view.rerender(editor(locked));
     expect(page(view)).toBeTruthy();
     expect((logEvent as jest.Mock).mock.calls.filter((c) => c[0] === "paywall_shown")).toHaveLength(1);
+    // Back to the page while still open: not asked again.
+    expect(locked.onRecheck).toHaveBeenCalledTimes(2);
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
   });
 

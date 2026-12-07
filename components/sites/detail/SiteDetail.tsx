@@ -83,6 +83,8 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
     premium,
     loading: entitlementsLoading,
     unknown: entitlementsUnknown,
+    fetching: entitlementsFetching,
+    failed: entitlementsFailed,
     recheck,
     isSiteLocked,
   } = useEntitlementGate(uid);
@@ -232,9 +234,9 @@ export function SiteDetail({ id, pane = false }: { id: string; pane?: boolean })
       from="place"
       onClose={() => setShowPaywall(false)}
       {...paywallWords}
-      unverified={cantCheck}
+      unverified={cantCheck || entitlementsFailed}
       onRetry={recheck}
-      checking={entitlementsLoading}
+      checking={entitlementsLoading || entitlementsFetching}
       // A guest is asked to sign in (the provider's ask, then the login screen): the page shuts first, so that isn't
       // under it (Part A point 1).
       onBuy={() => {

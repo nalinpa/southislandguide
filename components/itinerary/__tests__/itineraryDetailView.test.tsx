@@ -182,7 +182,7 @@ jest.mock("@/lib/tripCalendar", () => ({ addTripToCalendar: (...args: any[]) => 
 // How often the trip has mounted its paywall: it stays mounted while the trip's purchases reload (Task 11, open point 2).
 // And how often it has been drawn as the page (selling), which counts a draw the screen's last one no longer shows.
 // real: one test draws the real paywall, for its held button.
-const mockPaywallMounts = { n: 0, selling: 0, real: false };
+const mockPaywallMounts = { n: 0, selling: 0, real: false, props: {} as any };
 jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
   const React = require("react");
   const { Text } = require("react-native");
@@ -190,6 +190,7 @@ jest.mock("@/components/itinerary/PremiumFeatureModal", () => {
     // Pressing it is its buy button.
     PremiumFeatureModal: (props: any) => {
       const { visible, onBuy, onRetry, unverified } = props;
+      mockPaywallMounts.props = props;
       React.useEffect(() => {
         mockPaywallMounts.n++;
       }, []);
@@ -225,6 +226,8 @@ const mockGate = {
   paidTrips: 0,
   loading: false,
   unknown: false,
+  fetching: false,
+  failed: false,
   recheck: jest.fn(),
 };
 jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
@@ -297,6 +300,8 @@ beforeEach(() => {
   mockGate.premium = false;
   mockGate.loading = false;
   mockGate.unknown = false;
+  mockGate.fetching = false;
+  mockGate.failed = false;
   mockTrips.itineraries = [makeTrip()];
   mockTrips.loading = false;
   mockTrips.error = null;
@@ -635,6 +640,20 @@ describe("tier gating", () => {
     expect(mockEditor.props).toMatchObject({ moveLocked: true, moveUnverified: false, moveChecking: false });
     expect(Object.keys(mockEditor.props).filter((k) => /buy|unlock/i.test(k))).toEqual([]);
     expect(mockIap.requestBuy).not.toHaveBeenCalled();
+  });
+
+  // Final review I1: the answer held may miss Premium bought on the website since. A check on its way holds every Buy,
+  // the trip's paywall's and the stop editor's; one that failed is "can't check" on both.
+  it.each([
+    ["a check is on its way", { fetching: true }, { checking: true, unverified: false }],
+    ["the last check failed", { failed: true }, { checking: false, unverified: true }],
+  ])("hands the paywall and the stop editor what the account owns when %s", async (_n, gate, page) => {
+    Object.assign(mockGate, gate);
+    const view = await openTrip();
+    await fireEvent.press(view.getByText("Edit Wai-O-Tapu"));
+
+    expect(mockPaywallMounts.props).toMatchObject(page);
+    expect(mockEditor.props).toMatchObject({ moveChecking: page.checking, moveUnverified: page.unverified });
   });
 
   // Part A point 2: the editor's Retry asks for what the account owns again, and with no answer saved that is the

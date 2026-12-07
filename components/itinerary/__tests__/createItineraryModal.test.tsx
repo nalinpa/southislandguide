@@ -41,9 +41,25 @@ const mockTrips = {
 };
 jest.mock("@/lib/hooks/useItineraries", () => ({ useItineraries: () => mockTrips }));
 
-// The paywall this sheet opens for a locked trip reads the gate and the purchase state itself.
-const mockGate = { premium: false, loading: false, unknown: false, recheck: jest.fn() };
-jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
+// The paywall this sheet opens for a locked trip reads the gate and the purchase state itself. `real`: the real gate,
+// on the package's own hooks and a stand-in api, as useEntitlementGate.test.tsx has them.
+const mockGate = { real: false, premium: false, loading: false, unknown: false, recheck: jest.fn() };
+jest.mock("@/lib/hooks/useEntitlementGate", () => ({
+  useEntitlementGate: (uid: string | null) =>
+    mockGate.real ? jest.requireActual("@/lib/hooks/useEntitlementGate").useEntitlementGate(uid) : mockGate,
+}));
+const mockApi = { entitlements: { list: jest.fn() }, locations: { list: jest.fn(async () => []) } };
+jest.mock("@/lib/hooksBag", () => {
+  const hooks = require("@blacksands/hooks");
+  const config = { queryKeyPrefix: ["southislandguide"], normalizeLocation: (raw: unknown) => raw };
+  return {
+    QUERY_KEY_PREFIX: ["southislandguide"],
+    hooksBag: {
+      useEntitlements: (uid: string | null) => hooks.useEntitlements(mockApi, config, uid),
+      useLocations: () => hooks.useLocations(mockApi, config),
+    },
+  };
+});
 jest.mock("@/lib/providers/SessionProvider", () => ({
   useSession: () => ({ session: { status: "authed", uid: "uid-1" } }),
 }));
@@ -56,7 +72,8 @@ jest.mock("react-native-safe-area-context", () => ({
 
 import React from "react";
 import { Alert, StyleSheet } from "react-native";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 import { ApiError } from "@blacksands/client";
 
 import { CreateItineraryModal } from "@/components/itinerary/CreateItineraryModal";
@@ -350,6 +367,88 @@ describe("New Trip without premium", () => {
 
     expect(view.queryByText("Unlock Premium")).toBeNull();
     expect(view.queryByText("Can’t check your purchases")).toBeNull();
+  });
+
+  // Final review I1, through the real gate. The phone holds an answer from a minute ago (nothing bought), fresh enough
+  // that nothing asks again on its own; since then Premium may have been bought on the website. The page asks again as
+  // it opens, and sells only on what that says.
+  describe("an answer held from before", () => {
+    const KEY = ["southislandguide", "entitlements", "uid-1"];
+    const NOTHING = { entitlements: [], paidTrips: 0 };
+    let client: QueryClient;
+    beforeEach(() => {
+      notifyManager.setScheduler((cb) => cb());
+      mockGate.real = true;
+      client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+      client.setQueryData(KEY, NOTHING);
+    });
+    afterEach(() => {
+      mockGate.real = false;
+      client.clear();
+    });
+
+    const sheet = () => (
+      <QueryClientProvider client={client}>
+        <CreateItineraryModal visible {...props} locked showTemplateOption />
+      </QueryClientProvider>
+    );
+    const openPaywall = async () => {
+      const view = await render(sheet());
+      await fireEvent.press(view.getByText("Christchurch in a Day"));
+      await fireEvent.press(view.getByText(locked.label));
+      return view;
+    };
+    const bar = (view: any) => within(view.getByTestId("paywall-bar"));
+
+    it("can't check, and buys nothing, when that ask fails", async () => {
+      mockApi.entitlements.list.mockRejectedValue(new Error("the payment service is down"));
+      const view = await openPaywall();
+
+      await waitFor(() => expect(view.getByText("Can’t check your purchases")).toBeTruthy());
+      expect(view.queryByText("Unlock Premium")).toBeNull();
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    it("holds Buy till the answer asked for lands, then sells on it", async () => {
+      let land!: (value: object) => void;
+      mockApi.entitlements.list.mockReturnValue(new Promise((resolve) => (land = resolve)));
+      const view = await openPaywall();
+
+      expect(bar(view).getByText("Loading…")).toBeTruthy();
+      await fireEvent.press(bar(view).getByText("Loading…"));
+      expect(mockBuy).not.toHaveBeenCalled();
+
+      await act(async () => land(NOTHING));
+      await fireEvent.press(bar(view).getByText("Unlock Premium"));
+      expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
+    });
+
+    it("sells nothing when the answer says Premium was bought since", async () => {
+      let land!: (value: object) => void;
+      mockApi.entitlements.list.mockReturnValue(new Promise((resolve) => (land = resolve)));
+      const view = await openPaywall();
+      expect(view.getByTestId("paywall")).toBeTruthy();
+
+      await act(async () => land({ entitlements: [{ productId: "kiwiguide_premium", purchaseId: "web", grantedAt: "2026-12-07" }], paidTrips: 0 }));
+
+      expect(view.queryByTestId("paywall")).toBeNull();
+      expect(mockBuy).not.toHaveBeenCalled();
+    });
+
+    it("asks once each time it opens, not at every draw", async () => {
+      mockApi.entitlements.list.mockResolvedValue(NOTHING);
+      const view = await openPaywall();
+      expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+
+      await view.rerender(sheet());
+      await view.rerender(sheet());
+      expect(mockApi.entitlements.list).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(view.getByText("Not Now"));
+      await fireEvent.press(view.getByText(locked.label));
+      expect(view.getByTestId("paywall")).toBeTruthy();
+      expect(mockApi.entitlements.list).toHaveBeenCalledTimes(2);
+    });
   });
 });
 

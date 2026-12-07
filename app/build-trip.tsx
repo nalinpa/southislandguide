@@ -508,7 +508,7 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   // product is under way; what has nothing to buy now (a paid trip has come in) goes on to the save.
   const pay = async (trip: QuizTrip, state: QuizState, tapped: TripOffer, over: Itinerary | undefined, spendId: string, tapUid: string | null) => {
     const now = latest.current;
-    if (live.current || !tapUid || now.uid !== tapUid || now.gate.loading || now.gate.unknown) return;
+    if (live.current || !tapUid || now.uid !== tapUid || now.gate.loading || now.gate.fetching || now.gate.unknown) return;
     const offer = offerOf(trip);
     if (!offer) return;
     if (offer.kind === "buy" && (tapped.kind !== "buy" || tapped.productId !== offer.productId || under(offer.productId))) return;
@@ -532,11 +532,12 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
   };
 
   // The paywall's button, or Unlock for a trip theirs already. Not while an unlock is under way, nor before what the
-  // account owns is known, nor while a purchase of the product is (B1, B5, B14). The spend id is made here.
+  // account owns is known, nor while a check of it is on its way (final review I1: the answer held may miss a purchase
+  // made on the website since), nor while a purchase of the product is (B1, B5, B14). The spend id is made here.
   const start = (trip: QuizTrip, state: QuizState) => {
     const offer = offerOf(trip);
     const tapUid = latest.current.uid;
-    if (!offer || live.current || latest.current.gate.loading || (offer.kind === "buy" && under(offer.productId))) return;
+    if (!offer || live.current || latest.current.gate.loading || latest.current.gate.fetching || (offer.kind === "buy" && under(offer.productId))) return;
     const spendId = randomUUID();
     void ask(trip, state, false, (over) => void pay(trip, state, offer, over, spendId, tapUid));
   };
@@ -605,7 +606,8 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
       onUnlock: () => open(trip, state),
       busy: under(product) || (bought && !stuck),
       // Also while an unlock that buys nothing goes on: a kept spend being settled, then the save.
-      held: saving || gate.loading || owing === "settling" || (!!mine && !mine.productId),
+      // A check of what the account owns on its way too: start waits for it, so the button does (final review I1).
+      held: saving || gate.loading || gate.fetching || owing === "settling" || (!!mine && !mine.productId),
       message: said ?? (stuck ? UNCHECKED_MESSAGE : cantCheck ? PURCHASE_CHECK_MESSAGE_SHORT : null),
       onRetry: stuck ? gate.recheck : owing === "failed" ? () => void settleAgain() : cantCheck ? gate.recheck : undefined,
     };
@@ -631,9 +633,10 @@ function useUnlock({ uid, ask, save }: { uid: string | null } & Pick<ReturnType<
         // What paying does only over a button that charges. No offer known: the can't-check card, which has its own words.
         message={offer?.kind === "buy" ? PAY_ONCE : offer ? NOTHING_SOLD[offer.kind] : undefined}
         paid={offer?.kind !== "buy"}
-        unverified={!offer}
+        // Nor while the last check failed, over a price: the answer held may miss a purchase made since (final review I1).
+        unverified={!offer || (gate.failed && offer.kind === "buy")}
         onRetry={gate.recheck}
-        checking={gate.loading}
+        checking={gate.loading || gate.fetching}
         trip={<PaywallTrip trip={trip} trips={trips} state={state} today={today} />}
         more={<PaywallMore trip={trip} />}
       />

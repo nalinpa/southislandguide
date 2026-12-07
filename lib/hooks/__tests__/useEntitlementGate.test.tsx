@@ -462,6 +462,60 @@ describe("when the purchases can't be checked", () => {
   });
 });
 
+// Final review I1: an answer held from before isn't what the account owns now (Premium bought on the website since).
+// Every Buy waits while a check is on its way (`fetching`), and a paywall can't sell on one whose last check failed
+// (`failed`). Neither is `loading` or `unknown`: the screens go on drawing the held answer.
+describe("an answer held from before", () => {
+  it("says fetching while a check of it is on its way, and not once that lands", async () => {
+    let land!: (value: object) => void;
+    mockApi.entitlements.list.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    const { result } = await mountGate(phone("user-1", owns()));
+    expect(result.current.fetching).toBe(false);
+
+    await act(async () => result.current.recheck());
+    expect(result.current).toMatchObject({ fetching: true, loading: false, unknown: false, failed: false });
+
+    await act(async () => land(owns(PREMIUM_PRODUCT_ID)));
+    expect(result.current).toMatchObject({ fetching: false, premium: true, failed: false });
+  });
+
+  it("says fetching while the check waits for signal", async () => {
+    onlineManager.setOnline(false);
+    const { result } = await mountGate(phone("user-1", owns()));
+
+    await act(async () => result.current.recheck());
+
+    expect(result.current).toMatchObject({ fetching: true, loading: false, unknown: false });
+  });
+
+  it("says failed when its check fails, and not once one works", async () => {
+    mockApi.entitlements.list.mockRejectedValue(new Error("commerce is down"));
+    const { result } = await mountGate(phone("user-1", owns()));
+
+    await act(async () => result.current.recheck());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current).toMatchObject({ fetching: false, loading: false, unknown: false, premium: false });
+
+    mockApi.entitlements.list.mockResolvedValue(owns());
+    await act(async () => result.current.recheck());
+    await waitFor(() => expect(result.current.failed).toBe(false));
+  });
+
+  // R13: what an owner of Premium has paid for stays open with no answer from the payment service.
+  it("keeps a Premium owner's places open when the check fails", async () => {
+    mockApi.entitlements.list.mockRejectedValue(new Error("commerce is down"));
+    const client = phone("user-1", owns(PREMIUM_PRODUCT_ID));
+    const { result } = await mountGate(client);
+
+    await act(async () => result.current.recheck());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    expect(result.current.premium).toBe(true);
+    expect(result.current.isSiteLocked(client.getQueryData<Site>(PLACE_PAGE)!)).toBe(false);
+    expect(result.current.isSiteLocked({ ...full, description: "" } as Site)).toBe(false);
+  });
+});
+
 // A place list fetched without a token is a 200 of teasers, kept for a day: what's unlocked never changed, so
 // nothing above fetches it again. Someone with premium would see open places with nothing in them.
 describe("teaser repair", () => {

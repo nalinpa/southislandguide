@@ -77,6 +77,8 @@ const mockGate = {
   premium: true,
   loading: false,
   unknown: false,
+  fetching: false,
+  failed: false,
   recheck: jest.fn(),
   entitledProductIds: new Set<string>(),
   isSiteLocked: (s: any) => !!s.isPremium && !mockGate.premium,
@@ -236,7 +238,7 @@ beforeEach(() => {
   mockSheets.trip = undefined;
   mockSheets.review = undefined;
   mockMounts.actions = 0;
-  Object.assign(mockGate, { premium: true, loading: false, unknown: false, entitledProductIds: new Set() });
+  Object.assign(mockGate, { premium: true, loading: false, unknown: false, fetching: false, failed: false, entitledProductIds: new Set() });
   Object.assign(mockPurchase, { prices: {}, purchasingProductId: null, pendingProductId: null, error: null });
 });
 
@@ -477,6 +479,8 @@ describe("without premium", () => {
     // A-5: the card's Unlock opens the page; only the page's own button buys, and the page stays up to report it.
     await fireEvent.press(screen.getByText("Unlock Premium"));
     expect(mockBuy).not.toHaveBeenCalled();
+    // The page asks again as it opens (final review I1).
+    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
     await fireEvent.press(within(screen.getByTestId("paywall-bar")).getByText("Unlock Premium"));
     expect(mockBuy).toHaveBeenCalledWith("kiwiguide_premium");
     expect(screen.getByTestId("paywall-page")).toBeTruthy();
@@ -488,7 +492,23 @@ describe("without premium", () => {
     expect(screen.queryByText("Unlock Premium")).toBeNull();
     expect(screen.queryByText("Unlock This Place")).toBeNull();
     await fireEvent.press(screen.getByText("Try Again"));
-    expect(mockGate.recheck).toHaveBeenCalledTimes(1);
+    expect(mockGate.recheck).toHaveBeenCalledTimes(2);
+  });
+
+  // Final review I1: the answer held may miss Premium bought on the website since. While the page's own check is on its
+  // way its button is held; if that check fails, the page is "can't check" and sells nothing.
+  it("holds the page's button while a check is on its way, and can't check when it failed", async () => {
+    mockBag.site = teaser();
+    await openDetail();
+    await fireEvent.press(screen.getByText("Unlock Premium"));
+    await setGate({ fetching: true });
+    await fireEvent.press(within(screen.getByTestId("paywall-bar")).getByText("Loading…"));
+    expect(mockBuy).not.toHaveBeenCalled();
+
+    await setGate({ fetching: false, failed: true });
+    expect(within(screen.getByTestId("paywall")).getByText("Can’t check your purchases")).toBeTruthy();
+    expect(screen.queryByTestId("paywall-bar")).toBeNull();
+    expect(mockBuy).not.toHaveBeenCalled();
   });
 
   it("the unlock card carries the store's price when known", async () => {

@@ -113,6 +113,8 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
     premium: isEntitled,
     loading: entitlementsLoading,
     unknown: entitlementsUnknown,
+    fetching: entitlementsFetching,
+    failed: entitlementsFailed,
     recheck: recheckEntitlements,
   } = useEntitlementGate(uid);
   // The paywall's and the stop editor's "can't check", kept through Try Again's reload (useCantCheck): never the page.
@@ -728,9 +730,9 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       onRemove={handleRemoveItem}
       onMoveDay={handleMoveDay}
       moveLocked={!isEntitled}
-      moveUnverified={cantCheck}
+      moveUnverified={cantCheck || entitlementsFailed}
       onRecheck={recheckEntitlements}
-      moveChecking={entitlementsLoading}
+      moveChecking={entitlementsLoading || entitlementsFetching}
     />
   );
   const paywall = (
@@ -741,9 +743,9 @@ export function ItineraryDetailView({ tripId, jumpToDay, jumpToSlot, header }: I
       visible={showPremiumMove && !isEntitled}
       from="trip"
       onClose={() => setShowPremiumMove(false)}
-      unverified={cantCheck}
+      unverified={cantCheck || entitlementsFailed}
       onRetry={recheckEntitlements}
-      checking={entitlementsLoading}
+      checking={entitlementsLoading || entitlementsFetching}
       onBuy={() => requestBuy(PREMIUM_PRODUCT_ID)}
     />
   );

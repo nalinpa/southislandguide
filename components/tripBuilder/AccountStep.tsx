@@ -6,12 +6,13 @@
 // with an eye on it, the email box just above Build My Trip. The Terms line on Create. Sideways, a book: the band and
 // the card on the left page, the ways in and the form on the right. Nothing here moves the quiz on: once the session is
 // signed in, the screen does (quizFlow's accountStep).
-import { useEffect, useState } from "react";
-import { AccessibilityInfo, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { AccessibilityInfo, StyleSheet, Text, TextInput, TouchableOpacity, View, type TextStyle } from "react-native";
 import { Image } from "expo-image";
 import { Mail } from "lucide-react-native";
 
 import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
+import { EMAIL_TAKEN } from "@/lib/auth/authErrors";
 import { useAuthForm } from "@/lib/hooks/useAuthForm";
 import { EMAIL_OPT_IN_LABEL } from "@/lib/hooks/useEmailOptIn";
 import { PRIVACY_URL, TERMS_URL, openOut } from "@/lib/legal";
@@ -29,16 +30,12 @@ const TITLE = {
   reset: "Reset your password",
 } as const;
 
-// The form's words, the website's: its button for each way, and its words for the engine's own links under the form.
-// The engine always draws one way to another mode there (the website's is on the band, but for Forgot password?): on
-// Create "Sign in", on Sign in "Create account" and Forgot password?, on the reset Back to sign in.
-// ponytail: the engine has no opt-in to leave its links out; one (and the reset's link to Create) when the owner asks.
+// The form's button for each way, the website's words. Its only link is Forgot password? (noModeLink): the way to the
+// other mode is the line's under the title, and the reset's under the form, as the website's.
 const LABELS = {
   submitSignup: "Build My Trip",
   submitLogin: "Sign in",
   submitReset: "Send Reset Email",
-  haveAccount: "Sign in",
-  createAccount: "Create account",
 };
 
 // The website's line in the form's error line when the sign-in ran out mid-save (its account.js saveErrorMessage).
@@ -65,11 +62,25 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
   useEffect(() => {
     if (said) AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
   }, [said]);
+  // The cursor, where the website puts it (quiz.js): in the email box on each tap of Continue with email (its act
+  // "email"), in the password box when a taken email goes to Sign in (its fail). Each from an effect, after the render
+  // that draws its box: the form is only drawn once open, and Sign in draws its password box afresh.
+  const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [mailTaps, setMailTaps] = useState(0);
+  useEffect(() => {
+    if (mailTaps) emailRef.current?.focus();
+  }, [mailTaps]);
+  // (useAuthForm's taken-email switch is the only thing that says EMAIL_TAKEN)
+  const taken = form.mode === "login" && form.err === EMAIL_TAKEN;
+  useEffect(() => {
+    if (taken) passwordRef.current?.focus();
+  }, [taken]);
   // Every way in is held while one is under way (quiz.js setDisabled).
   const busy = form.busy || socialBusy;
   // The way to the other mode, in the line under the title (.q-link): the line's own colour, bolder, underlined.
-  const to = (mode: "signup" | "login", label: string) => (
-    <Text accessibilityRole="link" disabled={busy} onPress={() => form.setMode(mode)} style={styles.link}>
+  const to = (mode: "signup" | "login", label: string, style?: TextStyle) => (
+    <Text accessibilityRole="link" disabled={busy} onPress={() => form.setMode(mode)} style={[styles.link, style]}>
       {label}
     </Text>
   );
@@ -118,7 +129,7 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
           {form.mode === "reset" ? null : (
             <>
               <SocialSignInButtons onError={form.setErr} onBusyChange={setSocialBusy} disabled={form.busy} />
-              <MailButton open={open} disabled={busy} onPress={() => setOpened(true)} />
+              <MailButton open={open} disabled={busy} onPress={() => (setOpened(true), setMailTaps((n) => n + 1))} />
             </>
           )}
           {open ? (
@@ -139,6 +150,11 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
               optIn={{ label: EMAIL_OPT_IN_LABEL, value: form.emailOptIn, onChange: form.setEmailOptIn }}
               noConfirm
               passwordEye
+              noModeLink
+              emailRef={emailRef}
+              passwordRef={passwordRef}
+              // the error line, then the email box, then the button, as the website's
+              messageAboveOptIn
               labels={LABELS}
               // The login screen's form (SignInForm): outlined boxes with 12 pt corners, dark labels, the links in teal
               // (orange is the one main button), Forgot password? under the password box, which is empty: its label
@@ -151,6 +167,8 @@ export function AccountStep({ state, again, today = new Date() }: StepProps & { 
               colors={{ label: tokens.colors.text, link: tokens.colors.selected, notice: tokens.colors.text }}
             />
           ) : null}
+          {/* The reset's way out, under the form (.q-alt): its line has none, as the website's. */}
+          {form.mode === "reset" ? to("signup", "Create account", styles.alt) : null}
           {form.mode === "signup" ? (
             <Text style={styles.terms}>
               By creating an account you agree to the {page(TERMS_URL, "Terms")} and {page(PRIVACY_URL, "Privacy Policy")}.
@@ -186,6 +204,8 @@ function MailButton({ open, disabled, onPress }: { open: boolean; disabled: bool
 
 const styles = StyleSheet.create({
   link: { fontWeight: "600", textDecorationLine: "underline" },
+  // .q-alt: on its own line under the form, centred, at the page's 17 in the words' colour; a finger (44) tall.
+  alt: { alignSelf: "center", paddingVertical: 11, fontSize: 17, lineHeight: 22, color: tokens.colors.text },
   // .q-acct-trip: the start town's photo at the card's left, 96 wide and at least 88 tall, dark until it loads; where it
   // goes and when beside it, at the trip page's 17 (.q-paytrip p).
   trip: { flexDirection: "row" },

@@ -61,7 +61,7 @@ jest.mock("firebase/auth", () => ({
 }));
 
 import React from "react";
-import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
+import { AccessibilityInfo, Linking, StyleSheet, TextInput } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 
@@ -70,6 +70,7 @@ import { EMAIL_OPT_IN_LABEL } from "@/lib/hooks/useEmailOptIn";
 import { PRIVACY_URL, TERMS_URL } from "@/lib/legal";
 import { townPhoto } from "@/lib/tripBuilder/flowWords";
 import { blankQuiz, type QuizState } from "@/lib/tripBuilder/quizFlow";
+import { tokens } from "@/lib/ui/tokens";
 import { outline, tappable, unnamed } from "@/test/a11y";
 
 const { __setWide } = require("@blacksands/ui");
@@ -248,12 +249,46 @@ it("takes the website's words for signing in and for a forgotten password, a scr
   expect(view.queryByText(/build your trip/)).toBeNull();
   expect(view.queryByText(TERMS)).toBeNull();
 
-  await fireEvent.press(view.getByText("Back to sign in"));
+  // the reset's way out, Create account under the form
   await fireEvent.press(view.getByRole("link", { name: "Create account" }));
   expect(heading(view)).toBe(CREATE);
   expect(view.getByText(TERMS)).toBeTruthy();
 
-  expect(sent).toEqual([CREATE, SIGN_IN, RESET, SIGN_IN, CREATE]);
+  expect(sent).toEqual([CREATE, SIGN_IN, RESET, CREATE]);
+});
+
+// quiz.js screens.account: the way to the other mode is the line under the title's alone; the form draws none of its
+// own (the engine's noModeLink), but Forgot password?. The reset's line has no link, so its way out is Create account
+// under the form (.q-alt), as the website's: centred, in the words' colour, bolder and underlined, a finger tall.
+it("has the way to the other mode in the line under the title alone, and the reset's Create account under the form", async () => {
+  const view = await render(step());
+  await openMail(view);
+  expect(view.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+  await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+  expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
+  expect(view.getByRole("button", { name: "Forgot password?" })).toBeTruthy();
+
+  await fireEvent.press(view.getByText("Forgot password?"));
+  expect(view.queryByText("Back to sign in")).toBeNull();
+  expect(
+    outline(view.root as never)
+      .split("\n")
+      .filter((line) => line.includes("quiz-body")),
+  ).toEqual([
+    'quiz-page > quiz-body > line "Email"',
+    'quiz-page > quiz-body > button "Send Reset Email" disabled',
+    'quiz-page > quiz-body > link "Create account"',
+  ]);
+  expect(style(view.getByRole("link", { name: "Create account" }))).toMatchObject({
+    alignSelf: "center",
+    paddingVertical: 11,
+    lineHeight: 22,
+    fontSize: 17,
+    fontWeight: "600",
+    textDecorationLine: "underline",
+    color: tokens.colors.text,
+  });
 });
 
 // Trips require an account: the login screen's "Continue as guest" isn't offered, on any way.
@@ -288,8 +323,8 @@ it("has an eye on the password that shows and hides it, named for what a tap doe
   expect(secure()).toBe(true);
 });
 
-// quiz.js's mode click draws the form afresh: the email kept, the password box empty, from the line's link and from the
-// form's own (Forgot password?, Back to sign in) alike.
+// quiz.js's mode click draws the form afresh: the email kept, the password box empty, from the line's link, Forgot
+// password? and the reset's Create account alike.
 it("empties the password on a switch of way, the email kept", async () => {
   const view = await render(step());
   await openMail(view);
@@ -302,7 +337,7 @@ it("empties the password on a switch of way, the email kept", async () => {
 
   await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
   await fireEvent.press(view.getByText("Forgot password?"));
-  await fireEvent.press(view.getByText("Back to sign in"));
+  await fireEvent.press(view.getByRole("link", { name: "Create account" }));
   expect(fields()).toEqual(["kia@ora.nz", ""]);
 });
 
@@ -340,6 +375,70 @@ it("goes to Sign in with the email kept and the password empty when the email ha
   expect(view.getByRole("button", { name: "Sign in" })).toBeTruthy();
   expect(mockSaveEmailOptIn).not.toHaveBeenCalled();
   expect(sent).toEqual([CREATE, SIGN_IN]);
+});
+
+// quiz.js: the cursor goes in the email box on a tap of Continue with email (its act "email"), and in the password box
+// when a taken email goes to Sign in (its fail). Nowhere else: not as the step first shows, nor when an error opens the
+// form.
+describe("the cursor", () => {
+  let cursor: jest.SpyInstance;
+  beforeEach(() => {
+    cursor = jest.spyOn(TextInput.prototype as any, "focus").mockImplementation(() => {});
+  });
+  afterEach(() => cursor.mockRestore());
+  // the box each focus() was called on, by its name
+  const boxes = () => cursor.mock.contexts.map((box: any) => box.props.accessibilityLabel);
+
+  it("goes in the email box as Continue with email opens the form", async () => {
+    const view = await render(step());
+    expect(boxes()).toEqual([]);
+
+    await openMail(view);
+
+    expect(boxes()).toEqual(["Email"]);
+  });
+
+  it("goes in the password box when the taken email goes to Sign in", async () => {
+    (createUserWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/email-already-in-use" });
+    (signInWithEmailAndPassword as jest.Mock).mockRejectedValue({ code: "auth/invalid-credential" });
+    const view = await render(step());
+    await openMail(view);
+    await fireEvent.changeText(view.getByLabelText("Email"), "has@ora.nz");
+    await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
+
+    await fireEvent.press(view.getByRole("button", { name: "Build My Trip" }));
+
+    await waitFor(() => expect(heading(view)).toBe(SIGN_IN));
+    expect(boxes()).toEqual(["Email", "Password"]);
+    // the Sign in's own password box, the one drawn afresh with Forgot password? under it, not the Create's gone one
+    expect((cursor.mock.contexts[1] as any).props.autoComplete).toBe("current-password");
+  });
+
+  it("goes nowhere as the step first shows, after the sign-in ran out, or when an error opens the form", async () => {
+    const view = await render(step());
+    await act(async () => mockSocial.props.onError("Apple sign-in failed."));
+    await fireEvent.press(view.getByRole("link", { name: "Sign in" }));
+    await render(step({ again: { email: "kia@ora.nz" } }));
+
+    expect(boxes()).toEqual([]);
+  });
+});
+
+// quiz.js screens.account: the error line, then the email box, then Build my trip, so the box sits on the button.
+it("has the error line above the email box, and the box on Build My Trip", async () => {
+  const view = await render(step());
+
+  await act(async () => mockSocial.props.onError("Apple sign-in failed."));
+
+  expect(
+    outline(view.root as never)
+      .split("\n")
+      .filter((line) => /Apple sign-in failed|checkbox|Build My Trip/.test(line)),
+  ).toEqual([
+    'quiz-page > quiz-body > line "Apple sign-in failed."',
+    `quiz-page > quiz-body > checkbox "${EMAIL_OPT_IN_LABEL}"`,
+    'quiz-page > quiz-body > button "Build My Trip" disabled',
+  ]);
 });
 
 // quiz.js screens.account's Terms line, on Create alone: the app's own terms and privacy pages, the Account tab's.
@@ -458,7 +557,7 @@ describe("what went wrong, to VoiceOver", () => {
     const view = await signingIn();
     await fireEvent.changeText(view.getByLabelText("Password"), "hunter22");
     await fireEvent.press(view.getByText("Forgot password?"));
-    await fireEvent.press(view.getByText("Back to sign in"));
+    await fireEvent.press(view.getByRole("link", { name: "Create account" }));
 
     expect(say).not.toHaveBeenCalled();
     expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();

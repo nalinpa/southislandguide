@@ -481,7 +481,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         // What's bought is given to an account (server-side, synced across devices), so a guest
         // has to sign in first.
         if (!uid) {
-          Alert.alert("Sign In to Unlock", "Sign in or create a free account so your purchase is saved to it.", [
+          Alert.alert("Sign In to Unlock", "Sign in or create an account so your purchase is saved to it.", [
             { text: "Not Now", style: "cancel" },
             { text: "Sign In", onPress: () => router.push("/(auth)/login") },
           ]);

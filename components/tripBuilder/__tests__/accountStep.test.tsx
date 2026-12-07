@@ -86,7 +86,7 @@ const STATE: QuizState = {
   month: { month: 0, year: 2027 },
   date: "unsure",
 };
-const CREATE = "Create your free account and we’ll build your trip";
+const CREATE = "Create your account and we’ll build your trip";
 const SIGN_IN = "Sign in and we’ll build your trip";
 const RESET = "Reset your password";
 const TERMS = "By creating an account you agree to the Terms and Privacy Policy.";
@@ -119,7 +119,7 @@ it("opens on Create: its title and the way to Sign in, the trip's card, then App
 
   expect(outline(view.root as never)).toBe(
     [
-      'quiz-page > quiz-band > header "Create your free account and we’ll build your trip"',
+      'quiz-page > quiz-band > header "Create your account and we’ll build your trip"',
       'quiz-page > quiz-band > line "Already have one? Sign in"',
       'quiz-page > quiz-band > band-card > line "Christchurch → Queenstown"',
       'quiz-page > quiz-band > band-card > line "7 days · January 2027"',

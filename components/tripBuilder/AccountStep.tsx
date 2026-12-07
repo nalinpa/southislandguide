@@ -24,7 +24,7 @@ import { BandCard, NIGHT, QuizHead } from "./quizParts";
 
 // The website's title for each of its three ways, by the form's name for each (its create, signin, forgot).
 const TITLE = {
-  signup: "Create your free account and we’ll build your trip",
+  signup: "Create your account and we’ll build your trip",
   login: "Sign in and we’ll build your trip",
   reset: "Reset your password",
 } as const;

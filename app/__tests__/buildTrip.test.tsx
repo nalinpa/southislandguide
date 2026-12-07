@@ -249,7 +249,7 @@ const BUILT = { key: "built-queenstown-4-loop", label: "4 Days: Arrowtown, Wāna
 const picked = (quiz: Quiz, pick: string): Quiz => ({ state: { ...quiz.state, pick }, step: "choice" });
 const WAITING = "Picking the places that fit you…";
 const CARDS_TITLE = "Which one sounds like you?";
-const ACCOUNT_TITLE = "Create your free account and we’ll build your trip";
+const ACCOUNT_TITLE = "Create your account and we’ll build your trip";
 // The waiting screen's whole second: the trips are built a third of a second in, and show at its end.
 const wait = () => act(async () => void jest.advanceTimersByTime(1000));
 // The screen opened on the trips: its waiting screen, and then what the trips for the answers are.

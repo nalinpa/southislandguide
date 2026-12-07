@@ -7,7 +7,11 @@ export const TRIP_PRODUCT_ID = "kiwiguide_trip";
 
 // The bundle is sold with premium in it, so either one is premium.
 export const PREMIUM_PRODUCT_IDS = [PREMIUM_PRODUCT_ID, TRIP_PREMIUM_PRODUCT_ID];
-export const hasPremium = (ids: Set<string>): boolean => PREMIUM_PRODUCT_IDS.some((id) => ids.has(id));
+// The early adopters' gift: premium under its own key (commerce-api gift script), so a refund of a
+// bought Premium never takes the gift too. Never sold, so it stays out of PREMIUM_PRODUCT_IDS.
+export const GIFT_PREMIUM_KEY = "kiwiguide_early_adopter";
+export const hasPremium = (ids: Set<string>): boolean =>
+  ids.has(GIFT_PREMIUM_KEY) || PREMIUM_PRODUCT_IDS.some((id) => ids.has(id));
 
 // Shown wherever a Buy call-to-action would otherwise sit while entitlements are `unknown`
 // (commerce unreachable, see useEntitlementGate). Offering a purchase there asks someone who

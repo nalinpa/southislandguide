@@ -1,0 +1,2 @@
+# Keys never live in the repo (owner, 2026-12-07). The App Store key is kept in C:/Users/User/secrets/kiwiguide/
+*.p8

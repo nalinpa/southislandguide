@@ -113,7 +113,7 @@ function GuestTrips() {
 export default function ItineraryListPage() {
   const { session } = useSession();
   const uid = session.status === "authed" ? session.uid : null;
-  const { premium: isEntitled, loading: entitlementsLoading } = useEntitlementGate(uid);
+  const { premium: isEntitled, loading: entitlementsLoading, unknown: entitlementsUnknown } = useEntitlementGate(uid);
   const { itineraries, loading, error, sessionExpired, refetch } = useItineraries();
 
   // Pull to refresh. Its own flag rather than `loading`, which swaps the whole
@@ -177,8 +177,9 @@ export default function ItineraryListPage() {
         <components.EmptyItineraryState
           onCreateNew={buildTrip}
           onBrowse={() => setIsCreating(true)}
-          // Only someone known not to have Premium is told it takes Premium (owner, 2026-12-07).
-          description={!isEntitled && !entitlementsLoading ? "Answer a few questions and we’ll plan your days. Or create your own trip with Premium." : "Answer a few questions and we’ll plan your days. Or create your own trip."}
+          // Only someone known not to have Premium is told it takes Premium (owner, 2026-12-07): not while it loads, nor
+          // while it can't be checked (final review M1).
+          description={!isEntitled && !entitlementsLoading && !entitlementsUnknown ? "Answer a few questions and we’ll plan your days. Or create your own trip with Premium." : "Answer a few questions and we’ll plan your days. Or create your own trip."}
           createLabel="Build My Trip"
           browseLabel="Create a Trip"
           // The design sweep's look: flat on the white page, the orange main button and

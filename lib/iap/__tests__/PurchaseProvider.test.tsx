@@ -723,6 +723,20 @@ describe("M3: Restore follows the same rules", () => {
     // Once to open the screen, once after the restore.
     expect(mockList).toHaveBeenCalledTimes(2);
   });
+
+  // Final review M2: a purchase made on the website needs no StoreKit, so it's asked for even when the store can't be
+  // (no Apple ID, a StoreKit error). The restore still fails, as it did.
+  it("refreshes what the account owns even when the store can't be asked", async () => {
+    mockGetAvailablePurchases.mockRejectedValue(new Error("StoreKit unavailable"));
+    const { result } = await mount();
+
+    await act(async () => {
+      await expect(result.current.restore()).rejects.toThrow("StoreKit unavailable");
+    });
+
+    // Once to open the screen, once after the restore.
+    expect(mockList).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("M4: a purchase delivered when the app opens waits for sign-in", () => {

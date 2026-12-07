@@ -530,7 +530,13 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
           });
       },
       restore: async () => {
-        const purchases = await getAvailablePurchases();
+        // A purchase made on the website needs no StoreKit: what the account owns is asked for even when the store
+        // can't be (no Apple ID, a StoreKit error), and the restore still fails (final review M2, R65).
+        const purchases = await getAvailablePurchases().catch((e: unknown) => {
+          const ownerUid = auth.currentUser?.uid;
+          if (ownerUid) void refreshOwned(ownerUid);
+          throw e;
+        });
         let restored = 0;
         let failed = 0;
         let mismatch = false;

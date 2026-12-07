@@ -1,13 +1,13 @@
 // No purchase starts without the paywall page (A-5, Task 12): in the app only the page's own button buys. Every
 // `requestBuy(` is the `onBuy` of a <PremiumFeatureModal>, one per screen that draws one, except the trip planner's,
-// which still goes through its `start` (app/build-trip.tsx: start, then pay). usePurchase's `buy()` is used nowhere.
+// which still goes through its `start` (app/build-trip.tsx: start, then pay).
 // Read from the source, so a new direct buy (an Unlock button calling requestBuy itself) fails here.
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 
 const ROOT = join(__dirname, "../../..");
 // Where a purchase is defined, not started.
-const DEFINED = ["lib/iap/PurchaseProvider.tsx", "lib/iap/usePurchase.ts"];
+const DEFINED = ["lib/iap/PurchaseProvider.tsx"];
 // The screens whose paywall page buys: each one's requestBuy is its page's onBuy.
 const PAGES = [
   "app/(app)/(tabs)/map/index.tsx",
@@ -67,10 +67,10 @@ it("never hands requestBuy on under another name, or uncalled", () => {
   }
 });
 
-// Nothing in the app uses usePurchase today (its own test is the only other place that names it), so any mention, an
-// import under another name or of its file included, is a way round the page.
+// usePurchase, a buy() of its own, is gone (final review M6), so any mention, an import under another name or of its
+// file included, is a way round the page.
 it("never buys through usePurchase", () => {
-  for (const f of files.filter((f) => f !== "lib/iap/usePurchase.ts")) {
+  for (const f of files) {
     expect([f, /\busePurchase\b/.test(read(f)), /\bbuy\(/.test(read(f))]).toEqual([f, false, false]);
   }
 });

@@ -76,7 +76,7 @@ jest.mock("react-native-safe-area-context", () => {
 const mockSession = { status: "authed", uid: "uid-1" } as any;
 jest.mock("@/lib/providers/SessionProvider", () => ({ useSession: () => ({ session: mockSession }) }));
 
-const mockGate = { premium: true, paidTrips: 0, loading: false };
+const mockGate = { premium: true, paidTrips: 0, loading: false, unknown: false };
 jest.mock("@/lib/hooks/useEntitlementGate", () => ({ useEntitlementGate: () => mockGate }));
 
 const mockTrips = {
@@ -136,6 +136,7 @@ beforeEach(() => {
   mockSession.uid = "uid-1";
   mockGate.premium = true;
   mockGate.loading = false;
+  mockGate.unknown = false;
   mockTrips.itineraries = [];
   mockTrips.loading = false;
   mockTrips.error = null;
@@ -383,11 +384,14 @@ describe("no trips yet", () => {
   it.each([
     ["has Premium", true, "Answer a few questions and we’ll plan your days. Or create your own trip."],
     ["is known not to have Premium", false, "Answer a few questions and we’ll plan your days. Or create your own trip with Premium."],
-  ])("gives someone who %s their own line under the empty list", async (_n, premium, line) => {
+    // Final review M1: no answer from the payment service reads as no Premium; they may have it.
+    ["can't be checked", false, "Answer a few questions and we’ll plan your days. Or create your own trip.", true],
+  ])("gives someone who %s their own line under the empty list", async (_n, premium, line, unknown = false) => {
     mockGate.premium = premium;
+    mockGate.unknown = unknown;
     const view = await render(<ItineraryListPage />);
     expect(view.getByText(line)).toBeTruthy();
-    if (premium) expect(view.queryByText(/with Premium/)).toBeNull();
+    if (premium || unknown) expect(view.queryByText(/with Premium/)).toBeNull();
   });
 
   it("opens an unlocked create modal, and goes to the new trip once it exists", async () => {

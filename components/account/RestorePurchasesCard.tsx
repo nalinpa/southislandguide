@@ -19,7 +19,8 @@ export function RestorePurchasesCard() {
       if (result.mismatch) setMessage(UID_MISMATCH_MESSAGE);
       else if (result.restored > 0) setMessage(`Restored ${result.restored} purchase${result.restored === 1 ? "" : "s"}.`);
       else if (result.failed > 0) setMessage("Couldn’t restore your purchases. Try again.");
-      else setMessage("Nothing to restore.");
+      // Not "Nothing to restore.": a purchase made on the website may have just come in with this tap (final review M2).
+      else setMessage("Your purchases are up to date.");
     } catch (e) {
       Sentry.captureException(e);
       setMessage("Couldn’t restore your purchases. Try again.");

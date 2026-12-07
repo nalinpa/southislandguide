@@ -38,7 +38,8 @@ it("says what restoring is for, in premium's name", async () => {
 it.each([
   ["one purchase came back", outcome({ restored: 1 }), "Restored 1 purchase."],
   ["more than one did", outcome({ restored: 2 }), "Restored 2 purchases."],
-  ["there was nothing, rather than a failure", outcome({}), "Nothing to restore."],
+  // Not "Nothing to restore.": a purchase made on the website has just come in with the same tap (final review M2).
+  ["there was nothing, rather than a failure", outcome({}), "Your purchases are up to date."],
   ["it's another account's", outcome({ restored: 1, mismatch: true }), "This purchase is linked to another account."],
   ["it failed", outcome({ failed: 1 }), "Couldn’t restore your purchases. Try again."],
 ])("says so when %s", async (_label, result, words) => {

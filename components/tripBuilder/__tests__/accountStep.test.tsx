@@ -449,7 +449,7 @@ it("links the Terms line to the app's own terms and privacy pages", async () => 
   expect(Linking.openURL).toHaveBeenLastCalledWith(TERMS_URL);
   await fireEvent.press(view.getByRole("link", { name: "Privacy Policy" }));
   expect(Linking.openURL).toHaveBeenLastCalledWith(PRIVACY_URL);
-  expect([TERMS_URL, PRIVACY_URL]).toEqual(["https://blacksands.app/kiwi-guide#terms", "https://blacksands.app/kiwi-guide#privacy"]);
+  expect([TERMS_URL, PRIVACY_URL]).toEqual(["https://kiwiguide.app/terms/", "https://kiwiguide.app/privacy/"]);
 });
 
 // Every button is off while one way in is under way (quiz.js setDisabled): Apple or Google's sheet up, or the form's.

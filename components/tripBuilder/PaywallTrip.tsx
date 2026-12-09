@@ -79,7 +79,8 @@ export function PaywallMore({ trip }: { trip: QuizTrip }) {
   );
 }
 
-// One question (.q-faq details): tapped, its answer shows under it, with a minus in place of its plus.
+// One question (.q-faq details): tapped, its answer shows under it, with a minus in place of its plus. The + and the
+// minus are two bars, so they sit in the middle of the circle (a typed + sits where its font puts it).
 function Question({ q, a }: { q: string; a: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -91,8 +92,9 @@ function Question({ q, a }: { q: string; a: string }) {
         accessibilityState={{ expanded: open }}
         style={styles.ask}
       >
-        <View style={styles.sign}>
-          <Text style={styles.signWords}>{open ? "−" : "+"}</Text>
+        <View testID="faq-sign" style={styles.sign}>
+          <View style={styles.across} />
+          {open ? null : <View testID="faq-sign-down" style={styles.down} />}
         </View>
         <Text style={styles.askWords}>{q}</Text>
       </Pressable>
@@ -138,7 +140,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  signWords: { fontSize: 16, lineHeight: 20, fontWeight: "600", color: tokens.colors.text2 },
+  across: { width: 12, height: 2, borderRadius: 1, backgroundColor: tokens.colors.text2 },
+  // Out of the flow, so the circle's centring places it on top of the bar across.
+  down: { position: "absolute", width: 2, height: 12, borderRadius: 1, backgroundColor: tokens.colors.text2 },
   askWords: { flex: 1, paddingVertical: 12, fontSize: 17, lineHeight: 23, fontWeight: "800", color: tokens.colors.text },
   answer: { marginBottom: 16, paddingLeft: 54, fontSize: 16, lineHeight: 23, color: tokens.colors.text2 },
 });

@@ -1,5 +1,5 @@
 {
- "site": "913121843f0fef6dd81a37f874340441b9a8b77d",
+ "site": "2e24e894a9bc091516f27d4502a08b970c9c8f44",
  "cases": [
   {"ans":{"start":"christchurch","days":21,"pace":"hikes","drive":120,"food":true,"vibes":[],"into":[],"activities":[]},"trips":3,"sha256":"58ccf8c54dd3fe8ed7283880b4fbcf7c68f2f241ba003aef25ffd0cd65d1e894"},
   {"ans":{"start":"christchurch","days":17,"pace":"hikes","drive":120,"food":true,"vibes":[],"into":[],"activities":[]},"trips":2,"sha256":"84f8973012effc03010be25a46ab42c9c602f5c7948c0985b2ca680bb312f589"},

@@ -328,7 +328,7 @@ describe("the second photo break", () => {
   // sightseeing), else Lake Pukaki. All four are Creative Commons: the credit has to show.
   it.each([
     [["adventure", "relax"], "/img/photo-shotover-jet-1200.webp", "Photo: Shotover Jet, CC0, via Wikimedia Commons"],
-    [["relax", "nature"], "/img/photo-diamond-lake-1200.webp", "Photo: Diamond Lake, public domain, via Wikimedia Commons"],
+    [["relax", "nature"], "/img/photo-wanaka-tree-1200.webp", "Photo: That Wānaka Tree, Keerti Siag photography, CC BY-SA 2.0, resized"],
     [["relax"], "/img/photo-gore-bay-1200.webp", "Photo: Cathedral Cliffs, Gore Bay, Michal Klajban, CC BY-SA 4.0, resized"],
     [["sightseeing"], "/img/photo-pukaki-1200.webp", "Photo: Lake Pukaki, Francis Vallance (Heritage Warrior), CC BY 2.0, resized"],
     [[], "/img/photo-pukaki-1200.webp", "Photo: Lake Pukaki, Francis Vallance (Heritage Warrior), CC BY 2.0, resized"],
@@ -345,7 +345,7 @@ describe("the second photo break", () => {
   it("says Over 500 places on the island as its heading, the line under it, then the photo as a card with its credit under the photo", async () => {
     const view = await render(<Break2Step state={vibed(["nature"])} onAnswer={onAnswer} />);
     const card = view.getByTestId("band-card");
-    const credit = "Photo: Diamond Lake, public domain, via Wikimedia Commons";
+    const credit = "Photo: That Wānaka Tree, Keerti Siag photography, CC BY-SA 2.0, resized";
 
     expect(view.getByText("Over 500 places on the island").props.accessibilityRole).toBe("header");
     expect(view.getByText("Picking the ones that fit you.")).toBeTruthy();

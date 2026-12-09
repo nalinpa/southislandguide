@@ -483,8 +483,8 @@ it("walks on through pace, driving, who, age, the vibe, the second photo break, 
 
   await tap(view, "Nature", "Next");
   expect(view.getByText(BREAK2)).toBeTruthy();
-  expect(view.getByTestId("band-photo").props.source).toEqual({ uri: "https://kiwiguide.app/img/photo-diamond-lake-1200.webp" });
-  expect(view.getByText("Photo: Diamond Lake, public domain, via Wikimedia Commons")).toBeTruthy();
+  expect(view.getByTestId("band-photo").props.source).toEqual({ uri: "https://kiwiguide.app/img/photo-wanaka-tree-1200.webp" });
+  expect(view.getByText("Photo: That Wānaka Tree, Keerti Siag photography, CC BY-SA 2.0, resized")).toBeTruthy();
   expect(progress(view)).toBe(SITE_PROGRESS.break2);
 
   await tap(view, NEXT2);

@@ -385,8 +385,11 @@ describe("the quiz in dark", () => {
       ] as const) {
         Object.assign(mockPurchase, { prices: { [TRIP_PREMIUM_PRODUCT_ID]: "$25.00" }, purchasingProductId: null, pendingProductId: null, error: null }, purchase);
         const view = await render(paywall({ checking }));
+        expect(view.queryAllByTestId("faq-sign-down")).toHaveLength(view.getAllByTestId("faq-sign").length); // every one a +
         await fireEvent.press(view.getByRole("button", { name: "Is it a subscription?" }));
         expect(view.getByText("No. You pay once.")).toBeTruthy();
+        // The opened one's sign is a minus: its bar down goes (the bars are drawn, so they sit in the circle's middle).
+        expect(view.queryAllByTestId("faq-sign-down")).toHaveLength(view.getAllByTestId("faq-sign").length - 1);
         expect(view.getByText("Your trip, day by day")).toBeTruthy();
         if (checking) expect(view.getByText("Loading…")).toBeTruthy();
         expect(lightColours(view.toJSON())).toEqual([]);

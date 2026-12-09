@@ -3,6 +3,7 @@ node_modules/
 dist/
 *.log
 .env
+.env.eas-simulator
 GoogleService-Info.plist
 
 # Firebase service-account private keys — never commit
